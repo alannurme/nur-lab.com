@@ -1,0 +1,90 @@
+<?php
+/**
+ * SEO & Dynamic Theme Variables partial.
+ *
+ * @var string $page
+ * @var string $pageTitle
+ */
+$seoTitle    = (string) setting('seo_meta_title', setting('site_name', 'NUR LAB') . ' - ' . setting('site_tagline', 'Your Success is Our Mission'));
+$seoDesc     = (string) setting('seo_meta_description', setting('site_tagline', 'Your Success is Our Mission'));
+$seoKeywords = (string) setting('seo_meta_keywords', '');
+$seoAuthor   = (string) setting('seo_meta_author', 'NUR LAB');
+$seoGa       = (string) setting('seo_google_analytics', '');
+$seoSc       = (string) setting('seo_search_console', '');
+$seoSchema   = (string) setting('seo_schema_markup', '');
+$seoBing     = (string) setting('seo_bing_webmaster', '');
+$seoCustom   = (string) setting('seo_custom_header_scripts', '');
+
+$seoCanonical = '';
+$seoOgTitle   = '';
+$seoOgDesc    = '';
+$seoOgImg     = '';
+
+try {
+    $db = db_connect();
+    $configs = $db->table('seo_configs')->where('is_active', 1)->get()->getResultArray();
+    if ($configs !== []) {
+        $primary = $configs[0];
+        foreach ($configs as $cfg) {
+            if (empty($cfg['target_slider_id'])) {
+                $primary = $cfg;
+                break;
+            }
+        }
+        if (! empty($primary['meta_title'])) $seoTitle = $primary['meta_title'];
+        if (! empty($primary['meta_description'])) $seoDesc = $primary['meta_description'];
+        if (! empty($primary['meta_author'])) $seoAuthor = $primary['meta_author'];
+        if (! empty($primary['meta_canonical_url'])) $seoCanonical = $primary['meta_canonical_url'];
+        if (! empty($primary['og_title'])) $seoOgTitle = $primary['og_title'];
+        if (! empty($primary['og_description'])) $seoOgDesc = $primary['og_description'];
+        if (! empty($primary['og_image'])) $seoOgImg = $primary['og_image'];
+    }
+} catch (\Throwable $e) {
+    // Fallback to settings defaults
+}
+
+$titleText = (($page ?? 'home') === 'home')
+    ? $seoTitle
+    : ((isset($pageTitle) && $pageTitle !== '' ? $pageTitle . ' - ' : '') . setting('site_name', 'NUR LAB'));
+?>
+<meta name="description" content="<?= esc($seoDesc, 'attr') ?>">
+<?php if ($seoKeywords !== ''): ?>
+<meta name="keywords" content="<?= esc($seoKeywords, 'attr') ?>">
+<?php endif ?>
+<?php if ($seoAuthor !== ''): ?>
+<meta name="author" content="<?= esc($seoAuthor, 'attr') ?>">
+<?php endif ?>
+<?php if ($seoCanonical !== ''): ?>
+<link rel="canonical" href="<?= esc($seoCanonical, 'attr') ?>">
+<?php endif ?>
+
+<meta property="og:type" content="website">
+<meta property="og:url" content="<?= esc(current_url(), 'attr') ?>">
+<meta property="og:title" content="<?= esc($seoOgTitle !== '' ? $seoOgTitle : $seoTitle, 'attr') ?>">
+<meta property="og:description" content="<?= esc($seoOgDesc !== '' ? $seoOgDesc : $seoDesc, 'attr') ?>">
+<?php if ($seoOgImg !== ''): ?>
+<meta property="og:image" content="<?= esc($seoOgImg, 'attr') ?>">
+<?php endif ?>
+
+<?php if ($seoSc !== '') echo $seoSc; ?>
+<?php if ($seoBing !== ''): ?>
+<meta name="msvalidate.01" content="<?= esc($seoBing, 'attr') ?>">
+<?php endif ?>
+
+<?php if ($seoGa !== ''): ?>
+<script async src="https://www.googletagmanager.com/gtag/js?id=<?= esc($seoGa, 'attr') ?>"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', '<?= esc($seoGa, 'js') ?>');
+</script>
+<?php endif ?>
+<?php if ($seoCustom !== '') echo $seoCustom; ?>
+<?php if ($seoSchema !== ''): ?>
+<script type="application/ld+json"><?= $seoSchema ?></script>
+<?php endif ?>
+<title><?= esc($titleText) ?></title>
+<?php if ($favicon = setting('site_favicon')): ?>
+<link rel="icon" type="image/x-icon" href="<?= esc(media_url($favicon), 'attr') ?>">
+<?php endif ?>

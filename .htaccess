@@ -1,0 +1,34 @@
+# CodeIgniter 4 - NUR LAB
+# Apache document root is D:/Development, so http://localhost/nur-lab.com/
+# maps to this folder while the real web root lives in public/.
+# URLs stay clean: /nur-lab.com/pages/services (no /public/, no index.php).
+
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /nur-lab.com/
+
+    # Block direct access to application, framework, runtime and config files
+    RewriteRule ^(app|vendor|writable|tests)(/|$) - [F,L]
+    RewriteRule ^(\.env.*|\.git.*|composer\.(json|lock)|spark|preload\.php|phpunit.*|README\.md)$ - [F,L]
+
+    # Real files inside public/ (assets, uploads, favicon, robots.txt) are served
+    # from there internally, so the URL keeps pointing at /nur-lab.com/.
+    # The path is taken from THE_REQUEST so the query string cannot leak into it.
+    RewriteCond %{DOCUMENT_ROOT}/nur-lab.com/public/$1 -f
+    RewriteRule ^(?!index\.php$)(.+)$ public/$1 [END]
+
+    # Everything else goes to the root front controller (no redirect).
+    # Empty paths need their own rule because Apache runs directory handling first.
+    RewriteRule ^$ index.php [END]
+    RewriteRule ^(.*)$ index.php [END,QSA]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+Options -Indexes

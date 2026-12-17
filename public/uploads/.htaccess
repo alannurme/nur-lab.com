@@ -1,0 +1,6 @@
+# Disable execution of scripts and PHP in uploads directory
+<FilesMatch "\.(php|php5|php4|php3|phtml|pl|py|jsp|asp|htm|html|shtml|sh|cgi)$">
+    Order Deny,Allow
+    Deny from all
+</FilesMatch>
+Options -Indexes -ExecCGI
