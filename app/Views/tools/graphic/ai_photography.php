@@ -59,7 +59,7 @@
                 <div class="alert alert-warning small mb-4 py-2 border-0 bg-warning bg-opacity-10 text-warning" style="border-radius: 12px;">
                     <i class="fas fa-key me-2"></i> Gemini API Key is not configured in settings.
                 </div>
-                
+                <?php endif; ?>
 
                 <button id="photo-btn" onclick="generateAIPhoto()" class="btn btn-primary-premium w-100 py-3" <?= empty($geminiKey) ? 'disabled' : '' ?>>
                     <span id="btn-text"><i class="fas fa-magic me-2"></i> GENERATE IMAGE</span>

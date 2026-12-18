@@ -33,6 +33,10 @@ class SectionController extends BaseController
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
         }
 
+        if ($table === 'service_orders') {
+            return redirect()->to(site_url('admin/orders'));
+        }
+
         $db   = db_connect();
         $rows = $db->table($table)->orderBy('id', 'DESC')->limit(100)->get()->getResultArray();
         $cols = $rows !== [] ? array_slice(array_keys($rows[0]), 0, 6) : $db->getFieldNames($table);
@@ -57,7 +61,16 @@ class SectionController extends BaseController
             return redirect()->back();
         }
 
-        db_connect()->table($table)->where('id', $id)->delete();
+        $db = db_connect();
+        if ($table === 'service_orders') {
+            helper('order_workspace');
+            order_workspace_delete_order_children($id);
+            $db->table('service_orders')->where('id', $id)->delete();
+
+            return redirect()->to(site_url('admin/orders'));
+        }
+
+        $db->table($table)->where('id', $id)->delete();
 
         return redirect()->to(site_url('admin/section/' . $table));
     }

@@ -38,6 +38,8 @@ if ($mainMenu) {
     $menuTree = $buildTree($menuItems);
 }
 
+$h = static fn ($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+
 $resolveMenuUrl = static function (?string $raw): string {
     $raw = trim((string) $raw);
     if ($raw === '' || $raw === '#') {
@@ -58,7 +60,7 @@ $serviceLink = static function (array $s): array {
     if (! empty($s['external_url'])) {
         return ['url' => $s['external_url'], 'target' => ' target="_blank" rel="noopener"'];
     }
-    return ['url' => site_url('pages/service/' . ($s['slug'] ?: $s['id'])), 'target' => ''];
+    return ['url' => site_url('service/' . ($s['slug'] ?: $s['id'])), 'target' => ''];
 };
 
 $toolLink = static function (array $t): array {
@@ -67,40 +69,122 @@ $toolLink = static function (array $t): array {
     }
     return ['url' => site_url('pages/tool/' . ($t['slug'] ?: $t['id'])), 'target' => ''];
 };
+
+$loggedIn   = session('user_id') && session('username');
+$isAdmin    = $loggedIn && session('role') === 'admin';
+$impersonId = session('admin_impersonator_id');
 ?>
+<?php if ($impersonId): ?>
+<div class="impersonation-banner">
+    <div class="container d-flex justify-content-between align-items-center">
+        <span><i class="fas fa-user-secret me-2"></i> You are currently logged in as <strong><?= $h(session('full_name') ?? session('username')) ?></strong></span>
+        <a href="<?= $h(site_url('admin/api/switch_back.php')) ?>" class="btn btn-sm btn-light">
+            <i class="fas fa-undo me-1"></i> Switch Back to Admin
+        </a>
+    </div>
+</div>
+<style>
+    .impersonation-banner {
+        background: linear-gradient(90deg, #dc2626 0%, #991b1b 100%);
+        color: white;
+        padding: 8px 0;
+        font-size: 0.85rem;
+        position: sticky;
+        top: 0;
+        z-index: 9999;
+        box-shadow: 0 4px 15px rgba(220, 38, 38, 0.3);
+    }
+    .impersonation-banner .btn-light {
+        font-weight: 700;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        padding: 4px 12px;
+        border-radius: 6px;
+    }
+</style>
+<?php endif ?>
 <header class="main-header glass">
     <?php if (setting('top_bar_active') == '1'): ?>
     <div class="top-bar">
         <div class="container d-flex justify-content-between align-items-center h-100">
             <div class="top-info d-flex gap-4">
                 <?php if ($phone = setting('top_bar_phone')): ?>
-                    <a href="tel:<?= esc($phone, 'attr') ?>"><i class="fas fa-phone"></i> <?= esc($phone) ?></a>
+                    <a href="tel:<?= $h($phone) ?>"><i class="fas fa-phone"></i> <?= $h($phone) ?></a>
                 <?php endif ?>
                 <?php if ($email = setting('top_bar_email')): ?>
-                    <a href="mailto:<?= esc($email, 'attr') ?>"><i class="fas fa-envelope"></i> <?= esc($email) ?></a>
+                    <a href="mailto:<?= $h($email) ?>"><i class="fas fa-envelope"></i> <?= $h($email) ?></a>
                 <?php endif ?>
                 <?php if ($text = setting('top_bar_text')): ?>
-                    <span class="top-text d-none d-md-inline ms-2 text-white-50 opacity-50"><?= esc($text) ?></span>
+                    <span class="top-text d-none d-md-inline ms-2 text-white-50 opacity-50"><?= $h($text) ?></span>
                 <?php endif ?>
             </div>
             <div class="top-right d-flex align-items-center gap-3">
                 <div class="top-social d-flex gap-3 me-3 border-end pe-3 border-white-10">
                     <?php if ($fb = setting('top_bar_fb')): ?>
-                        <a href="<?= esc($fb, 'attr') ?>" target="_blank" rel="noopener"><i class="fab fa-facebook-f"></i></a>
+                        <a href="<?= $h($fb) ?>" target="_blank" rel="noopener"><i class="fab fa-facebook-f"></i></a>
                     <?php endif ?>
                     <?php if ($ig = setting('top_bar_ig')): ?>
-                        <a href="<?= esc($ig, 'attr') ?>" target="_blank" rel="noopener"><i class="fab fa-instagram"></i></a>
+                        <a href="<?= $h($ig) ?>" target="_blank" rel="noopener"><i class="fab fa-instagram"></i></a>
                     <?php endif ?>
                     <?php if ($wa = setting('top_bar_wa')): ?>
-                        <a href="https://wa.me/<?= esc(preg_replace('/[^0-9]/', '', (string) $wa), 'attr') ?>" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i></a>
+                        <a href="https://wa.me/<?= $h(preg_replace('/[^0-9]/', '', (string) $wa)) ?>" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i></a>
                     <?php endif ?>
                 </div>
                 <div class="top-actions d-flex align-items-center gap-2">
-                    <?php if (setting('header_cta_active', '0') === '1'): ?>
-                        <a href="<?= esc(setting('header_cta_url', '#'), 'attr') ?>" class="top-admin-btn">
-                            <?= esc(setting('header_cta_text', 'Get Started')) ?>
-                        </a>
-                    <?php endif ?>
+                    <div class="account-menu" id="accountMenu">
+                        <button type="button" class="account-trigger" id="accountMenuToggle" aria-haspopup="true" aria-expanded="false" aria-controls="accountDropdown">
+                            <span class="account-avatar"><i class="fas fa-user"></i></span>
+                            <span class="account-trigger-text"><?= $h($loggedIn ? (session('full_name') ?: session('username')) : 'Account') ?></span>
+                            <i class="fas fa-chevron-down account-chevron"></i>
+                        </button>
+                        <div class="account-dropdown" id="accountDropdown" role="menu">
+                            <?php if ($loggedIn): ?>
+                                <?php if ($isAdmin): ?>
+                                    <a href="<?= $h(site_url('admin/dashboard')) ?>" class="account-item" role="menuitem">
+                                        <span class="account-item-icon"><i class="fas fa-user-shield"></i></span>
+                                        <span class="account-item-text">
+                                            <strong>Admin Panel</strong>
+                                            <small>Manage site &amp; content</small>
+                                        </span>
+                                    </a>
+                                <?php endif ?>
+                                <a href="<?= $h(site_url('user/dashboard')) ?>" class="account-item" role="menuitem">
+                                    <span class="account-item-icon"><i class="fas fa-user"></i></span>
+                                    <span class="account-item-text">
+                                        <strong>My Account</strong>
+                                        <small>Profile &amp; settings</small>
+                                    </span>
+                                </a>
+                            <?php else: ?>
+                                <a href="<?= $h(site_url('user/login')) ?>" class="account-item" role="menuitem">
+                                    <span class="account-item-icon"><i class="fas fa-right-to-bracket"></i></span>
+                                    <span class="account-item-text">
+                                        <strong>Login / Register</strong>
+                                        <small>Access your account</small>
+                                    </span>
+                                </a>
+                            <?php endif ?>
+                            <div class="account-divider"></div>
+                            <div class="account-theme">
+                                <div class="account-theme-label"><i class="fas fa-circle-half-stroke"></i> Appearance</div>
+                                <div class="theme-switch" role="group" aria-label="Theme mode">
+                                    <button type="button" class="theme-option" data-theme-option="dark" aria-pressed="false"><i class="fas fa-moon"></i> Dark</button>
+                                    <button type="button" class="theme-option" data-theme-option="light" aria-pressed="false"><i class="fas fa-sun"></i> Light</button>
+                                </div>
+                            </div>
+                            <?php if ($loggedIn): ?>
+                                <div class="account-divider"></div>
+                                <a href="<?= $h(site_url('api/logout.php')) ?>" class="account-item account-item-danger" role="menuitem">
+                                    <span class="account-item-icon"><i class="fas fa-sign-out-alt"></i></span>
+                                    <span class="account-item-text">
+                                        <strong>Logout</strong>
+                                        <small>Sign out of your session</small>
+                                    </span>
+                                </a>
+                            <?php endif ?>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -110,9 +194,9 @@ $toolLink = static function (array $t): array {
     <div class="container header-container">
         <a href="<?= site_url('/') ?>" class="logo">
             <?php if ($logo = setting('site_logo')): ?>
-                <img src="<?= esc(media_url($logo), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>" style="height: 40px; width: auto; object-fit: contain;">
+                <img src="<?= $h(media_url($logo)) ?>" alt="<?= $h(setting('site_name', 'NUR LAB')) ?>" style="height: 40px; width: auto; object-fit: contain;">
             <?php else: ?>
-                <h2><?= esc(setting('site_name', 'NUR LAB')) ?></h2>
+                <h2><?= $h(setting('site_name', 'NUR LAB')) ?></h2>
             <?php endif ?>
         </a>
 
@@ -125,17 +209,17 @@ $toolLink = static function (array $t): array {
                     $url        = $resolveMenuUrl($item['url'] ?? '#');
                     $target     = $item['target'] ?? '_self';
                     ?>
-                    <?php if ($titleLower === 'services'): ?>
+                    <?php if ($titleLower === 'services' && ! empty($serviceCategories)): ?>
                         <div class="mega-menu-trigger">
-                            <a href="<?= esc($url, 'attr') ?>" class="<?= $isActive ?>">
-                                <?= esc($item['title']) ?> <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i>
+                            <a href="<?= $h($url) ?>" class="<?= $isActive ?>">
+                                <?= $h($item['title']) ?> <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i>
                             </a>
                             <div class="mega-menu-content">
                                 <div class="mega-sidebar">
                                     <?php foreach ($serviceCategories as $index => $cat): ?>
                                         <div class="mega-cat-item <?= $index === 0 ? 'active' : '' ?>" data-target="svc-<?= md5((string) $cat['name']) ?>">
-                                            <i class="<?= esc(fa_icon($cat['icon'] ?? '', 'fas fa-arrow-right'), 'attr') ?>"></i>
-                                            <?= esc($cat['name']) ?>
+                                            <i class="<?= $h(fa_icon($cat['icon'] ?? '', 'fas fa-arrow-right')) ?>"></i>
+                                            <?= $h($cat['name']) ?>
                                         </div>
                                     <?php endforeach ?>
                                 </div>
@@ -143,7 +227,7 @@ $toolLink = static function (array $t): array {
                                     <?php foreach ($serviceCategories as $index => $cat): ?>
                                         <div class="mega-main <?= $index === 0 ? 'active' : '' ?>" id="svc-<?= md5((string) $cat['name']) ?>">
                                             <h4 style="color: var(--primary); margin-bottom: 2rem; border-bottom: 2px solid rgba(var(--primary-rgb), 0.2); padding-bottom: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px;">
-                                                <i class="fas fa-briefcase me-2"></i> <?= esc($cat['name']) ?> Solutions
+                                                <i class="fas fa-briefcase me-2"></i> <?= $h($cat['name']) ?> Solutions
                                             </h4>
                                             <div class="mega-links" style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px;">
                                                 <?php
@@ -151,9 +235,9 @@ $toolLink = static function (array $t): array {
                                                 foreach ($catServices as $s):
                                                     $lnk = $serviceLink($s);
                                                 ?>
-                                                    <a href="<?= esc($lnk['url'], 'attr') ?>"<?= $lnk['target'] ?> style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 12px 5px; border-radius: 12px; background: rgba(255,255,255,0.03); transition: all 0.3s; border: 1px solid rgba(255,255,255,0.05); height: 100%;">
-                                                        <i class="<?= esc(fa_icon($s['icon'] ?? '', 'fas fa-check'), 'attr') ?>" style="font-size: 1.2rem; color: var(--primary);"></i>
-                                                        <span style="font-size: 0.75rem; font-weight: 600; line-height: 1.2;"><?= esc($s['title']) ?></span>
+                                                    <a href="<?= $h($lnk['url']) ?>"<?= $lnk['target'] ?> style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 12px 5px; border-radius: 12px; background: rgba(255,255,255,0.03); transition: all 0.3s; border: 1px solid rgba(255,255,255,0.05); height: 100%;">
+                                                        <i class="<?= $h(fa_icon($s['icon'] ?? '', 'fas fa-check')) ?>" style="font-size: 1.2rem; color: var(--primary);"></i>
+                                                        <span style="font-size: 0.75rem; font-weight: 600; line-height: 1.2;"><?= $h($s['title']) ?></span>
                                                     </a>
                                                 <?php endforeach ?>
                                             </div>
@@ -164,15 +248,15 @@ $toolLink = static function (array $t): array {
                         </div>
                     <?php elseif ($titleLower === 'tools'): ?>
                         <div class="mega-menu-trigger">
-                            <a href="<?= esc($url, 'attr') ?>" class="<?= $isActive ?>">
-                                <?= esc($item['title']) ?> <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i>
+                            <a href="<?= $h($url) ?>" class="<?= $isActive ?>">
+                                <?= $h($item['title']) ?> <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i>
                             </a>
                             <div class="mega-menu-content">
                                 <div class="mega-sidebar">
                                     <?php foreach ($toolCategories as $index => $cat): ?>
                                         <div class="mega-cat-item <?= $index === 0 ? 'active' : '' ?>" data-target="tool-<?= md5((string) $cat['name']) ?>">
-                                            <i class="<?= esc(fa_icon($cat['icon'] ?? '', 'fas fa-arrow-right'), 'attr') ?>"></i>
-                                            <?= esc($cat['name']) ?>
+                                            <i class="<?= $h(fa_icon($cat['icon'] ?? '', 'fas fa-arrow-right')) ?>"></i>
+                                            <?= $h($cat['name']) ?>
                                         </div>
                                     <?php endforeach ?>
                                 </div>
@@ -180,7 +264,7 @@ $toolLink = static function (array $t): array {
                                     <?php foreach ($toolCategories as $index => $cat): ?>
                                         <div class="mega-main <?= $index === 0 ? 'active' : '' ?>" id="tool-<?= md5((string) $cat['name']) ?>">
                                             <h4 style="color: var(--primary); margin-bottom: 2rem; border-bottom: 2px solid rgba(var(--primary-rgb), 0.2); padding-bottom: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px;">
-                                                <i class="fas fa-layer-group me-2"></i> <?= esc($cat['name']) ?>
+                                                <i class="fas fa-layer-group me-2"></i> <?= $h($cat['name']) ?>
                                             </h4>
                                             <div class="mega-links" style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px;">
                                                 <?php
@@ -188,9 +272,9 @@ $toolLink = static function (array $t): array {
                                                 foreach ($catTools as $t):
                                                     $lnk = $toolLink($t);
                                                 ?>
-                                                    <a href="<?= esc($lnk['url'], 'attr') ?>"<?= $lnk['target'] ?> style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 12px 5px; border-radius: 12px; background: rgba(255,255,255,0.03); transition: all 0.3s; border: 1px solid rgba(255,255,255,0.05); height: 100%;">
-                                                        <i class="<?= esc(fa_icon($t['icon'] ?? '', 'fas fa-tools'), 'attr') ?>" style="font-size: 1.2rem; color: var(--primary);"></i>
-                                                        <span style="font-size: 0.75rem; font-weight: 600; line-height: 1.2;"><?= esc($t['title']) ?></span>
+                                                    <a href="<?= $h($lnk['url']) ?>"<?= $lnk['target'] ?> style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 12px 5px; border-radius: 12px; background: rgba(255,255,255,0.03); transition: all 0.3s; border: 1px solid rgba(255,255,255,0.05); height: 100%;">
+                                                        <i class="<?= $h(fa_icon($t['icon'] ?? '', 'fas fa-tools')) ?>" style="font-size: 1.2rem; color: var(--primary);"></i>
+                                                        <span style="font-size: 0.75rem; font-weight: 600; line-height: 1.2;"><?= $h($t['title']) ?></span>
                                                     </a>
                                                 <?php endforeach ?>
                                             </div>
@@ -201,26 +285,32 @@ $toolLink = static function (array $t): array {
                         </div>
                     <?php elseif (! empty($item['children'])): ?>
                         <div class="dropdown-trigger" style="position: relative; display: flex; align-items: center;">
-                            <a href="<?= esc($url, 'attr') ?>" class="<?= $isActive ?>"><?= esc($item['title']) ?> <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i></a>
+                            <a href="<?= $h($url) ?>" class="<?= $isActive ?>"><?= $h($item['title']) ?> <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i></a>
                             <div class="dropdown-menu glass" style="position: absolute; top: 100%; left: 0; min-width: 200px; display: none; flex-direction: column; background: var(--bg-card); border: 1px solid var(--glass-border); border-radius: 8px; padding: 0.5rem; box-shadow: 0 10px 30px rgba(0,0,0,0.5);">
                                 <?php foreach ($item['children'] as $child): ?>
-                                    <a href="<?= esc($resolveMenuUrl($child['url'] ?? '#'), 'attr') ?>" style="padding: 0.5rem 1rem; color: var(--text-muted); display: block;"><?= esc($child['title']) ?></a>
+                                    <a href="<?= $h($resolveMenuUrl($child['url'] ?? '#')) ?>" style="padding: 0.5rem 1rem; color: var(--text-muted); display: block;"><?= $h($child['title']) ?></a>
                                 <?php endforeach ?>
                             </div>
                         </div>
                     <?php else: ?>
-                        <a href="<?= esc($url, 'attr') ?>" target="<?= esc($target, 'attr') ?>" class="<?= $isActive ?>"><?= esc($item['title']) ?></a>
+                        <a href="<?= $h($url) ?>" target="<?= $h($target) ?>" class="<?= $isActive ?>"><?= $h($item['title']) ?></a>
                     <?php endif ?>
                 <?php endforeach ?>
             <?php else: ?>
                 <a href="<?= site_url('/') ?>" class="<?= (! isset($page) || $page === 'home') ? 'active' : '' ?>">Home</a>
-                <a href="<?= site_url('pages/services') ?>">Services</a>
-                <a href="<?= site_url('pages/blogs') ?>">Blogs</a>
-                <a href="<?= site_url('pages/tools') ?>">Tools</a>
+                <a href="<?= site_url('services') ?>" class="<?= (isset($page) && $page === 'services') ? 'active' : '' ?>">Services</a>
+                <a href="<?= site_url('pages/tools') ?>" class="<?= (isset($page) && $page === 'tools') ? 'active' : '' ?>">Tools</a>
+                <a href="<?= site_url('saas-service') ?>" class="<?= (isset($page) && $page === 'saas-service') ? 'active' : '' ?>">SaaS Service</a>
+                <a href="<?= site_url('pages/about') ?>" class="<?= (isset($page) && $page === 'about') ? 'active' : '' ?>">About</a>
+                <a href="<?= site_url('pages/contact') ?>" class="<?= (isset($page) && $page === 'contact') ? 'active' : '' ?>">Contact</a>
             <?php endif ?>
         </nav>
 
         <div class="header-actions">
+            <button type="button" class="header-theme-btn" id="headerThemeBtn" aria-label="Toggle dark or light mode" title="Toggle theme">
+                <i class="fas fa-sun theme-icon-sun"></i>
+                <i class="fas fa-moon theme-icon-moon"></i>
+            </button>
             <button class="mobile-toggle" id="mobileMenuToggle" aria-label="Toggle navigation">
                 <span></span>
                 <span></span>
@@ -253,63 +343,204 @@ document.addEventListener('DOMContentLoaded', () => {
     <div class="mobile-profile-header">
         <div class="mobile-logo-container">
             <?php if ($logo = setting('site_logo')): ?>
-                <img src="<?= esc(media_url($logo), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>">
+                <img src="<?= $h(media_url($logo)) ?>" alt="<?= $h(setting('site_name', 'NUR LAB')) ?>">
+            <?php else: ?>
+                <span class="logo-text">NUR<span class="primary-accent">LAB</span></span>
             <?php endif ?>
         </div>
         <button class="close-btn" id="mobileMenuClose"><i class="fas fa-times"></i></button>
     </div>
 
     <nav>
-        <a href="<?= site_url('/') ?>"><i class="fas fa-home" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Home</a>
-        <div class="mobile-dropdown">
-            <button class="mobile-dropdown-toggle">
-                <span><i class="fas fa-briefcase" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Services</span> <i class="fas fa-chevron-down"></i>
-            </button>
-            <div class="mobile-dropdown-menu">
-                <?php foreach ($serviceCategories as $cat): ?>
-                    <div class="mobile-sub-cat-group">
-                        <span class="mobile-sub-cat-title"><i class="<?= esc(fa_icon($cat['icon'] ?? '', 'fas fa-layer-group'), 'attr') ?>"></i> <?= esc($cat['name']) ?></span>
-                        <?php
-                        $catServices = array_filter($allServices, static fn ($s) => ($s['category'] ?? '') === $cat['name']);
-                        foreach ($catServices as $s):
-                            $lnk = $serviceLink($s);
-                        ?>
-                            <a href="<?= esc($lnk['url'], 'attr') ?>"<?= $lnk['target'] ?> class="mobile-sub-link"><i class="<?= esc(fa_icon($s['icon'] ?? '', 'fas fa-check'), 'attr') ?>"></i> <?= esc($s['title']) ?></a>
-                        <?php endforeach ?>
+        <?php if ($menuTree !== []): ?>
+            <?php foreach ($menuTree as $item):
+                $mRaw = $item['url'] ?? '#';
+                $mUrl = $resolveMenuUrl($mRaw);
+                $lowTitle = strtolower((string) $item['title']);
+                $isServices = ($lowTitle === 'services') && ! empty($serviceCategories);
+                $isTools = ($lowTitle === 'tools');
+                $hasChildren = ! empty($item['children']);
+
+                $p_icon = 'fas fa-link';
+                if ($lowTitle === 'home') $p_icon = 'fas fa-home';
+                elseif ($lowTitle === 'services') $p_icon = 'fas fa-briefcase';
+                elseif ($lowTitle === 'blogs' || $lowTitle === 'blog') $p_icon = 'fas fa-newspaper';
+                elseif ($lowTitle === 'tools') $p_icon = 'fas fa-toolbox';
+                elseif ($lowTitle === 'saas service') $p_icon = 'fas fa-rocket';
+                elseif ($lowTitle === 'about') $p_icon = 'fas fa-info-circle';
+                elseif ($lowTitle === 'contact') $p_icon = 'fas fa-envelope';
+
+                if ($isServices || $isTools || $hasChildren): ?>
+                    <div class="mobile-dropdown">
+                        <button class="mobile-dropdown-toggle">
+                            <span><i class="<?= $h($p_icon) ?>" style="margin-right: 12px; width: 20px; color: var(--primary);"></i><?= $h($item['title']) ?></span> <i class="fas fa-chevron-down"></i>
+                        </button>
+                        <div class="mobile-dropdown-menu">
+                            <?php if ($isServices): ?>
+                                <?php foreach ($serviceCategories as $cat): ?>
+                                    <div class="mobile-sub-cat-group">
+                                        <span class="mobile-sub-cat-title"><i class="<?= $h(fa_icon($cat['icon'] ?? '', 'fas fa-arrow-right')) ?>"></i> <?= $h($cat['name']) ?></span>
+                                        <?php
+                                        $catServices = array_filter($allServices, static fn ($s) => ($s['category'] ?? '') === $cat['name']);
+                                        foreach ($catServices as $s):
+                                            $lnk = $serviceLink($s);
+                                        ?>
+                                            <a href="<?= $h($lnk['url']) ?>"<?= $lnk['target'] ?> class="mobile-sub-link"><i class="<?= $h(fa_icon($s['icon'] ?? '', 'fas fa-check')) ?>"></i> <?= $h($s['title']) ?></a>
+                                        <?php endforeach ?>
+                                    </div>
+                                <?php endforeach ?>
+                            <?php elseif ($isTools): ?>
+                                <?php foreach ($toolCategories as $cat): ?>
+                                    <div class="mobile-sub-cat-group">
+                                        <span class="mobile-sub-cat-title"><i class="<?= $h(fa_icon($cat['icon'] ?? '', 'fas fa-toolbox')) ?>"></i> <?= $h($cat['name']) ?></span>
+                                        <?php
+                                        $catTools = array_filter($allTools, static fn ($t) => ($t['category'] ?? '') === $cat['name']);
+                                        foreach ($catTools as $t):
+                                            $lnk = $toolLink($t);
+                                        ?>
+                                            <a href="<?= $h($lnk['url']) ?>"<?= $lnk['target'] ?> class="mobile-sub-link"><i class="<?= $h(fa_icon($t['icon'] ?? '', 'fas fa-tools')) ?>"></i> <?= $h($t['title']) ?></a>
+                                        <?php endforeach ?>
+                                    </div>
+                                <?php endforeach ?>
+                            <?php elseif ($hasChildren): ?>
+                                <?php foreach ($item['children'] as $child): ?>
+                                    <a href="<?= $h($resolveMenuUrl($child['url'] ?? '#')) ?>" class="mobile-sub-link"><?= $h($child['title']) ?></a>
+                                <?php endforeach ?>
+                            <?php endif ?>
+                        </div>
                     </div>
-                <?php endforeach ?>
+                <?php else: ?>
+                    <a href="<?= $h($mUrl) ?>"><i class="<?= $h($p_icon) ?>" style="margin-right: 12px; width: 20px; color: var(--primary);"></i><?= $h($item['title']) ?></a>
+                <?php endif ?>
+            <?php endforeach ?>
+        <?php else: ?>
+            <a href="<?= site_url('/') ?>"><i class="fas fa-home" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Home</a>
+            <a href="<?= site_url('services') ?>"><i class="fas fa-briefcase" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Services</a>
+            <a href="<?= site_url('saas-service') ?>"><i class="fas fa-rocket" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>SaaS Service</a>
+            <a href="<?= site_url('pages/about') ?>"><i class="fas fa-info-circle" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>About</a>
+            <a href="<?= site_url('pages/contact') ?>"><i class="fas fa-envelope" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Contact</a>
+        <?php endif ?>
+        <hr class="mobile-menu-divider">
+        <?php if ($loggedIn): ?>
+            <?php if ($isAdmin): ?>
+                <a href="<?= site_url('admin/dashboard') ?>"><i class="fas fa-user-shield" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Admin Panel</a>
+            <?php endif ?>
+            <a href="<?= site_url('user/dashboard') ?>"><i class="fas fa-user" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>My Account</a>
+            <a href="<?= site_url('api/logout.php') ?>"><i class="fas fa-sign-out-alt" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Logout</a>
+        <?php else: ?>
+            <a href="<?= site_url('user/login') ?>"><i class="fas fa-right-to-bracket" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Login / Register</a>
+        <?php endif ?>
+        <div class="mobile-theme-switch">
+            <div class="account-theme-label"><i class="fas fa-circle-half-stroke"></i> Appearance</div>
+            <div class="theme-switch" role="group" aria-label="Theme mode">
+                <button type="button" class="theme-option" data-theme-option="dark" aria-pressed="false"><i class="fas fa-moon"></i> Dark</button>
+                <button type="button" class="theme-option" data-theme-option="light" aria-pressed="false"><i class="fas fa-sun"></i> Light</button>
             </div>
         </div>
-        <a href="<?= site_url('pages/blogs') ?>"><i class="fas fa-newspaper" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Blogs</a>
-        <div class="mobile-dropdown">
-            <button class="mobile-dropdown-toggle">
-                <span><i class="fas fa-tools" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Tools</span> <i class="fas fa-chevron-down"></i>
-            </button>
-            <div class="mobile-dropdown-menu">
-                <?php foreach ($toolCategories as $cat): ?>
-                    <div class="mobile-sub-cat-group">
-                        <span class="mobile-sub-cat-title"><i class="<?= esc(fa_icon($cat['icon'] ?? '', 'fas fa-tools'), 'attr') ?>"></i> <?= esc($cat['name']) ?></span>
-                        <?php
-                        $catTools = array_filter($allTools, static fn ($t) => ($t['category'] ?? '') === $cat['name']);
-                        foreach ($catTools as $t):
-                            $lnk = $toolLink($t);
-                        ?>
-                            <a href="<?= esc($lnk['url'], 'attr') ?>"<?= $lnk['target'] ?> class="mobile-sub-link"><i class="<?= esc(fa_icon($t['icon'] ?? '', 'fas fa-tools'), 'attr') ?>"></i> <?= esc($t['title']) ?></a>
-                        <?php endforeach ?>
-                    </div>
-                <?php endforeach ?>
-            </div>
-        </div>
-        <hr style="border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 1rem 0;">
     </nav>
 </div>
 
 <script>
-document.addEventListener('DOMContentLoaded', () => {
+    // Toggle mobile dropdown submenus
     document.querySelectorAll('.mobile-dropdown-toggle').forEach(btn => {
-        btn.addEventListener('click', () => {
-            btn.parentElement.classList.toggle('active');
+        btn.addEventListener('click', function(e) {
+            e.preventDefault();
+            const parent = this.closest('.mobile-dropdown');
+            parent.classList.toggle('active');
+
+            const menu = parent.querySelector('.mobile-dropdown-menu');
+            if (parent.classList.contains('active')) {
+                menu.style.maxHeight = menu.scrollHeight + 'px';
+            } else {
+                menu.style.maxHeight = '0px';
+            }
         });
     });
-});
+
+    document.getElementById('mobileMenuToggle')?.addEventListener('click', function() {
+        document.getElementById('mobileMenu').classList.add('active');
+        document.body.classList.add('menu-open');
+        this.classList.add('active');
+    });
+
+    document.getElementById('mobileMenuClose')?.addEventListener('click', function() {
+        document.getElementById('mobileMenu').classList.remove('active');
+        document.getElementById('mobileMenuToggle').classList.remove('active');
+        document.body.classList.remove('menu-open');
+    });
+
+    // Close menu when clicking outside
+    document.addEventListener('click', function(e) {
+        const mobileMenu = document.getElementById('mobileMenu');
+        const mobileToggle = document.getElementById('mobileMenuToggle');
+        if (mobileMenu && mobileMenu.classList.contains('active')) {
+            if (!mobileMenu.contains(e.target) && !mobileToggle.contains(e.target)) {
+                mobileMenu.classList.remove('active');
+                mobileToggle.classList.remove('active');
+                document.body.classList.remove('menu-open');
+            }
+        }
+    });
+</script>
+
+<script>
+(function() {
+    var THEME_KEY = 'nur_theme';
+    function getTheme() {
+        try { return localStorage.getItem(THEME_KEY) === 'light' ? 'light' : 'dark'; } catch (e) { return 'dark'; }
+    }
+    function applyTheme(theme) {
+        theme = theme === 'light' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', theme);
+        try { localStorage.setItem(THEME_KEY, theme); } catch (e) {}
+        document.querySelectorAll('[data-theme-option]').forEach(function(btn) {
+            var active = btn.getAttribute('data-theme-option') === theme;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        var toggleBtn = document.getElementById('headerThemeBtn');
+        if (toggleBtn) {
+            var next = theme === 'dark' ? 'light' : 'dark';
+            toggleBtn.setAttribute('aria-label', 'Switch to ' + next + ' mode');
+            toggleBtn.setAttribute('title', 'Switch to ' + next + ' mode');
+        }
+    }
+    window.nurApplyTheme = applyTheme;
+    applyTheme(getTheme());
+    document.addEventListener('DOMContentLoaded', function() {
+        applyTheme(getTheme());
+        document.querySelectorAll('[data-theme-option]').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                applyTheme(this.getAttribute('data-theme-option'));
+            });
+        });
+        var toggleBtn = document.getElementById('headerThemeBtn');
+        if (toggleBtn) {
+            toggleBtn.addEventListener('click', function() {
+                applyTheme(getTheme() === 'dark' ? 'light' : 'dark');
+            });
+        }
+        var menu = document.getElementById('accountMenu');
+        var trigger = document.getElementById('accountMenuToggle');
+        if (menu && trigger) {
+            trigger.addEventListener('click', function(e) {
+                e.stopPropagation();
+                var open = menu.classList.toggle('open');
+                trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+            });
+            document.addEventListener('click', function(e) {
+                if (!menu.contains(e.target)) {
+                    menu.classList.remove('open');
+                    trigger.setAttribute('aria-expanded', 'false');
+                }
+            });
+            document.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape') {
+                    menu.classList.remove('open');
+                    trigger.setAttribute('aria-expanded', 'false');
+                }
+            });
+        }
+    });
+})();
 </script>

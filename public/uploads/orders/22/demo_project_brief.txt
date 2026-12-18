@@ -1,0 +1,12 @@
+NUR LAB — Corporate Website Redesign
+Project Brief & Sitemap
+=====================================
+
+1. Homepage — Hero, Services overview, Portfolio highlights, Testimonials, CTA
+2. About Us — Company story, Team, Mission & Vision
+3. Services — Custom Business Website Development, UI/UX Design, SEO Setup
+4. Portfolio — Filterable case studies
+5. Blog — Categories, search and recent posts
+6. Contact — Inquiry form with email notification + Google Map
+
+Brand: Primary #2563eb | Dark #0f172a | Font: Inter + Hind Siliguri (Bangla)

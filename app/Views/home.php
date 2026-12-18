@@ -165,7 +165,7 @@
         <div class="services-grid">
             <?php foreach ($services as $service):
                 $isExt  = ! empty($service['external_url']);
-                $link   = $isExt ? $service['external_url'] : site_url('pages/service/' . ($service['slug'] ?: $service['id']));
+                $link   = $isExt ? $service['external_url'] : site_url('service/' . ($service['slug'] ?: $service['id']));
                 $target = $isExt ? ' target="_blank" rel="noopener"' : '';
                 $img    = ! empty($service['image']) ? media_url($service['image']) : 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&q=80&w=800';
 
@@ -217,7 +217,7 @@
         </div>
 
         <div style="text-align: center; margin-top: 4rem;" class="reveal">
-            <a href="<?= site_url('pages/services') ?>" class="v7-btn-premium">
+            <a href="<?= site_url('services') ?>" class="v7-btn-premium">
                 <span class="btn-text">VIEW ALL SERVICES</span>
                 <span class="btn-icon"><i class="fas fa-th-large"></i></span>
                 <div class="btn-aura"></div>

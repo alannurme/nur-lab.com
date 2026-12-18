@@ -26,7 +26,10 @@
       <div id="stars3"></div>
     </div>
 
-    <?= $this->include('partials/admin/sidebar') ?>
+    <?php
+    require_once APPPATH . 'Libraries/legacy/bootstrap.php';
+    include APPPATH . 'Libraries/legacy/includes/sidebar.php';
+    ?>
 
     <?= $content ?>
 </body>

@@ -1,2 +1,5 @@
 User-agent: *
-Disallow: 
+Disallow: /admin/
+Disallow: /backend/
+
+Sitemap: https://nur-lab.com/sitemap.xml

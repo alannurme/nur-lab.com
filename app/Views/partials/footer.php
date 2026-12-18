@@ -31,9 +31,9 @@ try {
             <h4>Services</h4>
             <ul>
                 <?php foreach ($footerServices as $svc): ?>
-                    <li><a href="<?= site_url('pages/service/' . ($svc['slug'] ?: $svc['id'])) ?>"><?= esc($svc['title']) ?></a></li>
+                    <li><a href="<?= site_url('service/' . ($svc['slug'] ?: $svc['id'])) ?>"><?= esc($svc['title']) ?></a></li>
                 <?php endforeach ?>
-                <li><a href="<?= site_url('pages/services') ?>" style="color: var(--primary);">View All Services <i class="fas fa-arrow-right" style="font-size: 0.8rem;"></i></a></li>
+                <li><a href="<?= site_url('services') ?>" style="color: var(--primary);">View All Services <i class="fas fa-arrow-right" style="font-size: 0.8rem;"></i></a></li>
             </ul>
         </div>
 

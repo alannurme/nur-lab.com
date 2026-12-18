@@ -37,7 +37,7 @@
         ['Shares', $totalShares, 'fa-link', '#38bdf8', 'admin/section/configured_drives'],
         ['Tools', $totalTools, 'fa-toolbox', '#8b5cf6', 'admin/section/tools'],
         ['Feedback', $totalTestimonials, 'fa-quote-left', '#f43f5e', 'admin/section/testimonials'],
-        ['Orders', $totalOrders, 'fa-shopping-basket', '#10b981', 'admin/section/service_orders'],
+        ['Orders', $totalOrders, 'fa-shopping-basket', '#10b981', 'admin/orders'],
         ['Admins', $totalAdmins, 'fa-users-gear', '#f59e0b', 'admin/section/users'],
         ['Gateways', $totalGateways, 'fa-credit-card', '#8b5cf6', 'admin/section/settings'],
         ['Categories', $totalCategories, 'fa-tags', '#3b82f6', 'admin/section/service_categories'],

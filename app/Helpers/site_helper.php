@@ -83,3 +83,205 @@ if (! function_exists('fa_icon')) {
         return $icon;
     }
 }
+
+if (! function_exists('profile_ensure_columns')) {
+    /**
+     * Ensure the Fiverr-style profile and billing columns exist on the users table.
+     */
+    function profile_ensure_columns(): void
+    {
+        static $done = false;
+        if ($done) {
+            return;
+        }
+        $done = true;
+
+        try {
+            $db    = db_connect();
+            $cols  = $db->query('SHOW COLUMNS FROM users')->getResultArray();
+            $names = array_column($cols, 'Field');
+            $add   = [
+                'avatar'              => 'VARCHAR(255) NULL AFTER bio',
+                'languages'           => 'VARCHAR(255) NULL AFTER avatar',
+                'skills'              => 'VARCHAR(255) NULL AFTER languages',
+                'billing_first_name'  => 'VARCHAR(100) NULL AFTER skills',
+                'billing_last_name'   => 'VARCHAR(100) NULL AFTER billing_first_name',
+                'billing_company'     => 'VARCHAR(150) NULL AFTER billing_last_name',
+                'billing_country'     => 'VARCHAR(100) NULL AFTER billing_company',
+                'billing_city'        => 'VARCHAR(100) NULL AFTER billing_country',
+                'billing_address'     => 'VARCHAR(255) NULL AFTER billing_city',
+                'billing_address2'    => 'VARCHAR(255) NULL AFTER billing_address',
+                'billing_state'       => 'VARCHAR(100) NULL AFTER billing_address2',
+                'billing_postal_code' => 'VARCHAR(20) NULL AFTER billing_state',
+                'billing_phone'       => 'VARCHAR(30) NULL AFTER billing_postal_code',
+                'billing_tax_id'      => 'VARCHAR(50) NULL AFTER billing_phone',
+                'email_verified'      => 'TINYINT(1) NOT NULL DEFAULT 0',
+                'verification_token'  => 'VARCHAR(255) NULL',
+                'email_verification_code'       => 'VARCHAR(10) NULL',
+                'email_verification_expires_at' => 'DATETIME NULL',
+            ];
+
+            foreach ($add as $col => $definition) {
+                if (! in_array($col, $names, true)) {
+                    $db->query('ALTER TABLE users ADD COLUMN `' . $col . '` ' . $definition);
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'Profile column check failed: ' . $e->getMessage());
+        }
+    }
+}
+
+if (! function_exists('profile_handle_avatar')) {
+    /**
+     * Handle profile photo upload/removal.
+     *
+     * @return array{changed: bool, path: ?string}
+     */
+    function profile_handle_avatar($file, ?string $currentAvatar, bool $remove, string &$err): array
+    {
+        $result = ['changed' => false, 'path' => $currentAvatar];
+
+        $hasUpload = $file && method_exists($file, 'isValid') && $file->isValid() && $file->getError() !== UPLOAD_ERR_NO_FILE;
+        if ($hasUpload) {
+            if ($file->getSize() > 2 * 1024 * 1024) {
+                $err = 'Profile photo must be 2MB or smaller.';
+                return $result;
+            }
+
+            $ext = strtolower((string) ($file->getClientExtension() ?: pathinfo((string) $file->getName(), PATHINFO_EXTENSION)));
+            if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+                $err = 'Only JPG, PNG, WEBP or GIF images are allowed.';
+                return $result;
+            }
+
+            $dir = FCPATH . 'uploads/avatars/';
+            if (! is_dir($dir) && ! @mkdir($dir, 0755, true)) {
+                $err = 'Could not create the avatar upload directory.';
+                return $result;
+            }
+
+            $newName = 'avatar_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            try {
+                $file->move($dir, $newName);
+            } catch (\Throwable $e) {
+                $err = 'Could not save the profile photo.';
+                return $result;
+            }
+
+            if ($currentAvatar && str_starts_with($currentAvatar, 'uploads/avatars/')) {
+                $old = FCPATH . ltrim($currentAvatar, '/');
+                if (is_file($old)) {
+                    @unlink($old);
+                }
+            }
+
+            $result['changed'] = true;
+            $result['path']    = 'uploads/avatars/' . $newName;
+            return $result;
+        }
+
+        if ($remove) {
+            if ($currentAvatar && str_starts_with($currentAvatar, 'uploads/avatars/')) {
+                $old = FCPATH . ltrim($currentAvatar, '/');
+                if (is_file($old)) {
+                    @unlink($old);
+                }
+            }
+            $result['changed'] = true;
+            $result['path']    = null;
+        }
+
+        return $result;
+    }
+}
+
+if (! function_exists('profile_country_list')) {
+    /**
+     * Shared country list used by profile and admin user forms.
+     */
+    function profile_country_list(): array
+    {
+        return [
+            'Bangladesh', 'Afghanistan', 'Albania', 'Algeria', 'Argentina', 'Australia', 'Austria', 'Bahrain',
+            'Belgium', 'Bhutan', 'Brazil', 'Bulgaria', 'Cambodia', 'Canada', 'China', 'Colombia', 'Croatia',
+            'Cyprus', 'Czech Republic', 'Denmark', 'Egypt', 'Estonia', 'Ethiopia', 'Finland', 'France', 'Germany',
+            'Ghana', 'Greece', 'Hong Kong', 'Hungary', 'Iceland', 'India', 'Indonesia', 'Iran', 'Iraq', 'Ireland',
+            'Israel', 'Italy', 'Japan', 'Jordan', 'Kazakhstan', 'Kenya', 'Kuwait', 'Latvia', 'Lebanon', 'Lithuania',
+            'Luxembourg', 'Malaysia', 'Maldives', 'Malta', 'Mexico', 'Mongolia', 'Morocco', 'Myanmar', 'Nepal',
+            'Netherlands', 'New Zealand', 'Nigeria', 'Norway', 'Oman', 'Pakistan', 'Palestine', 'Peru', 'Philippines',
+            'Poland', 'Portugal', 'Qatar', 'Romania', 'Russia', 'Saudi Arabia', 'Singapore', 'Slovakia', 'Slovenia',
+            'South Africa', 'South Korea', 'Spain', 'Sri Lanka', 'Sweden', 'Switzerland', 'Taiwan', 'Thailand',
+            'Tunisia', 'Turkey', 'Ukraine', 'United Arab Emirates', 'United Kingdom', 'United States', 'Uzbekistan',
+            'Vietnam', 'Zimbabwe',
+        ];
+    }
+}
+
+if (! function_exists('profile_handle_avatar_upload')) {
+    /**
+     * Handle profile photo upload/removal for legacy $_FILES arrays.
+     *
+     * @param array<string, mixed> $file
+     * @return array{changed: bool, path: ?string}
+     */
+    function profile_handle_avatar_upload(array $file, ?string $currentAvatar, bool $remove, string &$err): array
+    {
+        $result = ['changed' => false, 'path' => $currentAvatar];
+        $error = (int) ($file['error'] ?? UPLOAD_ERR_NO_FILE);
+
+        if ($error !== UPLOAD_ERR_NO_FILE) {
+            if ($error !== UPLOAD_ERR_OK) {
+                $err = 'Could not upload the profile photo. Please try again.';
+                return $result;
+            }
+            if ((int) ($file['size'] ?? 0) > 2 * 1024 * 1024) {
+                $err = 'Profile photo must be 2MB or smaller.';
+                return $result;
+            }
+
+            $ext = strtolower((string) pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION));
+            if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
+                $err = 'Only JPG, PNG, WEBP or GIF images are allowed.';
+                return $result;
+            }
+
+            $dir = FCPATH . 'uploads/avatars/';
+            if (! is_dir($dir) && ! @mkdir($dir, 0755, true)) {
+                $err = 'Could not create the avatar upload directory.';
+                return $result;
+            }
+
+            $newName = 'avatar_' . date('YmdHis') . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+            $tmpName = (string) ($file['tmp_name'] ?? '');
+            if ($tmpName === '' || ! @move_uploaded_file($tmpName, $dir . $newName)) {
+                $err = 'Could not save the profile photo.';
+                return $result;
+            }
+
+            if ($currentAvatar && str_starts_with($currentAvatar, 'uploads/avatars/')) {
+                $old = FCPATH . ltrim($currentAvatar, '/');
+                if (is_file($old)) {
+                    @unlink($old);
+                }
+            }
+
+            $result['changed'] = true;
+            $result['path']    = 'uploads/avatars/' . $newName;
+            return $result;
+        }
+
+        if ($remove) {
+            if ($currentAvatar && str_starts_with($currentAvatar, 'uploads/avatars/')) {
+                $old = FCPATH . ltrim($currentAvatar, '/');
+                if (is_file($old)) {
+                    @unlink($old);
+                }
+            }
+            $result['changed'] = true;
+            $result['path']    = null;
+        }
+
+        return $result;
+    }
+}

@@ -12,21 +12,32 @@ class ToolModel extends Model
 
     public function active(int $limit = 100): array
     {
-        return $this->groupStart()
-                ->where('is_active', 1)
-                ->orWhere('status', 'active')
+        return $this->db->table('tools t')
+            ->select('t.*, tc.name AS category')
+            ->join('tool_categories tc', 'tc.id = t.category_id', 'left')
+            ->groupStart()
+                ->where('t.is_active', 1)
+                ->orWhere('t.status', 'active')
             ->groupEnd()
-            ->orderBy('display_order', 'ASC')
-            ->orderBy('id', 'ASC')
-            ->findAll($limit);
+            ->orderBy('t.display_order', 'ASC')
+            ->orderBy('t.id', 'ASC')
+            ->limit($limit)
+            ->get()
+            ->getResultArray();
     }
 
     public function findBySlugOrId(string $slugOrId): ?array
     {
+        $builder = $this->db->table('tools t')
+            ->select('t.*, tc.name AS category')
+            ->join('tool_categories tc', 'tc.id = t.category_id', 'left');
+
         if (ctype_digit($slugOrId)) {
-            return $this->find((int) $slugOrId);
+            $row = $builder->where('t.id', (int) $slugOrId)->get()->getRowArray();
+        } else {
+            $row = $builder->where('t.slug', $slugOrId)->get()->getRowArray();
         }
 
-        return $this->where('slug', $slugOrId)->first();
+        return $row ?: null;
     }
 }

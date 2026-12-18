@@ -14,6 +14,14 @@ $font    = (string) setting('theme_font_family', "'Inter', 'Tiro Bangla', sans-s
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <script>
+    (function() {
+        try {
+            var t = localStorage.getItem('nur_theme');
+            document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+        } catch (e) {
+            document.documentElement.setAttribute('data-theme', 'dark');
+        }
+    })();
     if (window.location.pathname.indexOf('/nur-lab.com/public/') === 0) {
         var cleanPath = window.location.pathname.replace('/nur-lab.com/public/index.php', '/nur-lab.com/').replace('/nur-lab.com/public/', '/nur-lab.com/');
         window.history.replaceState(null, '', cleanPath + window.location.search + window.location.hash);
@@ -35,6 +43,7 @@ $font    = (string) setting('theme_font_family', "'Inter', 'Tiro Bangla', sans-s
     <?php if (! empty($pageCss)): ?>
         <link rel="stylesheet" href="<?= asset_url('assets/css/' . ltrim((string) $pageCss, '/')) ?>">
     <?php endif ?>
+    <link rel="stylesheet" href="<?= asset_url('assets/css/theme.css') ?>">
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" async></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" async></script>

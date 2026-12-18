@@ -46,10 +46,40 @@ try {
 $titleText = (($page ?? 'home') === 'home')
     ? $seoTitle
     : ((isset($pageTitle) && $pageTitle !== '' ? $pageTitle . ' - ' : '') . setting('site_name', 'NUR LAB'));
+
+$seoOverride = (isset($seo) && is_array($seo)) ? $seo : [];
+if (! empty($seoOverride['title'])) {
+    $seoTitle = (string) $seoOverride['title'];
+    $titleText = $seoTitle;
+}
+if (! empty($seoOverride['description'])) {
+    $seoDesc = (string) $seoOverride['description'];
+}
+if (isset($seoOverride['keywords']) && trim((string) $seoOverride['keywords']) !== '') {
+    $seoKeywords = trim((string) $seoOverride['keywords']);
+}
+if (! empty($seoOverride['canonical'])) {
+    $seoCanonical = (string) $seoOverride['canonical'];
+}
+if (! empty($seoOverride['og_title'])) {
+    $seoOgTitle = (string) $seoOverride['og_title'];
+}
+if (! empty($seoOverride['og_description'])) {
+    $seoOgDesc = (string) $seoOverride['og_description'];
+}
+if (! empty($seoOverride['og_image'])) {
+    $seoOgImg = (string) $seoOverride['og_image'];
+}
+$seoRobots = ! empty($seoOverride['robots']) ? (string) $seoOverride['robots'] : '';
+$seoJsonLd = ! empty($seoOverride['json_ld']) && is_array($seoOverride['json_ld']) ? $seoOverride['json_ld'] : null;
+$seoOgUrl  = ! empty($seoOverride['canonical']) ? (string) $seoOverride['canonical'] : current_url();
 ?>
 <meta name="description" content="<?= esc($seoDesc, 'attr') ?>">
 <?php if ($seoKeywords !== ''): ?>
 <meta name="keywords" content="<?= esc($seoKeywords, 'attr') ?>">
+<?php endif ?>
+<?php if ($seoRobots !== ''): ?>
+<meta name="robots" content="<?= esc($seoRobots, 'attr') ?>">
 <?php endif ?>
 <?php if ($seoAuthor !== ''): ?>
 <meta name="author" content="<?= esc($seoAuthor, 'attr') ?>">
@@ -59,14 +89,16 @@ $titleText = (($page ?? 'home') === 'home')
 <?php endif ?>
 
 <meta property="og:type" content="website">
-<meta property="og:url" content="<?= esc(current_url(), 'attr') ?>">
+<meta property="og:url" content="<?= esc($seoOgUrl, 'attr') ?>">
 <meta property="og:title" content="<?= esc($seoOgTitle !== '' ? $seoOgTitle : $seoTitle, 'attr') ?>">
 <meta property="og:description" content="<?= esc($seoOgDesc !== '' ? $seoOgDesc : $seoDesc, 'attr') ?>">
 <?php if ($seoOgImg !== ''): ?>
 <meta property="og:image" content="<?= esc($seoOgImg, 'attr') ?>">
 <?php endif ?>
 
-<?php if ($seoSc !== '') echo $seoSc; ?>
+<?php if ($seoSc !== ''): ?>
+<meta name="google-site-verification" content="<?= esc($seoSc, 'attr') ?>">
+<?php endif ?>
 <?php if ($seoBing !== ''): ?>
 <meta name="msvalidate.01" content="<?= esc($seoBing, 'attr') ?>">
 <?php endif ?>
@@ -83,6 +115,9 @@ $titleText = (($page ?? 'home') === 'home')
 <?php if ($seoCustom !== '') echo $seoCustom; ?>
 <?php if ($seoSchema !== ''): ?>
 <script type="application/ld+json"><?= $seoSchema ?></script>
+<?php endif ?>
+<?php if ($seoJsonLd !== null): ?>
+<script type="application/ld+json"><?= json_encode($seoJsonLd, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <?php endif ?>
 <title><?= esc($titleText) ?></title>
 <?php if ($favicon = setting('site_favicon')): ?>

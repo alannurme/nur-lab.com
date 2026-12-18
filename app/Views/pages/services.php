@@ -1,10 +1,20 @@
 <?php
 /**
- * Services listing page - ported 1:1 from legacy pages/services.php.
+ * Services listing page (Fiverr-style gig listing).
  *
  * @var array $groupedServices
  */
+$h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $placeholder = 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&q=80&w=800';
+
+$allServices = [];
+foreach ($groupedServices as $catName => $catServices) {
+    foreach ($catServices as $service) {
+        $service['_cat'] = $catName;
+        $allServices[] = $service;
+    }
+}
+$totalCount = count($allServices);
 ?>
 <div class="services-page">
     <div class="aurora-bg">
@@ -13,78 +23,131 @@ $placeholder = 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?aut
         <div class="aurora-blob blob-3"></div>
     </div>
 
-    <section class="services-hero">
+    <section class="svc-hero">
         <div class="container">
-            <h1 class="hero-title" style="margin-bottom: 1rem;">Solutions <br> Marketplace</h1>
-            <p class="hero-subtitle">Premium digital services designed to scale your vision to the next level.</p>
+            <span class="svc-hero-pill"><i class="fas fa-bolt"></i> NUR LAB Services Marketplace</span>
+            <h1 class="svc-hero-title">Find the perfect service <span>for your business</span></h1>
+            <p class="svc-hero-subtitle">Browse our professional services, compare packages and order securely online.</p>
         </div>
     </section>
 
-    <div class="container">
-        <?php foreach ($groupedServices as $catName => $catServices): ?>
-        <section class="category-block">
-            <div class="category-header">
-                <span class="product-cat"><?= esc($catName) ?></span>
-                <h2 class="category-title" style="font-size: 2rem;"><?= esc($catName) ?></h2>
+    <div class="container svc-listing-shell">
+        <?php if ($totalCount === 0): ?>
+            <div class="svc-empty-card">
+                <i class="fas fa-concierge-bell"></i>
+                <p>No services are available right now.<br>Please check back later.</p>
+            </div>
+        <?php else: ?>
+            <div class="svc-gig-toolbar">
+                <div class="svc-gig-search">
+                    <i class="fas fa-search"></i>
+                    <input type="text" id="svcGigSearch" placeholder="What service are you looking for today?" autocomplete="off">
+                </div>
+                <div class="svc-gig-filters" id="svcGigFilters">
+                    <button type="button" class="svc-gig-pill active" data-filter="all">All <span><?= $totalCount ?></span></button>
+                    <?php foreach ($groupedServices as $catName => $catServices): ?>
+                        <button type="button" class="svc-gig-pill" data-filter="<?= $h($catName) ?>">
+                            <?= $h($catName) ?> <span><?= count($catServices) ?></span>
+                        </button>
+                    <?php endforeach ?>
+                </div>
             </div>
 
-            <div class="services-grid">
-                <?php foreach ($catServices as $service):
-                    $isExt  = ! empty($service['external_url']);
-                    $link   = $isExt ? $service['external_url'] : site_url('pages/service/' . ($service['slug'] ?: $service['id']));
-                    $target = $isExt ? ' target="_blank" rel="noopener"' : '';
-                    $img    = ! empty($service['image']) ? media_url($service['image']) : $placeholder;
+            <div class="svc-gig-results-bar">
+                <span id="svcGigCount"><?= $totalCount ?> <?= $totalCount === 1 ? 'service' : 'services' ?> available</span>
+                <span class="svc-gig-sort-note"><i class="fas fa-shield-halved"></i> Secure ordering with online payment</span>
+            </div>
 
-                    if ($isExt) {
-                        $priceLabel   = 'External Link';
-                        $priceDisplay = 'Check Price';
-                    } else {
-                        $priceLabel = 'Starts from';
-                        if (! empty($service['price']) && (float) $service['price'] > 0) {
-                            $priceDisplay = '৳' . number_format((float) $service['price']);
-                        } else {
-                            $packages = ! empty($service['packages']) ? json_decode((string) $service['packages'], true) : [];
-                            if (! empty($packages)) {
-                                $prices       = array_column($packages, 'price');
-                                $priceDisplay = '৳' . number_format((float) min($prices));
-                            } else {
-                                $priceDisplay = 'Free';
+            <div class="svc-gig-grid" id="svcGigGrid">
+                <?php foreach ($allServices as $service):
+                    $catName = $service['_cat'];
+                    $isExt   = ! empty($service['external_url']);
+                    $link    = $isExt ? (string) $service['external_url'] : site_url('service/' . ($service['slug'] ?: $service['id']));
+                    $target  = $isExt ? ' target="_blank" rel="noopener"' : '';
+                    $img     = ! empty($service['image']) ? media_url($service['image']) : $placeholder;
+
+                    $packages = ! empty($service['packages']) ? json_decode((string) $service['packages'], true) : [];
+                    if (! is_array($packages)) {
+                        $packages = [];
+                    }
+
+                    $minPrice    = null;
+                    $minDelivery = null;
+                    foreach ($packages as $pkg) {
+                        if (isset($pkg['price']) && is_numeric($pkg['price'])) {
+                            $p = (float) $pkg['price'];
+                            if ($minPrice === null || $p < $minPrice) {
+                                $minPrice = $p;
+                            }
+                        }
+                        if (! empty($pkg['delivery']) && (int) $pkg['delivery'] > 0) {
+                            $d = (int) $pkg['delivery'];
+                            if ($minDelivery === null || $d < $minDelivery) {
+                                $minDelivery = $d;
                             }
                         }
                     }
+                    if ($minPrice === null && ! empty($service['price']) && (float) $service['price'] > 0) {
+                        $minPrice = (float) $service['price'];
+                    }
+
+                    if ($isExt) {
+                        $priceLabel   = 'External Resource';
+                        $priceDisplay = 'Visit Site';
+                    } else {
+                        $priceLabel   = 'From';
+                        $priceDisplay = $minPrice !== null ? '৳' . number_format($minPrice) : 'Free';
+                    }
+
+                    $searchText = strtolower(trim(
+                        ($service['title'] ?? '') . ' ' .
+                        $catName . ' ' .
+                        ($service['subcategory'] ?? '') . ' ' .
+                        ($service['short_description'] ?? '') . ' ' .
+                        ($service['tags'] ?? '')
+                    ));
                 ?>
-                <div class="service-card reveal">
-                    <div class="product-thumb">
-                        <span class="product-badge">Featured</span>
-                        <a href="<?= esc($link, 'attr') ?>"<?= $target ?> style="display: block; width: 100%; height: 100%;">
-                            <img src="<?= esc($img, 'attr') ?>" alt="<?= esc($service['title'], 'attr') ?>">
+                    <div class="svc-gig-card" data-category="<?= $h($catName) ?>" data-search="<?= $h($searchText) ?>">
+                        <a href="<?= $h($link) ?>"<?= $target ?> class="svc-gig-thumb">
+                            <img src="<?= $h($img) ?>" alt="<?= $h($service['title']) ?>" loading="lazy">
+                            <span class="svc-gig-cat-badge"><?= $h($catName) ?></span>
                         </a>
-                    </div>
 
-                    <div class="product-content">
-                        <span class="product-cat"><?= esc($catName) ?></span>
-                        <h3 class="product-title">
-                            <a href="<?= esc($link, 'attr') ?>"<?= $target ?> style="color: inherit; text-decoration: none;">
-                                <?= esc($service['title']) ?>
-                            </a>
-                        </h3>
-                        <p class="product-excerpt"><?= esc($service['short_description'] ?: ($service['description'] ?? '')) ?></p>
-
-                        <div class="product-footer">
-                            <div class="product-price">
-                                <span class="price-label"><?= esc($priceLabel) ?></span>
-                                <span class="price-amount" style="<?= $isExt ? 'font-size: 1.1rem;' : '' ?>"><?= esc($priceDisplay) ?></span>
+                        <div class="svc-gig-body">
+                            <div class="svc-gig-seller">
+                                <span class="svc-gig-avatar">NL</span>
+                                <span class="svc-gig-seller-name">NUR LAB</span>
+                                <span class="svc-gig-level">Pro</span>
                             </div>
-                            <a href="<?= esc($link, 'attr') ?>"<?= $target ?> class="btn-buy" title="View Details">
-                                <i class="fas fa-shopping-bag"></i>
-                            </a>
+
+                            <a href="<?= $h($link) ?>"<?= $target ?> class="svc-gig-title"><?= $h($service['title']) ?></a>
+                            <p class="svc-gig-desc"><?= $h($service['short_description'] ?: ($service['description'] ?? '')) ?></p>
+
+                            <div class="svc-gig-footer">
+                                <div class="svc-gig-price">
+                                    <span><?= $h($priceLabel) ?></span>
+                                    <strong><?= $h($priceDisplay) ?></strong>
+                                </div>
+                                <div class="svc-gig-delivery">
+                                    <?php if ($isExt): ?>
+                                        <i class="fas fa-external-link-alt"></i> External Link
+                                    <?php elseif ($minDelivery !== null): ?>
+                                        <i class="fas fa-clock"></i> <?= (int) $minDelivery ?> Days Delivery
+                                    <?php else: ?>
+                                        <i class="fas fa-bolt"></i> Fast Delivery
+                                    <?php endif ?>
+                                </div>
+                            </div>
                         </div>
                     </div>
-                </div>
                 <?php endforeach ?>
             </div>
-        </section>
-        <?php endforeach ?>
+
+            <div class="svc-empty-card" id="svcGigNoResults" style="display: none;">
+                <i class="fas fa-search"></i>
+                <p>No services match your search.<br>Try a different keyword or category.</p>
+            </div>
+        <?php endif ?>
     </div>
 
     <section class="cta-section">
@@ -101,11 +164,50 @@ $placeholder = 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?aut
 </div>
 
 <script>
-document.querySelectorAll('.service-card').forEach(card => {
-    card.addEventListener('mousemove', e => {
-        const rect = card.getBoundingClientRect();
-        card.style.setProperty('--mouse-x', `${e.clientX - rect.left}px`);
-        card.style.setProperty('--mouse-y', `${e.clientY - rect.top}px`);
+(function() {
+    var grid = document.getElementById('svcGigGrid');
+    if (!grid) return;
+
+    var cards = Array.prototype.slice.call(grid.querySelectorAll('.svc-gig-card'));
+    var pills = Array.prototype.slice.call(document.querySelectorAll('.svc-gig-pill'));
+    var searchInput = document.getElementById('svcGigSearch');
+    var countEl = document.getElementById('svcGigCount');
+    var noResults = document.getElementById('svcGigNoResults');
+    var activeFilter = 'all';
+
+    function applyFilters() {
+        var q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+        var visible = 0;
+
+        cards.forEach(function(card) {
+            var cat = (card.getAttribute('data-category') || '').toLowerCase();
+            var hay = card.getAttribute('data-search') || '';
+            var catOk = activeFilter === 'all' || cat === activeFilter.toLowerCase();
+            var qOk = q === '' || hay.indexOf(q) !== -1;
+            var show = catOk && qOk;
+            card.style.display = show ? '' : 'none';
+            if (show) visible++;
+        });
+
+        if (countEl) {
+            countEl.textContent = visible + (visible === 1 ? ' service available' : ' services available');
+        }
+        if (noResults) {
+            noResults.style.display = visible === 0 ? '' : 'none';
+        }
+    }
+
+    pills.forEach(function(pill) {
+        pill.addEventListener('click', function() {
+            pills.forEach(function(p) { p.classList.remove('active'); });
+            pill.classList.add('active');
+            activeFilter = pill.getAttribute('data-filter') || 'all';
+            applyFilters();
+        });
     });
-});
+
+    if (searchInput) {
+        searchInput.addEventListener('input', applyFilters);
+    }
+})();
 </script>

@@ -1,0 +1,295 @@
+<?php
+
+namespace App\Controllers;
+
+use App\Libraries\PipraPay;
+
+class PaymentController extends BaseController
+{
+    /**
+     * PipraPay return URL: verify payment and update order status.
+     */
+    public function paymentReturn()
+    {
+        // Admin ৳10 test payment return
+        if ((string) ($this->request->getGet('test') ?? '') === '1') {
+            $ppId = trim((string) ($this->request->getGet('transaction_ref') ?? $this->request->getGet('pp_id') ?? ''));
+            if ($ppId === '' || ! PipraPay::isEnabled()) {
+                return $this->renderResult(false, 'Test Payment Pending', 'No payment reference found. Please try again from the Payment Gateway page.', null);
+            }
+
+            $pp     = new PipraPay();
+            $res    = $pp->verifyPayment($ppId);
+            $data   = $res['ok'] ? ($res['data'] ?? []) : [];
+            $status = strtolower((string) ($data['status'] ?? ''));
+            $paid   = $status === 'completed';
+
+            $testOrder = [
+                'id'             => 'TEST',
+                'service_name'   => 'PipraPay Test Payment',
+                'package_name'   => 'Test',
+                'package_price'  => $data['amount'] ?? 10,
+                'payment_status' => $paid ? 'paid' : ($status !== '' ? $status : 'pending'),
+            ];
+
+            if ($paid) {
+                return $this->renderResult(true, 'Test Payment Successful', 'Your ৳10 test payment was completed successfully. PipraPay gateway is working.', $testOrder);
+            }
+
+            return $this->renderResult(false, 'Test Payment ' . ucfirst($status !== '' ? $status : 'Pending'), 'Test payment status: ' . ($status !== '' ? $status : 'pending') . '. Complete the payment on PipraPay to confirm the gateway.', $testOrder);
+        }
+
+        $orderId = (int) ($this->request->getGet('order_id') ?? 0);
+        $db      = db_connect();
+        $order   = $orderId > 0 ? $db->table('service_orders')->where('id', $orderId)->get()->getRowArray() : null;
+
+        if (! $order) {
+            return $this->renderResult(false, 'Order Not Found', 'We could not find this order.', null);
+        }
+
+        $paymentId = (int) ($this->request->getGet('payment_id') ?? 0);
+        if ($paymentId > 0) {
+            return $this->handleDuePaymentReturn($order, $paymentId);
+        }
+
+        if (($order['payment_status'] ?? '') === 'paid') {
+            return $this->renderResult(true, 'Payment Successful', 'Your payment has already been confirmed. Thank you!', $order);
+        }
+
+        $ppId = trim((string) ($order['transaction_id'] ?? ''));
+        if ($ppId === '' || ! PipraPay::isEnabled()) {
+            return $this->renderResult(false, 'Payment Pending', 'We could not verify this payment. Please contact support if you were charged.', $order);
+        }
+
+        $pp   = new PipraPay();
+        $res  = $pp->verifyPayment($ppId);
+        $data = $res['ok'] ? ($res['data'] ?? []) : [];
+        $status = strtolower((string) ($data['status'] ?? ''));
+
+        if ($status === 'completed') {
+            $this->markOrderPaid($order, $data);
+            $order['payment_status'] = 'paid';
+            $order['order_status']   = 'confirmed';
+
+            return $this->renderResult(true, 'Payment Successful', 'Thank you! Your payment has been received and your order is confirmed.', $order);
+        }
+
+        if (in_array($status, ['canceled', 'cancelled', 'failed'], true)) {
+            $db->table('service_orders')->where('id', (int) $order['id'])->update([
+                'payment_status' => 'failed',
+                'updated_at'     => date('Y-m-d H:i:s'),
+            ]);
+
+            return $this->renderResult(false, 'Payment Failed', 'Your payment was not completed. You can try again from your account.', $order);
+        }
+
+        return $this->renderResult(false, 'Payment Pending', 'Your payment is still being processed. You will be notified once it is confirmed.', $order);
+    }
+
+    /**
+     * PipraPay webhook/IPN endpoint.
+     */
+    public function webhook()
+    {
+        $raw  = file_get_contents('php://input');
+        $data = json_decode((string) $raw, true);
+        if (! is_array($data)) {
+            $data = $this->request->getPost() ?? [];
+        }
+
+        $ppId      = trim((string) ($data['pp_id'] ?? $data['ref'] ?? ''));
+        $orderId   = (int) ($data['metadata']['order_id'] ?? $data['order_id'] ?? 0);
+        $paymentId = (int) ($data['metadata']['payment_id'] ?? $data['payment_id'] ?? 0);
+        $type      = strtolower((string) ($data['metadata']['type'] ?? $data['type'] ?? ''));
+
+        $db = db_connect();
+
+        // Order workspace due-bill payment (PipraPay).
+        helper('order_workspace');
+        $duePayment = null;
+        if ($paymentId > 0) {
+            $duePayment = $db->table('order_payments')->where('id', $paymentId)->get()->getRowArray();
+            if ($duePayment && $orderId > 0 && (int) $duePayment['order_id'] !== $orderId) {
+                $duePayment = null;
+            }
+        } elseif ($ppId !== '' && $type === 'due') {
+            $duePayment = $db->table('order_payments')->where('transaction_id', $ppId)->get()->getRowArray();
+        } elseif ($ppId !== '') {
+            $cand = $db->table('order_payments')->where('transaction_id', $ppId)->get()->getRowArray();
+            if ($cand
+                && strtolower((string) ($cand['method'] ?? '')) === 'piprapay'
+                && order_workspace_status_key((string) ($cand['status'] ?? '')) === 'pending') {
+                $duePayment = $cand;
+            }
+        }
+
+        if ($duePayment) {
+            order_workspace_ensure_schema();
+
+            $dueOrder = $db->table('service_orders')->where('id', (int) $duePayment['order_id'])->get()->getRowArray();
+            if (! $dueOrder) {
+                return $this->response->setStatusCode(404)->setJSON(['status' => 'error', 'message' => 'Order not found']);
+            }
+            if (order_workspace_status_key((string) ($duePayment['status'] ?? 'pending')) === 'completed') {
+                return $this->response->setJSON(['status' => 'success', 'message' => 'Already paid']);
+            }
+
+            $verifyId = trim((string) ($duePayment['transaction_id'] ?? '')) ?: $ppId;
+            if ($verifyId === '' || ! PipraPay::isEnabled()) {
+                return $this->response->setJSON(['status' => 'error', 'message' => 'Payment gateway not configured']);
+            }
+
+            $pp    = new PipraPay();
+            $res   = $pp->verifyPayment($verifyId);
+            $vData = $res['ok'] ? ($res['data'] ?? []) : [];
+
+            if (strtolower((string) ($vData['status'] ?? '')) === 'completed') {
+                $trx = trim((string) ($vData['transaction_id'] ?? ''));
+                order_workspace_complete_due_payment((int) $dueOrder['id'], (int) $duePayment['id'], $trx !== '' ? $trx : null, (string) ($dueOrder['customer_name'] ?? 'Customer'));
+
+                return $this->response->setJSON(['status' => 'success', 'message' => 'Payment confirmed']);
+            }
+
+            return $this->response->setJSON(['status' => 'pending', 'message' => 'Payment not completed yet']);
+        }
+
+        $order = null;
+
+        if ($ppId !== '') {
+            $order = $db->table('service_orders')->where('transaction_id', $ppId)->get()->getRowArray();
+        }
+        if (! $order && $orderId > 0) {
+            $order = $db->table('service_orders')->where('id', $orderId)->get()->getRowArray();
+        }
+
+        if (! $order) {
+            if ($ppId !== '' && PipraPay::isEnabled()) {
+                $pp    = new PipraPay();
+                $res   = $pp->verifyPayment($ppId);
+                $vData = $res['ok'] ? ($res['data'] ?? []) : [];
+                if (! empty($vData['metadata']['test'])) {
+                    if (strtolower((string) ($vData['status'] ?? '')) === 'completed') {
+                        return $this->response->setJSON(['status' => 'success', 'message' => 'Test payment confirmed']);
+                    }
+                    return $this->response->setJSON(['status' => 'pending', 'message' => 'Test payment not completed yet']);
+                }
+            }
+            return $this->response->setStatusCode(404)->setJSON(['status' => 'error', 'message' => 'Order not found']);
+        }
+
+        if (($order['payment_status'] ?? '') === 'paid') {
+            return $this->response->setJSON(['status' => 'success', 'message' => 'Already paid']);
+        }
+
+        $ppId = trim((string) ($order['transaction_id'] ?? ''));
+        if ($ppId === '' || ! PipraPay::isEnabled()) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Payment gateway not configured']);
+        }
+
+        $pp     = new PipraPay();
+        $res    = $pp->verifyPayment($ppId);
+        $vData  = $res['ok'] ? ($res['data'] ?? []) : [];
+        $status = strtolower((string) ($vData['status'] ?? ''));
+
+        if ($status === 'completed') {
+            $this->markOrderPaid($order, $vData);
+
+            return $this->response->setJSON(['status' => 'success', 'message' => 'Payment confirmed']);
+        }
+
+        return $this->response->setJSON(['status' => 'pending', 'message' => 'Payment not completed yet']);
+    }
+
+    /**
+     * Verify and complete an order workspace due-bill payment (PipraPay).
+     */
+    private function handleDuePaymentReturn(array $order, int $paymentId): string
+    {
+        helper('order_workspace');
+        order_workspace_ensure_schema();
+
+        $db      = db_connect();
+        $orderId = (int) $order['id'];
+        $payment = $db->table('order_payments')->where('id', $paymentId)->where('order_id', $orderId)->get()->getRowArray();
+
+        if (! $payment) {
+            return $this->renderResult(false, 'Payment Not Found', 'We could not find this bill payment record.', $order);
+        }
+
+        $resultOrder                  = $order;
+        $resultOrder['package_name']  = 'Due Bill Payment';
+        $resultOrder['package_price'] = (float) ($payment['amount'] ?? 0);
+
+        if (order_workspace_status_key((string) ($payment['status'] ?? 'pending')) === 'completed') {
+            $resultOrder['payment_status'] = 'paid';
+
+            return $this->renderResult(true, 'Payment Successful', 'Your due bill has already been paid. Thank you!', $resultOrder);
+        }
+
+        $ppId = trim((string) ($payment['transaction_id'] ?? ''));
+        if ($ppId === '' || ! PipraPay::isEnabled()) {
+            $resultOrder['payment_status'] = 'pending';
+
+            return $this->renderResult(false, 'Payment Pending', 'We could not verify this payment. Please contact support if you were charged.', $resultOrder);
+        }
+
+        $pp     = new PipraPay();
+        $res    = $pp->verifyPayment($ppId);
+        $data   = $res['ok'] ? ($res['data'] ?? []) : [];
+        $status = strtolower((string) ($data['status'] ?? ''));
+
+        if ($status === 'completed') {
+            $trx = trim((string) ($data['transaction_id'] ?? ''));
+            order_workspace_complete_due_payment($orderId, $paymentId, $trx !== '' ? $trx : null, (string) ($order['customer_name'] ?? 'Customer'));
+            $resultOrder['payment_status'] = 'paid';
+
+            return $this->renderResult(true, 'Payment Successful', 'Thank you! Your due bill payment has been received.', $resultOrder);
+        }
+
+        if (in_array($status, ['canceled', 'cancelled', 'failed'], true)) {
+            $db->table('order_payments')->where('id', $paymentId)->where('order_id', $orderId)->update([
+                'status'     => 'failed',
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            order_workspace_log($orderId, 'system', null, 'PipraPay', 'payment_updated', 'Online due bill payment failed or was cancelled.');
+            $resultOrder['payment_status'] = 'failed';
+
+            return $this->renderResult(false, 'Payment Failed', 'Your payment was not completed. You can try again from the Payments tab of your order.', $resultOrder);
+        }
+
+        $resultOrder['payment_status'] = 'pending';
+
+        return $this->renderResult(false, 'Payment Pending', 'Your payment is still being processed. You will be notified once it is confirmed.', $resultOrder);
+    }
+
+    private function markOrderPaid(array $order, array $paymentData): void
+    {
+        $db = db_connect();
+        $trxId = trim((string) ($paymentData['transaction_id'] ?? ''));
+        if ($trxId === '' || $trxId === '--') {
+            $trxId = (string) ($order['transaction_id'] ?? '');
+        }
+
+        $db->table('service_orders')->where('id', (int) $order['id'])->update([
+            'payment_status' => 'paid',
+            'order_status'   => 'confirmed',
+            'transaction_id' => $trxId,
+            'updated_at'     => date('Y-m-d H:i:s'),
+        ]);
+    }
+
+    private function renderResult(bool $success, string $title, string $message, ?array $order): string
+    {
+        return view('layouts/main', [
+            'page'      => 'payment_result',
+            'pageTitle' => $title,
+            'pageCss'   => '',
+            'content'   => view('pages/payment_result', [
+                'success' => $success,
+                'title'   => $title,
+                'message' => $message,
+                'order'   => $order,
+            ]),
+        ]);
+    }
+}

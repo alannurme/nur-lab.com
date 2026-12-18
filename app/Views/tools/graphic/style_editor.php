@@ -52,7 +52,7 @@
                         </div>
                     </div>
                 </div>
-                >
+                <?php endfor; ?>
             </div>
         </div>
 
@@ -76,7 +76,7 @@
     <div class="alert alert-warning small mt-4 py-3 border-0 bg-warning bg-opacity-10 text-warning text-center" style="border-radius: 12px;">
         <i class="fas fa-key me-2"></i> Google Gemini API Key is missing. Please configure it in <b>Admin > Settings</b>.
     </div>
-    
+    <?php endif; ?>
 </div>
 
 <style>

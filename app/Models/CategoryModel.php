@@ -13,14 +13,6 @@ class CategoryModel
             ->get()
             ->getResultArray();
 
-        if ($rows === []) {
-            return [
-                ['name' => 'Digital Strategy', 'icon' => 'fas fa-search'],
-                ['name' => 'Development', 'icon' => 'fas fa-code'],
-                ['name' => 'Creative', 'icon' => 'fas fa-paint-brush'],
-            ];
-        }
-
         return $rows;
     }
 

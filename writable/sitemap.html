@@ -1,0 +1,51 @@
+<?php
+require_once __DIR__ . "/backend/config/config.php";
+$page_title = "Sitemap";
+$page = "sitemap";
+require_once __DIR__ . "/includes/header.php";
+?>
+<main class="container" style="padding: 160px 0 100px;">
+    <div class="text-center mb-5">
+        <h6 style="text-transform: uppercase; letter-spacing: 4px; color: var(--primary); font-weight: 700; font-size: 0.8rem; margin-bottom: 10px;">Navigation // Sitemap</h6>
+        <h1 class="glitch-text" data-text="Site Directory" style="font-size: 3rem; font-weight: 800; color: #fff;">Site Directory</h1>
+        <p class="text-muted mt-2" style="max-width: 600px; margin: 0 auto;">Direct navigation indexes for all dynamic pages, services, tools, and news blogs.</p>
+    </div>
+
+    <div class="row mt-5">
+        <!-- Main Pages -->
+        <div class="col-md-4 mb-4">
+            <div class="glass" style="padding: 2.2rem; border-radius: 18px; border: 1px solid var(--glass-border); background: rgba(255,255,255,0.01); height: 100%;">
+                <h3 style="font-size: 1.3rem; font-weight: 700; color: #fff; margin-bottom: 1.5rem;"><i class="fas fa-link me-2 text-primary"></i> Main Directory</h3>
+                <ul class="list-unstyled" style="line-height: 2.4; font-size: 0.95rem;">
+                    <li><a href="<?php echo SITE_URL; ?>/" style="color: var(--text-muted); text-decoration: none; transition: color 0.3s;" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Home</a></li>
+                    <li><a href="<?php echo SITE_URL; ?>/pages/about.php" style="color: var(--text-muted); text-decoration: none; transition: color 0.3s;" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> About Us</a></li>
+                    <li><a href="<?php echo SITE_URL; ?>/pages/services.php" style="color: var(--text-muted); text-decoration: none; transition: color 0.3s;" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Services</a></li>
+                    <li><a href="<?php echo SITE_URL; ?>/pages/blogs.php" style="color: var(--text-muted); text-decoration: none; transition: color 0.3s;" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Blogs & Insights</a></li>
+                    <li><a href="<?php echo SITE_URL; ?>/pages/pricing.php" style="color: var(--text-muted); text-decoration: none; transition: color 0.3s;" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Pricing Plans</a></li>
+                    <li><a href="<?php echo SITE_URL; ?>/pages/team.php" style="color: var(--text-muted); text-decoration: none; transition: color 0.3s;" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Our Team</a></li>
+                    <li><a href="<?php echo SITE_URL; ?>/pages/tools.php" style="color: var(--text-muted); text-decoration: none; transition: color 0.3s;" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Tools</a></li>
+                    <li><a href="<?php echo SITE_URL; ?>/pages/contact.php" style="color: var(--text-muted); text-decoration: none; transition: color 0.3s;" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Contact</a></li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- Services -->
+        <div class="col-md-4 mb-4">
+            <div class="glass" style="padding: 2.2rem; border-radius: 18px; border: 1px solid var(--glass-border); background: rgba(255,255,255,0.01); height: 100%;">
+                <h3 style="font-size: 1.3rem; font-weight: 700; color: #fff; margin-bottom: 1.5rem;"><i class="fas fa-cogs me-2 text-primary"></i> Services</h3>
+                <ul class="list-unstyled" style="line-height: 2.4; font-size: 0.95rem;">
+                    <li style="color: var(--text-muted);">No services available.</li>                </ul>
+            </div>
+        </div>
+
+        <!-- Tools & Blogs -->
+        <div class="col-md-4 mb-4">
+            <div class="glass" style="padding: 2.2rem; border-radius: 18px; border: 1px solid var(--glass-border); background: rgba(255,255,255,0.01); height: 100%;">
+                <h3 style="font-size: 1.3rem; font-weight: 700; color: #fff; margin-bottom: 1.5rem;"><i class="fas fa-compass me-2 text-primary"></i> Explore More</h3>
+                <ul class="list-unstyled" style="line-height: 2.4; font-size: 0.95rem;">
+                    <li style="color: var(--text-muted);">No tools or blogs configured yet.</li>                </ul>
+            </div>
+        </div>
+    </div>
+</main>
+<?php require_once __DIR__ . "/includes/footer.php"; ?>

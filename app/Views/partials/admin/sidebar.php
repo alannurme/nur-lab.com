@@ -98,7 +98,7 @@ $isGroup = static fn (array $items): bool => in_array($currentSection, $items, t
         </div>
 
         <div class="nav-group">
-            <a href="<?= site_url('admin/section/service_orders') ?>" class="nav-item <?= $currentSection === 'service_orders' ? 'active' : '' ?>">
+            <a href="<?= site_url('admin/orders') ?>" class="nav-item <?= $currentSection === 'service_orders' ? 'active' : '' ?>">
                 <i class="fas fa-shopping-cart"></i><span>Service Orders</span>
             </a>
         </div>
