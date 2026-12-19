@@ -214,8 +214,8 @@ function copyLink(url) {
     });
 }
 
-function revokeShare(id, driveId, filePath) {
-    if (!confirm('Are you sure you want to revoke this sharing link? Access will be immediately disabled.')) return;
+async function revokeShare(id, driveId, filePath) {
+    if (!(await window.NurDialog.confirm('Are you sure you want to revoke this sharing link? Access will be immediately disabled.', { danger: true, confirmLabel: 'Revoke' }))) return;
 
     fetch('../../backend/api/drive.php', {
         method: 'POST',

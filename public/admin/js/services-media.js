@@ -58,9 +58,17 @@
 
     function showMsg(root, text) {
         var el = root.querySelector('[data-media-msg]');
-        if (!el) { return; }
-        el.textContent = text || '';
-        el.style.display = text ? 'block' : 'none';
+        if (el) {
+            el.textContent = '';
+            el.style.display = 'none';
+        }
+        if (!text) { return; }
+        if (window.NurToast && typeof window.NurToast.warning === 'function') {
+            window.NurToast.warning(text);
+        } else if (el) {
+            el.textContent = text;
+            el.style.display = 'block';
+        }
     }
 
     function initSingle(root) {

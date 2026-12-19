@@ -80,6 +80,17 @@
     overflow-wrap: anywhere;
 }
 
+.nur-toast-body a {
+    color: var(--nur-toast-accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.nur-toast-body a:hover {
+    opacity: 0.85;
+}
+
 .nur-toast-close {
     flex: 0 0 auto;
     width: 22px;
@@ -162,6 +173,283 @@ html[data-theme="light"] .nur-toast-close:hover {
         transform: none;
     }
     .nur-toast.is-out {
+        transform: none;
+    }
+}
+
+/* ============================================================
+   NUR LAB — Custom Confirm / Alert / Prompt Dialog
+   Replaces native browser confirm() / alert() popups.
+   ============================================================ */
+
+html.nur-dialog-open,
+html.nur-dialog-open body {
+    overflow: hidden !important;
+}
+
+.nur-dialog-overlay {
+    --nur-dialog-accent: #ef4444;
+    position: fixed;
+    inset: 0;
+    z-index: 2147483200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(6, 8, 18, 0.62);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.2s ease, visibility 0.2s ease;
+    box-sizing: border-box;
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+.nur-dialog-overlay.is-in {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.nur-dialog {
+    position: relative;
+    width: min(420px, 100%);
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    padding: 22px 22px 18px;
+    border-radius: 16px;
+    background: #12121c;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #e2e8f0;
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.55), 0 4px 14px rgba(0, 0, 0, 0.3);
+    transform: translateY(14px) scale(0.97);
+    opacity: 0;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+    box-sizing: border-box;
+}
+
+.nur-dialog-overlay.is-in .nur-dialog {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+}
+
+.nur-dialog-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+}
+
+.nur-dialog-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    font-size: 1.05rem;
+    color: var(--nur-dialog-accent);
+    background: rgba(255, 255, 255, 0.06);
+    background: color-mix(in srgb, var(--nur-dialog-accent) 16%, transparent);
+}
+
+.nur-dialog-content {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.nur-dialog-title {
+    margin: 0 0 6px;
+    font-size: 1.02rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: #f8fafc;
+    letter-spacing: -0.01em;
+}
+
+.nur-dialog-message {
+    font-size: 0.88rem;
+    line-height: 1.55;
+    color: #b6c0d0;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+
+.nur-dialog-message a {
+    color: var(--nur-dialog-accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.nur-dialog-input {
+    display: none;
+    width: 100%;
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.05);
+    color: #f1f5f9;
+    font: inherit;
+    font-size: 0.9rem;
+    outline: none;
+    box-sizing: border-box;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.nur-dialog-input:focus {
+    border-color: var(--nur-dialog-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--nur-dialog-accent) 22%, transparent);
+}
+
+.nur-dialog-overlay.has-input .nur-dialog-input {
+    display: block;
+}
+
+.nur-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 20px;
+    flex-wrap: wrap;
+}
+
+.nur-dialog-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    padding: 9px 18px;
+    font-family: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    white-space: nowrap;
+}
+
+.nur-dialog-btn:active {
+    transform: translateY(1px);
+}
+
+.nur-dialog-btn:focus-visible {
+    outline: 2px solid var(--nur-dialog-accent);
+    outline-offset: 2px;
+}
+
+.nur-dialog-cancel {
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.12);
+    color: #cbd5e1;
+}
+
+.nur-dialog-cancel:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #f1f5f9;
+}
+
+.nur-dialog-ok {
+    background: var(--nur-dialog-accent);
+    color: #ffffff;
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--nur-dialog-accent) 30%, transparent);
+}
+
+.nur-dialog-ok:hover {
+    filter: brightness(1.08);
+}
+
+.nur-dialog-overlay[data-tone="warning"] .nur-dialog-ok,
+.nur-dialog-overlay[data-tone="info"] .nur-dialog-ok,
+.nur-dialog-overlay[data-tone="success"] .nur-dialog-ok {
+    color: #0b1020;
+}
+
+.nur-dialog-ok[hidden],
+.nur-dialog-cancel[hidden] {
+    display: none;
+}
+
+/* Tones */
+.nur-dialog-overlay[data-tone="danger"]  { --nur-dialog-accent: #ef4444; }
+.nur-dialog-overlay[data-tone="warning"] { --nur-dialog-accent: #f59e0b; }
+.nur-dialog-overlay[data-tone="info"]    { --nur-dialog-accent: #38bdf8; }
+.nur-dialog-overlay[data-tone="success"] { --nur-dialog-accent: #22c55e; }
+
+/* Light theme */
+html[data-theme="light"] .nur-dialog {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.1);
+    color: #0f172a;
+    box-shadow: 0 28px 64px rgba(15, 23, 42, 0.22), 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+html[data-theme="light"] .nur-dialog-title {
+    color: #0f172a;
+}
+
+html[data-theme="light"] .nur-dialog-message {
+    color: #475569;
+}
+
+html[data-theme="light"] .nur-dialog-icon {
+    background: rgba(15, 23, 42, 0.05);
+    background: color-mix(in srgb, var(--nur-dialog-accent) 14%, transparent);
+}
+
+html[data-theme="light"] .nur-dialog-cancel {
+    background: rgba(15, 23, 42, 0.05);
+    border-color: rgba(15, 23, 42, 0.12);
+    color: #334155;
+}
+
+html[data-theme="light"] .nur-dialog-cancel:hover {
+    background: rgba(15, 23, 42, 0.1);
+    color: #0f172a;
+}
+
+html[data-theme="light"] .nur-dialog-input {
+    background: #f8fafc;
+    border-color: rgba(15, 23, 42, 0.15);
+    color: #0f172a;
+}
+
+html[data-theme="light"] .nur-dialog-overlay[data-tone="danger"]  { --nur-dialog-accent: #dc2626; }
+html[data-theme="light"] .nur-dialog-overlay[data-tone="warning"] { --nur-dialog-accent: #d97706; }
+html[data-theme="light"] .nur-dialog-overlay[data-tone="info"]    { --nur-dialog-accent: #0284c7; }
+html[data-theme="light"] .nur-dialog-overlay[data-tone="success"] { --nur-dialog-accent: #16a34a; }
+
+html[data-theme="light"] .nur-dialog-overlay .nur-dialog-ok {
+    color: #ffffff;
+}
+
+@media (max-width: 480px) {
+    .nur-dialog-overlay {
+        padding: 14px;
+    }
+    .nur-dialog {
+        width: 100%;
+        padding: 18px 16px 14px;
+    }
+    .nur-dialog-actions {
+        flex-direction: column-reverse;
+    }
+    .nur-dialog-btn {
+        width: 100%;
+        padding: 11px 16px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nur-dialog-overlay,
+    .nur-dialog {
+        transition: opacity 0.15s ease;
+        transform: none;
+    }
+    .nur-dialog-overlay.is-in .nur-dialog {
         transform: none;
     }
 }

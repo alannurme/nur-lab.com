@@ -719,8 +719,8 @@ function saveDriveConnection(e) {
     });
 }
 
-function disconnectOAuth(id) {
-    if (!confirm('Disconnect this account? You will need to authorize again to access files.')) return;
+async function disconnectOAuth(id) {
+    if (!(await window.NurDialog.confirm('Disconnect this account? You will need to authorize again to access files.', { danger: true, confirmLabel: 'Disconnect' }))) return;
     const fd = new FormData();
     fd.append('action', 'oauth_disconnect');
     fd.append('id', id);

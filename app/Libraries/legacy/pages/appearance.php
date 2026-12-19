@@ -865,8 +865,8 @@ function switchToolboxTab(tabId, btn) {
     $(btn).addClass('active');
 }
 
-function deleteMenuItem(id) {
-    if(!confirm('Remove this link from the main menu?')) return;
+async function deleteMenuItem(id) {
+    if (!(await window.NurDialog.confirm('Remove this link from the main menu?', { danger: true, confirmLabel: 'Remove' }))) return;
     $.post('appearance.php', { action: 'delete_item', id: id }, function() { location.reload(); });
 }
 

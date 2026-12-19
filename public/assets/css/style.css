@@ -293,22 +293,23 @@ h6 {
 
 /* Mega Sidebar */
 .mega-sidebar {
-    width: 230px;
+    width: 320px;
     background: rgba(255, 255, 255, 0.02);
-    padding: 1rem 0;
+    padding: 0.5rem 0;
     border-right: 1px solid var(--glass-border);
 }
 
 .mega-cat-item {
-    padding: 1.25rem 2rem;
+    padding: 0.6rem 1.25rem;
     display: flex;
     align-items: center;
-    gap: 15px;
+    gap: 12px;
     color: var(--text-muted);
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     font-weight: 700;
+    line-height: 1.35;
     text-transform: uppercase;
-    letter-spacing: 1px;
+    letter-spacing: 0.6px;
     cursor: pointer;
     transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
     border-left: 3px solid transparent;
@@ -317,7 +318,7 @@ h6 {
 .mega-cat-item:hover {
     background: rgba(var(--primary-rgb), 0.05);
     color: #fff;
-    padding-left: 2.5rem;
+    padding-left: 1.6rem;
 }
 
 .mega-cat-item.active {
@@ -329,6 +330,7 @@ h6 {
 
 .mega-cat-item i {
     width: 20px;
+    flex-shrink: 0;
     text-align: center;
     color: var(--text-dim);
 }

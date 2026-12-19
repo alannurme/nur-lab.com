@@ -1785,8 +1785,8 @@ function createNewFolder(e) {
     });
 }
 
-function deleteItem(path) {
-    if (!confirm('Are you sure you want to delete this item?')) return;
+async function deleteItem(path) {
+    if (!(await window.NurDialog.confirm('Are you sure you want to delete this item?', { danger: true, confirmLabel: 'Delete' }))) return;
 
     fetch('../../backend/api/drive.php', {
         method: 'POST',

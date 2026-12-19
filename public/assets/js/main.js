@@ -87,6 +87,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Notification System
     function showNotification(message, type = 'info') {
+        if (window.NurToast && typeof window.NurToast.show === 'function') {
+            const toastType = type === 'success' ? 'success' : (type === 'error' ? 'error' : (type === 'warning' ? 'warning' : 'info'));
+            window.NurToast.show(message, toastType);
+            return;
+        }
         const notification = document.createElement('div');
         notification.className = `notification notification-${type} fade-in`;
         notification.innerHTML = `

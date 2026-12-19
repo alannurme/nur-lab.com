@@ -1352,11 +1352,25 @@ require_once dirname(__DIR__) . '/includes/header.php';
     });
 
     if (deleteBtn) {
-        deleteBtn.addEventListener('click', function(e) {
+        deleteBtn.addEventListener('click', async function(e) {
             var n = getSelected().length;
             if (n === 0) return;
-            if (!confirm('Delete ' + n + ' selected service' + (n === 1 ? '' : 's') + '? This cannot be undone.')) {
-                e.preventDefault();
+            e.preventDefault();
+            if (!(await window.NurDialog.confirm('Delete ' + n + ' selected service' + (n === 1 ? '' : 's') + '? This cannot be undone.', { danger: true, confirmLabel: 'Delete' }))) {
+                return;
+            }
+            if (window.nurLabCsrf && window.nurLabCsrf.injectAllForms) {
+                window.nurLabCsrf.injectAllForms(form);
+            }
+            if (typeof form.requestSubmit === 'function') {
+                form.requestSubmit(deleteBtn);
+            } else {
+                var hidden = document.createElement('input');
+                hidden.type = 'hidden';
+                hidden.name = 'bulk_action';
+                hidden.value = 'bulk_delete';
+                form.appendChild(hidden);
+                HTMLFormElement.prototype.submit.call(form);
             }
         });
     }

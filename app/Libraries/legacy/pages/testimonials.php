@@ -522,8 +522,8 @@ $testimonials = $testimonialModel->getAllTestimonials();
             });
         }
         
-        function deleteTestimonial(id) {
-            if (!confirm('Are you sure you want to delete this testimonial?')) {
+        async function deleteTestimonial(id) {
+            if (!(await window.NurDialog.confirm('Are you sure you want to delete this testimonial?', { danger: true, confirmLabel: 'Delete' }))) {
                 return;
             }
             

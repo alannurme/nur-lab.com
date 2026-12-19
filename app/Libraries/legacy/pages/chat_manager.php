@@ -1428,11 +1428,11 @@ function cmCopyEmbed(siteKey, btn) {
     }
 
     if (clearBtn) {
-        clearBtn.addEventListener('click', function () {
+        clearBtn.addEventListener('click', async function () {
             if (sending) {
                 return;
             }
-            if (!window.confirm('Clear the AI chat history?')) {
+            if (!(await window.NurDialog.confirm('Clear the AI chat history?', { danger: true }))) {
                 return;
             }
             fetch(window.CM_API_BASE + '/admin/ai-chat', {

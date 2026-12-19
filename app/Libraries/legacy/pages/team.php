@@ -534,8 +534,8 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         });
     }
 
-    function deleteMember(id) {
-        if (!confirm('Are you sure you want to delete this team member?')) {
+    async function deleteMember(id) {
+        if (!(await window.NurDialog.confirm('Are you sure you want to delete this team member?', { danger: true, confirmLabel: 'Delete' }))) {
             return;
         }
 

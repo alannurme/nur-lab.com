@@ -297,8 +297,8 @@ function pollDriveSync(id, onDone, onError, attempts = 0) {
     });
 }
 
-function deleteDrive(id, btn) {
-    if (!confirm('Are you sure you want to remove this mapped drive connection?')) return;
+async function deleteDrive(id, btn) {
+    if (!(await window.NurDialog.confirm('Are you sure you want to remove this mapped drive connection?', { danger: true, confirmLabel: 'Remove' }))) return;
 
     const icon = btn ? btn.querySelector('i') : null;
     const statusBox = document.getElementById('drive-delete-status');
