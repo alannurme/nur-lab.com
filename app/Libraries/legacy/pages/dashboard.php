@@ -109,7 +109,7 @@ if (! function_exists('dash_recent_activities')) {
                     'color' => 'purple',
                     'title' => 'New resource order #' . (int) $r['id'] . ' from ' . $customer,
                     'sub'   => (trim((string) ($r['resource_name'] ?? '')) ?: 'Digital resource') . ' · ৳' . number_format((float) ($r['price'] ?? 0), 0),
-                    'url'   => ADMIN_URL . '/resources',
+                    'url'   => ADMIN_URL . '/resources/orders/' . (int) $r['id'],
                     'ts'    => (int) ($r['ts'] ?? 0),
                     'time'  => (string) ($r['time_label'] ?? ''),
                 ];
@@ -611,7 +611,7 @@ if ($activeOrders > 0) {
     $health['alerts'][] = ['type' => 'warning', 'icon' => 'fa-hourglass-half', 'text' => $activeOrders . ' active order' . ($activeOrders === 1 ? '' : 's') . ' awaiting action', 'url' => ADMIN_URL . '/orders'];
 }
 if ((int) ($resourceStats['pending_orders'] ?? 0) > 0) {
-    $health['alerts'][] = ['type' => 'warning', 'icon' => 'fa-cubes', 'text' => (int) $resourceStats['pending_orders'] . ' resource order' . ((int) $resourceStats['pending_orders'] === 1 ? '' : 's') . ' pending', 'url' => ADMIN_URL . '/resources'];
+    $health['alerts'][] = ['type' => 'warning', 'icon' => 'fa-cubes', 'text' => (int) $resourceStats['pending_orders'] . ' resource order' . ((int) $resourceStats['pending_orders'] === 1 ? '' : 's') . ' pending', 'url' => ADMIN_URL . '/resources/orders?status=pending'];
 }
 if ((int) ($chatStats['needs_human'] ?? 0) > 0) {
     $health['alerts'][] = ['type' => 'danger', 'icon' => 'fa-headset', 'text' => (int) $chatStats['needs_human'] . ' conversation' . ((int) $chatStats['needs_human'] === 1 ? '' : 's') . ' need human support', 'url' => ADMIN_URL . '/pages/chat_manager.php?tab=inbox'];
@@ -759,7 +759,7 @@ $statusLabel = static function (string $status): string {
                 <span class="dash-kpi-sub"><?php echo (int) $resourceStats['active']; ?> active &middot; <?php echo max(0, (int) $resourceStats['total'] - (int) $resourceStats['active']); ?> inactive</span>
             </span>
         </a>
-        <a href="<?php echo $h(ADMIN_URL . '/resources'); ?>" class="glass-card dash-kpi">
+        <a href="<?php echo $h(ADMIN_URL . '/resources/orders'); ?>" class="glass-card dash-kpi">
             <span class="dash-icon blue"><i class="fas fa-cart-shopping"></i></span>
             <span class="dash-kpi-body">
                 <span class="dash-kpi-label">Resource Orders</span>
@@ -775,7 +775,7 @@ $statusLabel = static function (string $status): string {
                 <span class="dash-kpi-sub"><?php echo (int) $resourceStats['active_licenses']; ?> active license keys</span>
             </span>
         </a>
-        <a href="<?php echo $h(ADMIN_URL . '/resources'); ?>" class="glass-card dash-kpi">
+        <a href="<?php echo $h(ADMIN_URL . '/resources/orders?status=paid'); ?>" class="glass-card dash-kpi">
             <span class="dash-icon green"><i class="fas fa-sack-dollar"></i></span>
             <span class="dash-kpi-body">
                 <span class="dash-kpi-label">Resource Revenue</span>
@@ -1041,7 +1041,7 @@ $statusLabel = static function (string $status): string {
             <div class="glass-card dash-card">
                 <div class="dash-card-head">
                     <h3><i class="fas fa-cubes me-2 text-primary"></i> Recent Resource Orders</h3>
-                    <a href="<?php echo $h(ADMIN_URL . '/resources'); ?>">Manage Resources <i class="fas fa-arrow-right"></i></a>
+                    <a href="<?php echo $h(ADMIN_URL . '/resources/orders'); ?>">View all orders <i class="fas fa-arrow-right"></i></a>
                 </div>
                 <?php if (empty($recentResourceOrders)): ?>
                 <div class="dash-empty">No resource orders yet.</div>
@@ -1053,7 +1053,7 @@ $statusLabel = static function (string $status): string {
                         $roPayStatus   = (string) ($ro['payment_status'] ?? 'pending');
                         $roOrderStatus = (string) ($ro['order_status'] ?? 'pending');
                         $roCreated     = ! empty($ro['created_at']) ? date('d M Y, h:i A', strtotime((string) $ro['created_at'])) : '-';
-                        $roUrl         = $roResourceId > 0 ? ADMIN_URL . '/resources/edit/' . $roResourceId : ADMIN_URL . '/resources';
+                        $roUrl         = ADMIN_URL . '/resources/orders/' . $roId;
                     ?>
                     <a href="<?php echo $h($roUrl); ?>" class="dash-row">
                         <span class="dash-activity-icon is-purple"><i class="fas fa-cube"></i></span>
@@ -1177,6 +1177,7 @@ $statusLabel = static function (string $status): string {
                 $quickActions = [
                     ['Service Orders', ADMIN_URL . '/orders', 'fa-shopping-basket', false],
                     ['Resources', ADMIN_URL . '/resources', 'fa-cubes', false],
+                    ['Resource Orders', ADMIN_URL . '/resources/orders', 'fa-cart-shopping', false],
                     ['Add Resource', ADMIN_URL . '/resources/create', 'fa-square-plus', false],
                     ['Licenses', ADMIN_URL . '/resources/licenses', 'fa-key', false],
                     ['Chat Manager', ADMIN_URL . '/pages/chat_manager.php', 'fa-comments', false],
