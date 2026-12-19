@@ -32,6 +32,10 @@ class SaasServiceModel extends Model
         }
         self::$schemaChecked = true;
 
+        if (function_exists('site_schema_checked') && site_schema_checked('saas_services_v1')) {
+            return;
+        }
+
         try {
             db_connect()->query("CREATE TABLE IF NOT EXISTS saas_services (
                 id INT AUTO_INCREMENT PRIMARY KEY,
@@ -49,6 +53,10 @@ class SaasServiceModel extends Model
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+            if (function_exists('site_schema_mark_checked')) {
+                site_schema_mark_checked('saas_services_v1');
+            }
         } catch (\Throwable $e) {
             // Table may already exist or DB user may lack DDL privileges.
         }
@@ -58,10 +66,19 @@ class SaasServiceModel extends Model
     {
         $this->ensureTable();
 
-        return $this->where('status', 'active')
-            ->orderBy('display_order', 'ASC')
-            ->orderBy('id', 'ASC')
-            ->findAll($limit);
+        $loader = function (): array {
+            return $this->where('status', 'active')
+                ->orderBy('display_order', 'ASC')
+                ->orderBy('id', 'ASC')
+                ->findAll(500);
+        };
+
+        $rows = function_exists('site_cache_remember')
+            ? site_cache_remember('saas_services_active', 300, $loader)
+            : $loader();
+        $rows = is_array($rows) ? $rows : [];
+
+        return $limit > 0 ? array_slice($rows, 0, $limit) : $rows;
     }
 
     public function findBySlugOrId(string $slugOrId): ?array

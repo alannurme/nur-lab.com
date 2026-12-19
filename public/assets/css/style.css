@@ -40,36 +40,6 @@
     --transition-smooth: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* Custom Cursor */
-.cursor-follower {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 30px;
-    height: 30px;
-    background: rgba(220, 38, 38, 0.2);
-    border: 2px solid var(--primary);
-    border-radius: 50%;
-    pointer-events: none;
-    z-index: 10000;
-    transition: width 0.3s, height 0.3s, background 0.3s;
-    mix-blend-mode: difference;
-    display: none;
-    /* Hidden on mobile */
-}
-
-@media (min-width: 1024px) {
-    .cursor-follower {
-        display: block;
-    }
-}
-
-.cursor-follower.active {
-    width: 60px;
-    height: 60px;
-    background: rgba(220, 38, 38, 0.4);
-}
-
 /* Base Resets */
 * {
     margin: 0;

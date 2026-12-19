@@ -193,7 +193,7 @@ $serviceAction  = site_url('user/service/' . ($service['slug'] ?: $service['id']
             <h1 class="up-gig-detail-title"><?= $h($service['title']) ?></h1>
 
             <div class="up-gig-detail-seller">
-                <span class="up-gig-avatar"><img src="<?= $h(media_url(setting('site_favicon', 'assets/images/favicon.png'))) ?>" alt="<?= $h($siteName) ?>" loading="lazy"></span>
+                <span class="up-gig-avatar"><img src="<?= $h(media_url(setting('site_avatar', 'assets/images/site-avatar.png'))) ?>" alt="<?= $h($siteName) ?>" loading="lazy"></span>
                 <span class="up-gig-seller-name"><?= $h($siteName) ?></span>
                 <span class="up-gig-level">Pro</span>
                 <?php if ($serviceSubcategory !== ''): ?>

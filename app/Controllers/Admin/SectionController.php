@@ -70,6 +70,9 @@ class SectionController extends BaseController
         }
 
         $db->table($table)->where('id', $id)->delete();
+        if (function_exists('site_cache_bump')) {
+            site_cache_bump();
+        }
 
         return redirect()->to(site_url('admin/section/' . $table));
     }

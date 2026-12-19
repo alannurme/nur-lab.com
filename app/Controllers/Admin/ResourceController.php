@@ -417,6 +417,10 @@ class ResourceController extends BaseController
             return ['ok' => false, 'error' => 'Database error: ' . $e->getMessage(), 'old' => $old];
         }
 
+        if (function_exists('site_cache_bump')) {
+            site_cache_bump();
+        }
+
         if ($isEdit) {
             $oldGallery = $this->decodeGallery($existing['gallery'] ?? '');
             $keepImages = array_merge($gallery, [$imagePath]);
@@ -531,6 +535,9 @@ class ResourceController extends BaseController
             $db->table('resource_licenses')->where('resource_id', $id)->delete();
             $db->table('resource_orders')->where('resource_id', $id)->delete();
             $db->table('resources')->where('id', $id)->delete();
+            if (function_exists('site_cache_bump')) {
+                site_cache_bump();
+            }
             $this->deleteLocalImage($resource['image'] ?? '');
             foreach ($this->decodeGallery($resource['gallery'] ?? '') as $galleryImage) {
                 if ($galleryImage !== (string) ($resource['image'] ?? '')) {
@@ -562,6 +569,9 @@ class ResourceController extends BaseController
             'status'     => $newStatus,
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
+        if (function_exists('site_cache_bump')) {
+            site_cache_bump();
+        }
         session()->setFlashdata('resource_msg', 'Resource "' . $resource['title'] . '" is now ' . $newStatus . '.');
 
         return redirect()->to(site_url('admin/resources'));

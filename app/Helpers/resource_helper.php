@@ -13,6 +13,10 @@ if (! function_exists('resource_ensure_schema')) {
         }
         $done = true;
 
+        if (function_exists('site_schema_checked') && site_schema_checked('resources_v1')) {
+            return;
+        }
+
         try {
             $db = db_connect();
 
@@ -127,6 +131,10 @@ if (! function_exists('resource_ensure_schema')) {
                 . 'KEY idx_rll_created (created_at)'
                 . ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
             );
+
+            if (function_exists('site_schema_mark_checked')) {
+                site_schema_mark_checked('resources_v1');
+            }
         } catch (\Throwable $e) {
             log_message('error', 'Resource schema check failed: ' . $e->getMessage());
         }
@@ -218,16 +226,32 @@ if (! function_exists('resource_all')) {
     {
         resource_ensure_schema();
         try {
-            $builder = db_connect()->table('resources');
-            if ($onlyActive) {
-                $builder->where('status', 'active');
-            }
-            $builder->orderBy('display_order', 'ASC')->orderBy('id', 'DESC');
+            $cacheKey = $onlyActive ? 'resources_active_all' : 'resources_all_all';
+            $loader   = static function () use ($onlyActive): array {
+                try {
+                    $builder = db_connect()->table('resources');
+                    if ($onlyActive) {
+                        $builder->where('status', 'active');
+                    }
+                    $builder->orderBy('display_order', 'ASC')->orderBy('id', 'DESC');
+                    $builder->limit(500);
+
+                    return $builder->get()->getResultArray();
+                } catch (\Throwable $e) {
+                    return [];
+                }
+            };
+
+            $rows = function_exists('site_cache_remember')
+                ? site_cache_remember($cacheKey, 300, $loader)
+                : $loader();
+            $rows = is_array($rows) ? $rows : [];
+
             if ($limit > 0) {
-                $builder->limit($limit);
+                return array_slice($rows, 0, $limit);
             }
 
-            return $builder->get()->getResultArray();
+            return $rows;
         } catch (\Throwable $e) {
             return [];
         }
@@ -239,23 +263,35 @@ if (! function_exists('resource_categories')) {
     {
         resource_ensure_schema();
         try {
-            $rows = db_connect()->table('resources')
-                ->select('category')
-                ->where('status', 'active')
-                ->groupBy('category')
-                ->orderBy('category', 'ASC')
-                ->get()
-                ->getResultArray();
+            $loader = static function (): array {
+                try {
+                    $rows = db_connect()->table('resources')
+                        ->select('category')
+                        ->where('status', 'active')
+                        ->groupBy('category')
+                        ->orderBy('category', 'ASC')
+                        ->get()
+                        ->getResultArray();
 
-            $cats = [];
-            foreach ($rows as $row) {
-                $cat = trim((string) ($row['category'] ?? ''));
-                if ($cat !== '') {
-                    $cats[] = $cat;
+                    $cats = [];
+                    foreach ($rows as $row) {
+                        $cat = trim((string) ($row['category'] ?? ''));
+                        if ($cat !== '') {
+                            $cats[] = $cat;
+                        }
+                    }
+
+                    return $cats;
+                } catch (\Throwable $e) {
+                    return [];
                 }
-            }
+            };
 
-            return $cats;
+            $cats = function_exists('site_cache_remember')
+                ? site_cache_remember('resource_categories', 600, $loader)
+                : $loader();
+
+            return is_array($cats) ? $cats : [];
         } catch (\Throwable $e) {
             return [];
         }

@@ -12,18 +12,27 @@ class ToolModel extends Model
 
     public function active(int $limit = 100): array
     {
-        return $this->db->table('tools t')
-            ->select('t.*, tc.name AS category')
-            ->join('tool_categories tc', 'tc.id = t.category_id', 'left')
-            ->groupStart()
-                ->where('t.is_active', 1)
-                ->orWhere('t.status', 'active')
-            ->groupEnd()
-            ->orderBy('t.display_order', 'ASC')
-            ->orderBy('t.id', 'ASC')
-            ->limit($limit)
-            ->get()
-            ->getResultArray();
+        $loader = function (): array {
+            return $this->db->table('tools t')
+                ->select('t.*, tc.name AS category')
+                ->join('tool_categories tc', 'tc.id = t.category_id', 'left')
+                ->groupStart()
+                    ->where('t.is_active', 1)
+                    ->orWhere('t.status', 'active')
+                ->groupEnd()
+                ->orderBy('t.display_order', 'ASC')
+                ->orderBy('t.id', 'ASC')
+                ->limit(500)
+                ->get()
+                ->getResultArray();
+        };
+
+        $rows = function_exists('site_cache_remember')
+            ? site_cache_remember('tools_active', 300, $loader)
+            : $loader();
+        $rows = is_array($rows) ? $rows : [];
+
+        return $limit > 0 ? array_slice($rows, 0, $limit) : $rows;
     }
 
     public function findBySlugOrId(string $slugOrId): ?array

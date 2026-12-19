@@ -425,6 +425,12 @@ if (! function_exists('site_pages_ensure_table')) {
             return;
         }
 
+        if (function_exists('site_schema_checked') && site_schema_checked('site_pages_v1')) {
+            $ensured[$key] = true;
+
+            return;
+        }
+
         $conn->exec("CREATE TABLE IF NOT EXISTS site_pages (
             id INT NOT NULL AUTO_INCREMENT,
             slug VARCHAR(100) NOT NULL,
@@ -472,6 +478,10 @@ if (! function_exists('site_pages_ensure_table')) {
         }
 
         $ensured[$key] = true;
+
+        if (function_exists('site_schema_mark_checked')) {
+            site_schema_mark_checked('site_pages_v1');
+        }
     }
 }
 

@@ -12,7 +12,7 @@
 ?>
 <!-- Swiper bundle CSS & JS -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css">
-<script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js" defer></script>
 
 <section class="hero-v7">
     <div class="v7-aurora-wrapper">
@@ -87,26 +87,28 @@
     document.addEventListener('DOMContentLoaded', () => {
         const isMobile = window.innerWidth < 768;
 
-        new Swiper('.heroSwiperV7', {
-            loop: true,
-            speed: isMobile ? 600 : 1200,
-            autoplay: {
-                delay: 6000,
-                disableOnInteraction: false,
-            },
-            keyboard: { enabled: true },
-            pagination: {
-                el: '.v7-pagination',
-                clickable: true,
-                renderBullet: function (index, className) {
-                    return '<span class="' + className + '">0' + (index + 1) + '</span>';
+        if (typeof Swiper !== 'undefined') {
+            new Swiper('.heroSwiperV7', {
+                loop: true,
+                speed: isMobile ? 600 : 1200,
+                autoplay: {
+                    delay: 6000,
+                    disableOnInteraction: false,
                 },
-            },
-            navigation: {
-                nextEl: '.v7-next',
-                prevEl: '.v7-prev',
-            },
-        });
+                keyboard: { enabled: true },
+                pagination: {
+                    el: '.v7-pagination',
+                    clickable: true,
+                    renderBullet: function (index, className) {
+                        return '<span class="' + className + '">0' + (index + 1) + '</span>';
+                    },
+                },
+                navigation: {
+                    nextEl: '.v7-next',
+                    prevEl: '.v7-prev',
+                },
+            });
+        }
 
         if (!isMobile && typeof gsap !== 'undefined') {
             let mouseX = 0, mouseY = 0;
@@ -212,7 +214,7 @@
 
                 <div class="svc-gig-body">
                     <div class="svc-gig-seller">
-                        <span class="svc-gig-avatar"><img src="<?= esc(media_url(setting('site_favicon', 'assets/images/favicon.png')), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>" loading="lazy"></span>
+                        <span class="svc-gig-avatar"><img src="<?= esc(media_url(setting('site_avatar', 'assets/images/site-avatar.png')), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>" loading="lazy"></span>
                         <span class="svc-gig-seller-name"><?= esc(setting('site_name', 'NUR LAB')) ?></span>
                         <span class="svc-gig-level">Pro</span>
                     </div>
@@ -278,7 +280,7 @@
 
                 <div class="svc-gig-body">
                     <div class="svc-gig-seller">
-                        <span class="svc-gig-avatar"><img src="<?= esc(media_url(setting('site_favicon', 'assets/images/favicon.png')), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>" loading="lazy"></span>
+                        <span class="svc-gig-avatar"><img src="<?= esc(media_url(setting('site_avatar', 'assets/images/site-avatar.png')), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>" loading="lazy"></span>
                         <span class="svc-gig-seller-name"><?= esc(setting('site_name', 'NUR LAB')) ?></span>
                         <span class="svc-gig-level">Pro</span>
                     </div>

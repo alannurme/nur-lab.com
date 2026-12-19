@@ -15,6 +15,10 @@ if (! function_exists('order_workspace_ensure_schema')) {
         }
         $done = true;
 
+        if (function_exists('site_schema_checked') && site_schema_checked('order_workspace_v1')) {
+            return;
+        }
+
         $db = db_connect();
 
         try {
@@ -206,6 +210,10 @@ if (! function_exists('order_workspace_ensure_schema')) {
                 if (! in_array($col, $existing, true)) {
                     $db->query($sql);
                 }
+            }
+
+            if (function_exists('site_schema_mark_checked')) {
+                site_schema_mark_checked('order_workspace_v1');
             }
         } catch (\Throwable $e) {
             log_message('error', 'order_workspace_ensure_schema: ' . $e->getMessage());

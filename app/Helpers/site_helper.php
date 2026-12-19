@@ -2,23 +2,148 @@
 
 declare(strict_types=1);
 
+if (! function_exists('site_cache_version')) {
+    /**
+     * Current cache namespace version. Bumped after admin writes so every
+     * versioned site cache entry is invalidated at once.
+     */
+    function site_cache_version(): int
+    {
+        static $version = null;
+
+        if ($version !== null) {
+            return $version;
+        }
+
+        $version = 1;
+        if (function_exists('cache')) {
+            try {
+                $stored = cache('site_cache_version');
+                if (is_numeric($stored)) {
+                    $version = max(1, (int) $stored);
+                }
+            } catch (\Throwable $e) {
+                // ignore cache failures
+            }
+        }
+
+        return $version;
+    }
+}
+
+if (! function_exists('site_cache_key')) {
+    function site_cache_key(string $name): string
+    {
+        return 'site_v' . site_cache_version() . '_' . $name;
+    }
+}
+
+if (! function_exists('site_cache_remember')) {
+    /**
+     * Read a versioned value from the CI4 cache (Redis on live, file locally),
+     * or compute and store it when missing.
+     */
+    function site_cache_remember(string $name, int $ttl, callable $callback): mixed
+    {
+        if (function_exists('cache')) {
+            try {
+                $key   = site_cache_key($name);
+                $value = cache($key);
+                if ($value !== null) {
+                    return $value;
+                }
+
+                $value = $callback();
+                cache()->save($key, $value, $ttl);
+
+                return $value;
+            } catch (\Throwable $e) {
+                // Fall through to direct execution when the cache is unavailable.
+            }
+        }
+
+        return $callback();
+    }
+}
+
+if (! function_exists('site_cache_bump')) {
+    /**
+     * Invalidate every versioned site cache entry (called after admin writes).
+     */
+    function site_cache_bump(): void
+    {
+        if (! function_exists('cache')) {
+            return;
+        }
+
+        try {
+            $next = site_cache_version() + 1;
+            cache()->save('site_cache_version', $next, 2592000);
+        } catch (\Throwable $e) {
+            // ignore cache failures
+        }
+    }
+}
+
+if (! function_exists('site_schema_checked')) {
+    /**
+     * Whether a one-time schema/migration check has already completed.
+     */
+    function site_schema_checked(string $name): bool
+    {
+        if (! function_exists('cache')) {
+            return false;
+        }
+
+        try {
+            return (bool) cache('site_schema_' . $name);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+}
+
+if (! function_exists('site_schema_mark_checked')) {
+    function site_schema_mark_checked(string $name, int $ttl = 86400): void
+    {
+        if (! function_exists('cache')) {
+            return;
+        }
+
+        try {
+            cache()->save('site_schema_' . $name, 1, $ttl);
+        } catch (\Throwable $e) {
+            // ignore cache failures
+        }
+    }
+}
+
 if (! function_exists('setting')) {
     /**
-     * Return a single setting value from `settings` table, cached per request.
+     * Return a single setting value from `settings` table, cached in the
+     * application cache (Redis/file) and per request.
      */
     function setting(string $key, mixed $default = ''): mixed
     {
         static $settings = null;
 
         if ($settings === null) {
-            $settings = [];
-            try {
-                $rows = db_connect()->table('settings')->select('setting_key, setting_value')->get()->getResultArray();
-                foreach ($rows as $row) {
-                    $settings[$row['setting_key']] = $row['setting_value'];
+            $settings = site_cache_remember('settings', 600, static function (): array {
+                $loaded = [];
+                try {
+                    $rows = db_connect()->table('settings')->select('setting_key, setting_value')->get()->getResultArray();
+                    foreach ($rows as $row) {
+                        $loaded[$row['setting_key']] = $row['setting_value'];
+                    }
+                } catch (\Throwable $e) {
+                    log_message('error', 'Unable to load settings: ' . $e->getMessage());
                 }
-            } catch (\Throwable $e) {
-                log_message('error', 'Unable to load settings: ' . $e->getMessage());
+
+                return $loaded;
+            });
+
+            if (! is_array($settings)) {
+                $settings = [];
             }
         }
 
@@ -96,6 +221,10 @@ if (! function_exists('profile_ensure_columns')) {
         }
         $done = true;
 
+        if (site_schema_checked('users_profile_v1')) {
+            return;
+        }
+
         try {
             $db    = db_connect();
             $cols  = $db->query('SHOW COLUMNS FROM users')->getResultArray();
@@ -152,6 +281,8 @@ if (! function_exists('profile_ensure_columns')) {
                 . 'KEY idx_user_id (user_id)'
                 . ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
             );
+
+            site_schema_mark_checked('users_profile_v1');
         } catch (\Throwable $e) {
             log_message('error', 'Profile column check failed: ' . $e->getMessage());
         }

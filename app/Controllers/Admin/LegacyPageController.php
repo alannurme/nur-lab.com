@@ -22,6 +22,16 @@ class LegacyPageController extends BaseController
             return redirect()->to(site_url('admin/login'));
         }
 
+        $method    = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        $hasAction = isset($_GET['action']) || isset($_GET['delete']) || isset($_GET['toggle']) || isset($_GET['status']);
+        if ($method === 'POST' || $hasAction) {
+            register_shutdown_function(static function (): void {
+                if (function_exists('site_cache_bump')) {
+                    site_cache_bump();
+                }
+            });
+        }
+
         ob_start();
         include $file;
 

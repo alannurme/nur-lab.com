@@ -72,7 +72,6 @@ $publicUrlPath = rtrim($baseUrlPath, '/') . '/public/';
     <link rel="stylesheet" href="<?= asset_url('assets/css/toast.css') ?>">
 
     <script src="<?= asset_url('assets/js/csrf.js') ?>"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" async></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" async></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js" async></script>
 
@@ -101,7 +100,6 @@ $publicUrlPath = rtrim($baseUrlPath, '/') . '/public/';
 
     <?= $adsenseAfterFooter ?>
 
-    <script src="<?= asset_url('assets/js/three-setup.js') ?>" defer></script>
     <script src="<?= asset_url('assets/js/animations.js') ?>" defer></script>
     <script src="<?= asset_url('assets/js/main.js') ?>" defer></script>
     <?php $this->setData(['chatArea' => 'frontend']); ?>

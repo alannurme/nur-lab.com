@@ -12,10 +12,19 @@ class ServiceModel extends Model
 
     public function active(int $limit = 100): array
     {
-        return $this->where('status', 'active')
-            ->orderBy('display_order', 'ASC')
-            ->orderBy('id', 'ASC')
-            ->findAll($limit);
+        $loader = function (): array {
+            return $this->where('status', 'active')
+                ->orderBy('display_order', 'ASC')
+                ->orderBy('id', 'ASC')
+                ->findAll(500);
+        };
+
+        $rows = function_exists('site_cache_remember')
+            ? site_cache_remember('services_active', 300, $loader)
+            : $loader();
+        $rows = is_array($rows) ? $rows : [];
+
+        return $limit > 0 ? array_slice($rows, 0, $limit) : $rows;
     }
 
     public function findBySlugOrId(string $slugOrId): ?array

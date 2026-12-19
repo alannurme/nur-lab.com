@@ -116,7 +116,7 @@ $totalCount = count($allServices);
 
                         <div class="svc-gig-body">
                             <div class="svc-gig-seller">
-                                <span class="svc-gig-avatar"><img src="<?= $h(media_url(setting('site_favicon', 'assets/images/favicon.png'))) ?>" alt="<?= $h($siteName) ?>" loading="lazy"></span>
+                                <span class="svc-gig-avatar"><img src="<?= $h(media_url(setting('site_avatar', 'assets/images/site-avatar.png'))) ?>" alt="<?= $h($siteName) ?>" loading="lazy"></span>
                                 <span class="svc-gig-seller-name"><?= $h($siteName) ?></span>
                                 <span class="svc-gig-level">Pro</span>
                             </div>

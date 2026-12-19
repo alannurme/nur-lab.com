@@ -143,8 +143,14 @@ class Session extends BaseConfig
         parent::__construct();
 
         $explicitDriver = $this->getEnvValue('driver', static::class, 'session');
+        $explicitDriver = ($explicitDriver === null || $explicitDriver === '')
+            ? null
+            : (string) $explicitDriver;
 
-        if ($explicitDriver !== null && $explicitDriver !== '') {
+        $isRedisDriver = static fn (string $driver): bool => $driver === 'redis'
+            || str_contains($driver, 'RedisHandler');
+
+        if ($explicitDriver !== null && ! $isRedisDriver($explicitDriver)) {
             return;
         }
 
@@ -156,14 +162,24 @@ class Session extends BaseConfig
         ]);
 
         if (! RedisAutoDetector::isAvailable($redis)) {
+            // Redis driver was requested explicitly but Redis is unreachable:
+            // keep file sessions instead of failing.
+            if ($explicitDriver !== null) {
+                $this->driver = FileHandler::class;
+            }
+
             return;
         }
 
         $this->driver = RedisHandler::class;
 
         $explicitSavePath = $this->getEnvValue('savePath', static::class, 'session');
+        $explicitSavePath = ($explicitSavePath === null) ? '' : (string) $explicitSavePath;
 
-        if ($explicitSavePath === null || $explicitSavePath === '') {
+        if (
+            $explicitSavePath === ''
+            || (! str_starts_with($explicitSavePath, 'tcp://') && ! str_starts_with($explicitSavePath, 'unix://'))
+        ) {
             $this->savePath = RedisAutoDetector::buildSessionSavePath($redis);
         }
     }

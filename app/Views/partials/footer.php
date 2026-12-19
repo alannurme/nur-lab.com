@@ -5,15 +5,25 @@ try {
 } catch (\Throwable $e) {
     // ignore
 }
-if (! function_exists('site_pages_enabled')) {
+if (! function_exists('site_pages_all')) {
     require_once APPPATH . 'Libraries/legacy/site_pages.php';
 }
-$footerAboutEnabled   = site_pages_enabled('about');
-$footerContactEnabled = site_pages_enabled('contact');
-$footerFaqEnabled     = site_pages_enabled('faq');
-$footerCareersEnabled = site_pages_enabled('careers');
+$footerSitePages = site_cache_remember('site_pages', 300, static function (): array {
+    $pages = site_pages_all(null, true);
+
+    return is_array($pages) ? $pages : [];
+});
+$footerSitePages = is_array($footerSitePages) ? $footerSitePages : [];
+$footerSiteStatus = [];
+foreach ($footerSitePages as $sp) {
+    $footerSiteStatus[(string) ($sp['slug'] ?? '')] = (string) ($sp['status'] ?? '');
+}
+$footerAboutEnabled   = ($footerSiteStatus['about'] ?? '') === 'enabled';
+$footerContactEnabled = ($footerSiteStatus['contact'] ?? '') === 'enabled';
+$footerFaqEnabled     = ($footerSiteStatus['faq'] ?? '') === 'enabled';
+$footerCareersEnabled = ($footerSiteStatus['careers'] ?? '') === 'enabled';
 $footerPolicies       = [];
-foreach (site_pages_all() as $sp) {
+foreach ($footerSitePages as $sp) {
     if (in_array((string) ($sp['slug'] ?? ''), ['privacy-policy', 'terms-conditions', 'refund-policy', 'cookie-policy', 'disclaimer', 'acceptable-use-policy'], true) && ($sp['status'] ?? '') === 'enabled') {
         $footerPolicies[] = $sp;
     }

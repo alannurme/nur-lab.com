@@ -22,6 +22,17 @@ class LegacyApiController extends BaseController
             return $this->response->setStatusCode(401)->setJSON(['success' => false, 'message' => 'Unauthorized']);
         }
 
+        $method    = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
+        $getAction = strtolower((string) ($_GET['action'] ?? ''));
+        $mutating  = in_array($getAction, ['delete', 'update', 'add', 'save', 'create', 'toggle', 'status', 'edit'], true);
+        if ($method === 'POST' || $mutating) {
+            register_shutdown_function(static function (): void {
+                if (function_exists('site_cache_bump')) {
+                    site_cache_bump();
+                }
+            });
+        }
+
         ob_start();
         include $file;
         $output = ob_get_clean();

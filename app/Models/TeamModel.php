@@ -12,9 +12,18 @@ class TeamModel extends Model
 
     public function active(int $limit = 4): array
     {
-        return $this->where('is_active', 1)
-            ->orderBy('display_order', 'ASC')
-            ->orderBy('id', 'ASC')
-            ->findAll($limit);
+        $loader = function (): array {
+            return $this->where('is_active', 1)
+                ->orderBy('display_order', 'ASC')
+                ->orderBy('id', 'ASC')
+                ->findAll(200);
+        };
+
+        $rows = function_exists('site_cache_remember')
+            ? site_cache_remember('team_active', 300, $loader)
+            : $loader();
+        $rows = is_array($rows) ? $rows : [];
+
+        return $limit > 0 ? array_slice($rows, 0, $limit) : $rows;
     }
 }

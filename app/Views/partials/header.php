@@ -30,11 +30,13 @@ foreach ($allResources as $resourceItem) {
     $resourceCategories[$resourceCategory][] = $resourceItem;
 }
 
-$db       = db_connect();
-$mainMenu = $db->table('menus')->where('location', 'main_menu')->get()->getRowArray();
-$menuTree = [];
+$menuTree = site_cache_remember('menu_tree', 300, static function (): array {
+    $db       = db_connect();
+    $mainMenu = $db->table('menus')->where('location', 'main_menu')->get()->getRowArray();
+    if (! $mainMenu) {
+        return [];
+    }
 
-if ($mainMenu) {
     $menuItems = $db->table('menu_items')
         ->where('menu_id', $mainMenu['id'])
         ->orderBy('display_order', 'ASC')
@@ -55,21 +57,28 @@ if ($mainMenu) {
         return $branch;
     };
 
-    $menuTree = $buildTree($menuItems);
-}
+    return $buildTree($menuItems);
+});
+$menuTree = is_array($menuTree) ? $menuTree : [];
 
 $h = static fn ($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 
-if (! function_exists('site_pages_enabled')) {
+if (! function_exists('site_pages_all')) {
     require_once APPPATH . 'Libraries/legacy/site_pages.php';
 }
-$aboutEnabled   = site_pages_enabled('about');
-$contactEnabled = site_pages_enabled('contact');
-$faqEnabled     = site_pages_enabled('faq');
+$sitePages = site_cache_remember('site_pages', 300, static function (): array {
+    $pages = site_pages_all(null, true);
+
+    return is_array($pages) ? $pages : [];
+});
+$sitePages = is_array($sitePages) ? $sitePages : [];
 $sitePageStatus = [];
-foreach (site_pages_all() as $sp) {
+foreach ($sitePages as $sp) {
     $sitePageStatus[(string) ($sp['slug'] ?? '')] = (string) ($sp['status'] ?? '');
 }
+$aboutEnabled   = ($sitePageStatus['about'] ?? '') === 'enabled';
+$contactEnabled = ($sitePageStatus['contact'] ?? '') === 'enabled';
+$faqEnabled     = ($sitePageStatus['faq'] ?? '') === 'enabled';
 
 if ($menuTree !== []) {
     $menuTree = array_values(array_filter($menuTree, static function (array $item) use ($sitePageStatus): bool {
@@ -536,8 +545,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 </script>
-
-<div class="cursor-follower"></div>
 
 <!-- Mobile Menu -->
 <div class="mobile-menu" id="mobileMenu">

@@ -44,7 +44,7 @@ class Cache extends BaseConfig
      * This string is added to all cache item names to help avoid collisions
      * if you run multiple applications with the same cache engine.
      */
-    public string $prefix = '';
+    public string $prefix = 'nurlab_';
 
     /**
      * --------------------------------------------------------------------------
@@ -195,7 +195,7 @@ class Cache extends BaseConfig
      *
      * @var list<int>
      */
-    public array $cacheStatusCodes = [];
+    public array $cacheStatusCodes = [200];
 
     /**
      * Automatically use Redis on servers where it is available.
@@ -209,23 +209,42 @@ class Cache extends BaseConfig
         parent::__construct();
 
         $explicitHandler = $this->getEnvValue('handler', static::class, 'cache');
-
-        if ($explicitHandler !== null && $explicitHandler !== '') {
-            return;
-        }
+        $explicitHandler = ($explicitHandler === null || $explicitHandler === '')
+            ? null
+            : strtolower((string) $explicitHandler);
 
         $redis = RedisAutoDetector::connectionParams($this->redis);
 
-        if (RedisAutoDetector::isAvailable($redis)) {
-            $this->handler       = 'redis';
-            $this->backupHandler = 'file';
-            $this->redis         = array_merge($this->redis, [
+        // Always apply REDIS_URL / REDIS_* overrides, even when cache.handler is
+        // set explicitly in .env, so Redis connects to the configured server.
+        if ($explicitHandler === null || $explicitHandler === 'redis' || $explicitHandler === 'predis') {
+            $this->redis = array_merge($this->redis, [
                 'host'     => $redis['host'],
                 'password' => $redis['password'],
                 'port'     => $redis['port'],
                 'timeout'  => 1,
                 'database' => $redis['database'],
             ]);
+        }
+
+        if ($explicitHandler !== null) {
+            if ($explicitHandler === 'redis' || $explicitHandler === 'predis') {
+                $available = $explicitHandler === 'redis'
+                    ? RedisAutoDetector::isAvailable($redis)
+                    : RedisAutoDetector::isPredisAvailable($redis);
+
+                // Fall back to file cache when the explicitly requested Redis
+                // handler is unreachable, instead of the dummy handler.
+                $this->handler       = $available ? $explicitHandler : 'file';
+                $this->backupHandler = 'file';
+            }
+
+            return;
+        }
+
+        if (RedisAutoDetector::isAvailable($redis)) {
+            $this->handler       = 'redis';
+            $this->backupHandler = 'file';
 
             return;
         }
@@ -233,13 +252,6 @@ class Cache extends BaseConfig
         if (RedisAutoDetector::isPredisAvailable($redis)) {
             $this->handler       = 'predis';
             $this->backupHandler = 'file';
-            $this->redis         = array_merge($this->redis, [
-                'host'     => $redis['host'],
-                'password' => $redis['password'],
-                'port'     => $redis['port'],
-                'timeout'  => 1,
-                'database' => $redis['database'],
-            ]);
 
             return;
         }
