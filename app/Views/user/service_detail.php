@@ -590,4 +590,5 @@ $serviceAction  = site_url('user/service/' . ($service['slug'] ?: $service['id']
         <?php endif ?>
     })();
     </script>
+    <script src="<?= asset_url('assets/js/gallery-lightbox.js') ?>"></script>
 <?php endif ?>

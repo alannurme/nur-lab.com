@@ -622,3 +622,4 @@ $postedOrderDetails    = ($error_msg !== '' && isset($_POST['order_details'])) ?
     <?php endif ?>
 })();
 </script>
+<script src="<?= asset_url('assets/js/gallery-lightbox.js') ?>"></script>
