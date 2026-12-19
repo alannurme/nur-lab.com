@@ -313,7 +313,6 @@ $logoIconPath = 'assets/images/logo-icon.png';
                 </div>
                 <div class="dropdown-content" <?php echo in_array($current_page, ['blogs.php', 'blog_categories.php']) ? 'style="display: block;"' : ''; ?>>
                     <a href="<?php echo ADMIN_URL; ?>/pages/blogs.php" class="<?php echo $current_page == 'blogs.php' && !isset($_GET['action']) ? 'active-sub' : ''; ?>">All Posts</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/blogs.php?action=add" class="<?php echo $current_page == 'blogs.php' && isset($_GET['action']) && $_GET['action'] == 'add' ? 'active-sub' : ''; ?>">Add New Post</a>
                     <a href="<?php echo ADMIN_URL; ?>/pages/blog_categories.php" class="<?php echo $current_page == 'blog_categories.php' ? 'active-sub' : ''; ?>">Blog Categories</a>
                 </div>
             </div>

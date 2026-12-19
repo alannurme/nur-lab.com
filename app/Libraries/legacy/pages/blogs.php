@@ -14,6 +14,7 @@ $error = '';
 $action = isset($_GET['action']) ? $_GET['action'] : 'list';
 $edit_id = isset($_GET['id']) ? (int)$_GET['id'] : 0;
 $current_category_id = isset($_GET['category_id']) && $_GET['category_id'] !== '' ? (int)$_GET['category_id'] : null;
+$open_add_modal = ($action === 'add');
 
 // Handle Form Submission
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -44,12 +45,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($blogModel->createBlog($data)) {
                     $message = "Post published successfully!";
                     $action = 'list';
+                    $open_add_modal = false;
                 } else {
                     $error = "Failed to create post.";
+                    $open_add_modal = true;
                 }
             }
         } catch (\Throwable $e) {
             $error = "Failed to save post. A post with this title/slug may already exist.";
+            if ($edit_id <= 0) {
+                $open_add_modal = true;
+            }
         }
     }
 }
@@ -108,6 +114,9 @@ $catsWithPosts = array_unique(array_filter(array_map(function($blog) {
 $edit_blog = null;
 if ($action === 'edit' && $edit_id > 0) {
     $edit_blog = $blogModel->getBlogById($edit_id);
+    if (!$edit_blog) {
+        $action = 'list';
+    }
 }
 
 // Stats & per-folder post counts
@@ -199,14 +208,15 @@ if ($current_category_id !== null) {
 }
 
 $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
-$editing = ($action === 'add' || $action === 'edit');
+$editing = ($action === 'edit');
 $editImage = $edit_blog ? trim((string) ($edit_blog['featured_image'] ?? '')) : '';
+$isRootView = ($current_category_id === null);
+$cssVersion = @filemtime(LEGACY_PUBLIC . 'admin/css/blogs-admin.css') ?: time();
 
 require_once dirname(__DIR__) . '/includes/header.php';
 ?>
-<link rel="stylesheet" href="<?php echo ADMIN_URL; ?>/css/blogs-admin.css?v=<?php echo time(); ?>">
+<link rel="stylesheet" href="<?php echo ADMIN_URL; ?>/css/blogs-admin.css?v=<?php echo $cssVersion; ?>">
 
-<?php if ($editing): ?>
 <!-- Core Dependencies -->
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 
@@ -214,37 +224,54 @@ require_once dirname(__DIR__) . '/includes/header.php';
 <link href="https://cdn.jsdelivr.net/npm/summernote@0.8.18/dist/summernote-lite.min.css" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/summernote@0.8.18/dist/summernote-lite.min.js"></script>
 <script>
-$(document).ready(function() {
-    $('#blog-content').summernote({
-        placeholder: 'Write your article here...',
-        tabsize: 2,
-        height: 500,
-        toolbar: [
-          ['style', ['style']],
-          ['font', ['bold', 'underline', 'clear']],
-          ['color', ['color']],
-          ['para', ['ul', 'ol', 'paragraph']],
-          ['table', ['table']],
-          ['insert', ['link', 'picture', 'video']],
-          ['view', ['fullscreen', 'codeview', 'help']]
-        ],
-        styleTags: ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']
-    });
-});
+(function () {
+    function summernoteOptions(placeholder, height) {
+        return {
+            placeholder: placeholder,
+            tabsize: 2,
+            height: height,
+            toolbar: [
+              ['style', ['style']],
+              ['font', ['bold', 'underline', 'clear']],
+              ['color', ['color']],
+              ['para', ['ul', 'ol', 'paragraph']],
+              ['table', ['table']],
+              ['insert', ['link', 'picture', 'video']],
+              ['view', ['fullscreen', 'codeview', 'help']]
+            ],
+            styleTags: ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']
+        };
+    }
+
+    window.blInitSummernote = function (selector, placeholder, height) {
+        if (typeof window.jQuery === 'undefined' || !window.jQuery.fn || !window.jQuery.fn.summernote) {
+            return false;
+        }
+        var $el = window.jQuery(selector);
+        if (!$el.length) {
+            return false;
+        }
+        if ($el.next('.note-editor').length) {
+            return true;
+        }
+        $el.summernote(summernoteOptions(placeholder, height));
+        return true;
+    };
+})();
 </script>
-<?php endif; ?>
 
 <div class="main-content">
     <div class="bl-page">
-        <div class="bl-head">
-            <div>
-                <div class="bl-eyebrow"><?php echo $editing ? 'Blogs / Editor' : 'Blogs / Content'; ?></div>
-                <h1 class="bl-title"><?php echo $action === 'add' ? 'Add New Post' : ($action === 'edit' ? 'Edit Post' : 'All Posts'); ?></h1>
-                <p class="bl-subtitle"><?php echo $action === 'add'
-                    ? 'Write a new article, assign it to a category folder and choose its visibility.'
-                    : ($action === 'edit'
+        <div class="bl-hero">
+            <div class="bl-hero-main">
+                <span class="bl-hero-icon"><i class="fas <?php echo $editing ? 'fa-pen-nib' : 'fa-feather-pointed'; ?>"></i></span>
+                <div>
+                    <div class="bl-eyebrow"><?php echo $editing ? 'Blogs / Editor' : 'Blogs / Content'; ?></div>
+                    <h1 class="bl-title"><?php echo $editing ? 'Edit Post' : 'All Posts'; ?></h1>
+                    <p class="bl-subtitle"><?php echo $editing
                         ? 'Refine the article content, category folder, featured image and publish status.'
-                        : 'Browse, search and manage articles across your blog categories and folders.'); ?></p>
+                        : 'Browse, search and manage articles across your blog categories and folders.'; ?></p>
+                </div>
             </div>
             <div class="bl-head-actions">
                 <?php if ($editing): ?>
@@ -255,9 +282,11 @@ $(document).ready(function() {
                     <a href="blog_categories.php" class="bl-btn bl-btn-secondary">
                         <i class="fas fa-folder-tree"></i> Blog Categories
                     </a>
-                    <a href="?action=add<?php echo $current_category_id !== null ? '&amp;category_id=' . (int) $current_category_id : ''; ?>" class="bl-btn bl-btn-primary">
-                        <i class="fas fa-plus"></i> Add New Post
-                    </a>
+                    <?php if ($isRootView): ?>
+                        <button type="button" class="bl-btn bl-btn-primary" onclick="openAddPostModal()">
+                            <i class="fas fa-plus"></i> Add New Post
+                        </button>
+                    <?php endif; ?>
                 <?php endif; ?>
             </div>
         </div>
@@ -281,6 +310,9 @@ $(document).ready(function() {
                 <div class="corona-card bl-card bl-form-main">
                     <div class="bl-card-head">
                         <h2><i class="fas fa-pen-nib"></i> Article Content</h2>
+                        <?php if ($edit_blog): ?>
+                            <span class="bl-count-pill">#<?php echo (int) ($edit_blog['id'] ?? 0); ?></span>
+                        <?php endif; ?>
                     </div>
                     <div class="bl-field">
                         <label for="post_title">Post Title <span class="bl-req">*</span></label>
@@ -337,7 +369,7 @@ $(document).ready(function() {
 
                         <div class="bl-form-actions">
                             <button type="submit" name="save_blog" class="bl-btn bl-btn-primary bl-btn-block">
-                                <i class="fas fa-floppy-disk"></i> <?php echo $edit_blog ? 'Update Post' : 'Publish Post'; ?>
+                                <i class="fas fa-floppy-disk"></i> Update Post
                             </button>
                             <a href="blogs.php<?php echo $current_category_id !== null ? '?category_id=' . (int) $current_category_id : ''; ?>" class="bl-btn bl-btn-secondary bl-btn-block">
                                 <i class="fas fa-xmark"></i> Cancel
@@ -361,6 +393,9 @@ $(document).ready(function() {
                     box.style.display = 'none';
                 }
             }
+            document.addEventListener('DOMContentLoaded', function () {
+                window.blInitSummernote('#blog-content', 'Write your article here...', 500);
+            });
             </script>
         <?php else: ?>
             <div class="bl-stats">
@@ -416,7 +451,7 @@ $(document).ready(function() {
                 </aside>
 
                 <!-- Right Explorer Main Content -->
-                <div style="min-width: 0;">
+                <div class="bl-explorer-main">
                     <!-- Breadcrumbs, Search & Actions -->
                     <div class="corona-card bl-toolbar">
                         <div class="bl-breadcrumbs">
@@ -439,9 +474,11 @@ $(document).ready(function() {
                             <a href="blog_categories.php" class="bl-btn bl-btn-secondary bl-btn-sm">
                                 <i class="fas fa-folder-plus"></i> Manage Folders
                             </a>
-                            <a href="?action=add<?php echo $current_category_id !== null ? '&amp;category_id=' . (int) $current_category_id : ''; ?>" class="bl-btn bl-btn-primary bl-btn-sm">
-                                <i class="fas fa-plus"></i> Add Post Here
-                            </a>
+                            <?php if ($isRootView): ?>
+                                <button type="button" class="bl-btn bl-btn-primary bl-btn-sm" onclick="openAddPostModal()">
+                                    <i class="fas fa-plus"></i> Add Post
+                                </button>
+                            <?php endif; ?>
                         </div>
                     </div>
 
@@ -460,13 +497,14 @@ $(document).ready(function() {
                                         <span class="bl-folder-name"><?php echo $h($folder['name']); ?></span>
                                         <span class="bl-folder-meta"><?php echo $folderCount; ?> <?php echo $folderCount === 1 ? 'post' : 'posts'; ?></span>
                                     </span>
+                                    <span class="bl-folder-arrow"><i class="fas fa-chevron-right"></i></span>
                                 </a>
                             <?php endforeach; ?>
                         </div>
                     <?php endif; ?>
 
                     <!-- Articles Table -->
-                    <div class="corona-card bl-card">
+                    <div class="corona-card bl-card bl-articles-card">
                         <div class="bl-card-head">
                             <h2><i class="fas fa-newspaper"></i> Articles <span class="bl-count-pill" id="postVisibleCount"><?php echo count($currentBlogs); ?></span></h2>
                             <span class="bl-head-meta"><i class="fas fa-folder-open"></i> <?php echo $h($currentFolderName); ?></span>
@@ -492,9 +530,11 @@ $(document).ready(function() {
                                                 <h3>No articles in this folder yet</h3>
                                                 <p>Start writing by creating a new post inside <?php echo $current_category_id === null ? 'the root folder' : '"' . $h($currentFolderName) . '"'; ?>.</p>
                                                 <div class="bl-empty-actions">
-                                                    <a href="?action=add<?php echo $current_category_id !== null ? '&amp;category_id=' . (int) $current_category_id : ''; ?>" class="bl-btn bl-btn-primary bl-btn-sm">
-                                                        <i class="fas fa-plus"></i> Add Post Here
-                                                    </a>
+                                                    <?php if ($isRootView): ?>
+                                                        <button type="button" class="bl-btn bl-btn-primary bl-btn-sm" onclick="openAddPostModal()">
+                                                            <i class="fas fa-plus"></i> Add Post
+                                                        </button>
+                                                    <?php endif; ?>
                                                     <a href="blog_categories.php" class="bl-btn bl-btn-secondary bl-btn-sm">
                                                         <i class="fas fa-folder-plus"></i> Manage Categories
                                                     </a>
@@ -560,6 +600,83 @@ $(document).ready(function() {
                 </div>
             </div>
 
+            <!-- Add Post Modal (root view only) -->
+            <?php if ($isRootView || $open_add_modal): ?>
+            <div class="bl-modal-overlay<?php echo $open_add_modal ? ' is-open' : ''; ?>" id="addPostModal" aria-hidden="<?php echo $open_add_modal ? 'false' : 'true'; ?>" role="dialog" aria-modal="true" aria-labelledby="addPostModalTitle">
+                <div class="bl-modal">
+                    <div class="bl-modal-head">
+                        <div>
+                            <div class="bl-eyebrow">Blogs / Editor</div>
+                            <h2 id="addPostModalTitle"><i class="fas fa-pen-nib"></i> Add New Post</h2>
+                        </div>
+                        <button type="button" class="bl-modal-close" onclick="closeAddPostModal()" aria-label="Close">
+                            <i class="fas fa-xmark"></i>
+                        </button>
+                    </div>
+
+                    <form method="POST" action="blogs.php<?php echo $current_category_id !== null ? '?category_id=' . (int) $current_category_id : ''; ?>" class="bl-modal-form" id="addPostForm">
+                        <div class="bl-modal-body">
+                            <div class="bl-modal-main">
+                                <div class="bl-field">
+                                    <label for="addPostTitle">Post Title <span class="bl-req">*</span></label>
+                                    <input type="text" id="addPostTitle" name="title" required placeholder="e.g. The Future of Smart Technology">
+                                </div>
+                                <div class="bl-field">
+                                    <label for="addPostContent">Article Content</label>
+                                    <textarea name="content" id="addPostContent" rows="12" placeholder="Write your article here..."></textarea>
+                                </div>
+                            </div>
+
+                            <div class="bl-modal-side">
+                                <div class="bl-field">
+                                    <label for="addPostCategory">Category (Folder) <span class="bl-req">*</span></label>
+                                    <select name="category_id" id="addPostCategory" required>
+                                        <option value="">Select Category</option>
+                                        <?php foreach ($categories as $cat): ?>
+                                            <option value="<?php echo (int) $cat['id']; ?>" <?php echo ($current_category_id !== null && (int) $current_category_id === (int) $cat['id']) ? 'selected' : ''; ?>>
+                                                <?php echo $h($cat['name']); ?>
+                                            </option>
+                                        <?php endforeach; ?>
+                                    </select>
+                                    <?php if (empty($categories)): ?>
+                                        <span class="bl-hint">No categories yet. <a href="blog_categories.php">Create a category</a> first.</span>
+                                    <?php endif; ?>
+                                </div>
+
+                                <div class="bl-field">
+                                    <label for="addPostStatus">Visibility Status</label>
+                                    <select name="status" id="addPostStatus">
+                                        <option value="Published">Published</option>
+                                        <option value="Draft">Draft</option>
+                                    </select>
+                                </div>
+
+                                <div class="bl-field">
+                                    <label for="addPostImage">Featured Image URL</label>
+                                    <input type="text" id="addPostImage" name="image" placeholder="https://..." oninput="previewAddImage(this.value)">
+                                    <span class="bl-hint">Paste a direct image URL (JPG, PNG, WEBP).</span>
+                                </div>
+
+                                <div class="bl-img-preview" id="addImagePreview" style="display:none;">
+                                    <img src="" alt="Featured image preview" id="addImagePreviewImg">
+                                    <span class="bl-hint" style="margin:0;">Featured image preview</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bl-modal-foot">
+                            <button type="button" class="bl-btn bl-btn-secondary" onclick="closeAddPostModal()">
+                                <i class="fas fa-xmark"></i> Cancel
+                            </button>
+                            <button type="submit" name="save_blog" class="bl-btn bl-btn-primary">
+                                <i class="fas fa-floppy-disk"></i> Publish Post
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+            <?php endif; ?>
+
             <script>
             // Collapsible directory tree logic
             document.querySelectorAll('.tree-toggle').forEach(toggle => {
@@ -603,6 +720,62 @@ $(document).ready(function() {
                 const countEl = document.getElementById('postVisibleCount');
                 if (countEl) countEl.textContent = visible;
             }
+
+            // Add Post modal
+            var addPostModal = document.getElementById('addPostModal');
+            var addEditorReady = false;
+
+            function previewAddImage(value) {
+                var box = document.getElementById('addImagePreview');
+                var img = document.getElementById('addImagePreviewImg');
+                if (!box || !img) return;
+                var url = (value || '').trim();
+                if (url !== '') {
+                    img.src = url;
+                    box.style.display = '';
+                } else {
+                    img.removeAttribute('src');
+                    box.style.display = 'none';
+                }
+            }
+
+            function openAddPostModal() {
+                if (!addPostModal) return;
+                addPostModal.classList.add('is-open');
+                addPostModal.setAttribute('aria-hidden', 'false');
+                document.body.classList.add('bl-modal-open');
+                if (!addEditorReady) {
+                    addEditorReady = window.blInitSummernote('#addPostContent', 'Write your article here...', 420);
+                }
+                setTimeout(function () {
+                    var titleInput = document.getElementById('addPostTitle');
+                    if (titleInput) titleInput.focus();
+                }, 120);
+            }
+
+            function closeAddPostModal() {
+                if (!addPostModal) return;
+                addPostModal.classList.remove('is-open');
+                addPostModal.setAttribute('aria-hidden', 'true');
+                document.body.classList.remove('bl-modal-open');
+            }
+
+            if (addPostModal) {
+                addPostModal.addEventListener('click', function (e) {
+                    if (e.target === addPostModal) closeAddPostModal();
+                });
+                document.addEventListener('keydown', function (e) {
+                    if (e.key === 'Escape' && addPostModal.classList.contains('is-open')) {
+                        closeAddPostModal();
+                    }
+                });
+            }
+
+            document.addEventListener('DOMContentLoaded', function () {
+                if (addPostModal && addPostModal.classList.contains('is-open')) {
+                    openAddPostModal();
+                }
+            });
             </script>
         <?php endif; ?>
     </div>

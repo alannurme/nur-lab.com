@@ -427,29 +427,58 @@ class Pages extends BaseController
         $blogModel  = new BlogModel();
         $categoryId = $this->request->getGet('category') ? (int) $this->request->getGet('category') : null;
 
-        $blogs = $blogModel->allWithCategory();
+        $allBlogs = $blogModel->allWithCategory();
+        $categoryCounts = [];
+        foreach ($allBlogs as $blog) {
+            $cid = (int) ($blog['category_id'] ?? 0);
+            if ($cid > 0) {
+                $categoryCounts[$cid] = ($categoryCounts[$cid] ?? 0) + 1;
+            }
+        }
+
+        $blogs = $allBlogs;
         if ($categoryId) {
             $blogs = array_values(array_filter($blogs, static fn ($b) => (int) ($b['category_id'] ?? 0) === $categoryId));
         }
         $categories = $blogModel->categories();
 
         return $this->render('blogs', 'Editorial Feed', view('pages/blogs', [
-            'blogs'       => $blogs,
-            'categories'  => $categories,
-            'category_id' => $categoryId,
-        ]));
+            'blogs'          => $blogs,
+            'categories'     => $categories,
+            'category_id'    => $categoryId,
+            'categoryCounts' => $categoryCounts,
+            'totalBlogs'     => count($allBlogs),
+        ]), 'blogs.css');
     }
 
     public function blog(string $slug): string
     {
-        $blog = (new BlogModel())->findBySlugWithCategory($slug);
+        $blogModel = new BlogModel();
+        $blog = $blogModel->findBySlugWithCategory($slug);
         if (! $blog) {
             throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
         }
 
+        $relatedBlogs = [];
+        $categoryId = (int) ($blog['category_id'] ?? 0);
+        if ($categoryId > 0) {
+            foreach ($blogModel->allWithCategory() as $item) {
+                if ((int) ($item['id'] ?? 0) === (int) ($blog['id'] ?? 0)) {
+                    continue;
+                }
+                if ((int) ($item['category_id'] ?? 0) === $categoryId) {
+                    $relatedBlogs[] = $item;
+                    if (count($relatedBlogs) >= 3) {
+                        break;
+                    }
+                }
+            }
+        }
+
         return $this->render('blogs', (string) $blog['title'], view('pages/blog_detail', [
-            'blog' => $blog,
-        ]));
+            'blog'         => $blog,
+            'relatedBlogs' => $relatedBlogs,
+        ]), 'blog-detail.css');
     }
 
     public function team(): string
