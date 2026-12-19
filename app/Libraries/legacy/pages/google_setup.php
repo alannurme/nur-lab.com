@@ -16,12 +16,27 @@ $setupUrl = static function (string $tab = 'meet'): string {
     return ADMIN_URL . '/pages/google_setup.php?tab=' . rawurlencode($tab);
 };
 
+$writeAdsTxtFile = static function (string $content): bool {
+    try {
+        $publicDir = defined('FCPATH') ? FCPATH : dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR;
+        $path      = rtrim($publicDir, '/\\') . DIRECTORY_SEPARATOR . 'ads.txt';
+        if (is_file($path) && ! is_writable($path)) {
+            return false;
+        }
+
+        return @file_put_contents($path, rtrim($content) . "\n", LOCK_EX) !== false;
+    } catch (Throwable $e) {
+        return false;
+    }
+};
+
 // Ensure Google-related global setting keys exist.
 foreach ([
     'seo_google_analytics'   => '',
     'seo_search_console'     => '',
     'seo_google_tag_manager' => '',
     'seo_google_adsense'     => '',
+    'seo_ads_txt'            => '',
 ] as $key => $default) {
     try {
         $stmt = $conn->prepare("INSERT IGNORE INTO settings (setting_key, setting_value, setting_type, created_at) VALUES (?, ?, 'text', NOW())");
@@ -174,7 +189,64 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $ad = strtolower(preg_replace('/[^A-Za-z0-9\-]/', '', $adRaw));
         gmeet_save_setting('seo_google_adsense', sanitize($ad), 'text', $conn);
+
+        // Auto-create the default ads.txt line when none has been saved yet.
+        $existingAdsTxt = trim((string) getSetting('seo_ads_txt', ''));
+        if ($existingAdsTxt === '' && preg_match('/^ca-pub-(\d{8,})$/', $ad, $pm)) {
+            $defaultAdsTxt = 'google.com, pub-' . $pm[1] . ', DIRECT, f08c47fec0942fa0';
+            gmeet_save_setting('seo_ads_txt', $defaultAdsTxt, 'text', $conn);
+            $writeAdsTxtFile($defaultAdsTxt);
+        }
+
         gmeet_flash_set('success', 'Google AdSense Publisher ID updated successfully.');
+        header('Location: ' . $setupUrl('adsense'));
+        exit;
+    }
+
+    if ($action === 'save_verification') {
+        $verRaw = trim((string) ($_POST['global_site_verification'] ?? ''));
+        if (stripos($verRaw, 'google-adsense-account') !== false && preg_match('/(ca-pub-\d{8,})/i', $verRaw, $m)) {
+            $ad = strtolower($m[1]);
+            gmeet_save_setting('seo_google_adsense', sanitize($ad), 'text', $conn);
+            gmeet_flash_set('success', 'Google AdSense account verification tag saved successfully.');
+        } else {
+            if (preg_match('/content\s*=\s*["\']([^"\']+)["\']/i', $verRaw, $m)) {
+                $verRaw = $m[1];
+            }
+            $ver = preg_replace('/[^A-Za-z0-9\-_.]/', '', $verRaw);
+            gmeet_save_setting('seo_search_console', sanitize($ver), 'text', $conn);
+            gmeet_flash_set('success', 'Google site verification tag saved successfully.');
+        }
+        header('Location: ' . $setupUrl('adsense'));
+        exit;
+    }
+
+    if ($action === 'save_ads_txt') {
+        $adsTxtRaw = (string) ($_POST['global_ads_txt'] ?? '');
+        $adsTxtRaw = str_replace(["\r\n", "\r"], "\n", $adsTxtRaw);
+        $adsTxtRaw = strip_tags($adsTxtRaw);
+        $lines     = [];
+        foreach (explode("\n", $adsTxtRaw) as $line) {
+            $line = trim($line);
+            if ($line !== '') {
+                $lines[] = $line;
+            }
+        }
+        $adsTxt = implode("\n", $lines);
+        if (strlen($adsTxt) > 20000) {
+            $adsTxt = substr($adsTxt, 0, 20000);
+        }
+        gmeet_save_setting('seo_ads_txt', $adsTxt, 'text', $conn);
+        if ($adsTxt !== '') {
+            $writeAdsTxtFile($adsTxt);
+        } else {
+            $publicDir = defined('FCPATH') ? FCPATH : dirname(__DIR__, 4) . DIRECTORY_SEPARATOR . 'public' . DIRECTORY_SEPARATOR;
+            $path      = rtrim($publicDir, '/\\') . DIRECTORY_SEPARATOR . 'ads.txt';
+            if (is_file($path) && is_writable($path)) {
+                @unlink($path);
+            }
+        }
+        gmeet_flash_set('success', $adsTxt !== '' ? 'Ads.txt saved successfully.' : 'Ads.txt cleared.');
         header('Location: ' . $setupUrl('adsense'));
         exit;
     }
@@ -201,6 +273,12 @@ $global_ga  = (string) getSetting('seo_google_analytics', '');
 $global_sc  = (string) getSetting('seo_search_console', '');
 $global_gtm = (string) getSetting('seo_google_tag_manager', '');
 $global_adsense = (string) getSetting('seo_google_adsense', '');
+$global_ads_txt = (string) getSetting('seo_ads_txt', '');
+$ads_txt_default = '';
+if (preg_match('/^ca-pub-(\d{8,})$/', $global_adsense, $adsensePubMatch)) {
+    $ads_txt_default = 'google.com, pub-' . $adsensePubMatch[1] . ', DIRECT, f08c47fec0942fa0';
+}
+$global_ads_txt_value = $global_ads_txt !== '' ? $global_ads_txt : $ads_txt_default;
 
 $page_title   = "Google Setup";
 $current_page = "google_setup.php";
@@ -563,15 +641,56 @@ require_once dirname(__DIR__) . '/includes/header.php';
         </div>
     <?php elseif ($activeTab === 'adsense'): ?>
         <div class="admin-card gsetup-single-card">
-            <h3 class="gm-card-title"><i class="fas fa-rectangle-ad text-primary me-2"></i> Google AdSense</h3>
+            <h3 class="gm-card-title"><i class="fas fa-rectangle-ad text-primary me-2"></i> Google AdSense Code / Publisher ID</h3>
             <form method="POST" action="">
                 <input type="hidden" name="action" value="save_adsense">
-                <label class="form-label-dark">Google AdSense Publisher ID</label>
-                <div class="gsetup-save-row">
-                    <input type="text" name="global_google_adsense" value="<?php echo gmeet_h($global_adsense); ?>" placeholder="ca-pub-XXXXXXXXXXXXXXXX" class="form-control-dark">
+                <label class="form-label-dark">Google AdSense Script Code or Publisher ID</label>
+                <div class="gsetup-save-row" style="align-items: flex-start;">
+                    <textarea name="global_google_adsense" rows="3" class="form-control-dark" style="font-family: monospace; font-size: 0.8rem; resize: vertical;" placeholder="&lt;script async src=&quot;https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXXXXXXXX&quot; crossorigin=&quot;anonymous&quot;&gt;&lt;/script&gt;"><?php echo gmeet_h($global_adsense); ?></textarea>
                     <button type="submit" class="premium-btn"><i class="fas fa-save"></i> Save</button>
                 </div>
-                <p class="gm-hint">Publisher ID starting with <code>ca-pub-</code> (full AdSense script snippet also accepted).</p>
+                <p class="gm-hint">Paste the full AdSense script snippet from Google AdSense, or just the Publisher ID (<code>ca-pub-XXXXXXXXXXXXXXXX</code>). The Publisher ID is extracted automatically and added to every page.</p>
+            </form>
+            <?php if ($global_adsense !== ''): ?>
+                <div style="margin-top: 1rem; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.75rem 0.9rem;">
+                    <div class="form-label-dark" style="margin-bottom: 6px;">Active AdSense Code on Website</div>
+                    <pre style="margin: 0; white-space: pre-wrap; word-break: break-all; font-size: 0.76rem; color: var(--text-muted);">&lt;script async src=&quot;https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=<?php echo gmeet_h($global_adsense); ?>&quot; crossorigin=&quot;anonymous&quot;&gt;&lt;/script&gt;</pre>
+                    <div class="form-label-dark" style="margin: 10px 0 6px;">Site Verification Meta Tag (auto-added)</div>
+                    <pre style="margin: 0; white-space: pre-wrap; word-break: break-all; font-size: 0.76rem; color: var(--text-muted);">&lt;meta name=&quot;google-adsense-account&quot; content=&quot;<?php echo gmeet_h($global_adsense); ?>&quot;&gt;</pre>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <div class="admin-card gsetup-single-card">
+            <h3 class="gm-card-title"><i class="fab fa-google text-primary me-2"></i> Google Site Verification</h3>
+            <form method="POST" action="">
+                <input type="hidden" name="action" value="save_verification">
+                <label class="form-label-dark">Google Site Verification Meta Tag / Code</label>
+                <div class="gsetup-save-row" style="align-items: flex-start;">
+                    <textarea name="global_site_verification" rows="2" class="form-control-dark" style="font-family: monospace; font-size: 0.8rem; resize: vertical;" placeholder="&lt;meta name=&quot;google-site-verification&quot; content=&quot;...&quot;&gt; or content value"><?php echo gmeet_h($global_sc); ?></textarea>
+                    <button type="submit" class="premium-btn"><i class="fas fa-save"></i> Save</button>
+                </div>
+                <p class="gm-hint">Paste the full <code>&lt;meta name="google-site-verification" content="..."&gt;</code> tag or just the content value from Google Search Console. If you paste the AdSense <code>google-adsense-account</code> meta tag, it will be saved as your AdSense Publisher ID.</p>
+            </form>
+            <?php if ($global_sc !== ''): ?>
+                <div style="margin-top: 1rem; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.75rem 0.9rem;">
+                    <div class="form-label-dark" style="margin-bottom: 6px;">Active Verification Meta Tag on Website</div>
+                    <pre style="margin: 0; white-space: pre-wrap; word-break: break-all; font-size: 0.76rem; color: var(--text-muted);">&lt;meta name=&quot;google-site-verification&quot; content=&quot;<?php echo gmeet_h($global_sc); ?>&quot;&gt;</pre>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <div class="admin-card gsetup-single-card">
+            <h3 class="gm-card-title"><i class="fas fa-file-lines text-primary me-2"></i> Ads.txt</h3>
+            <form method="POST" action="">
+                <input type="hidden" name="action" value="save_ads_txt">
+                <label class="form-label-dark">Ads.txt Content</label>
+                <textarea name="global_ads_txt" rows="4" class="form-control-dark" style="font-family: monospace; font-size: 0.8rem; resize: vertical;" placeholder="google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0"><?php echo gmeet_h($global_ads_txt_value); ?></textarea>
+                <div class="d-flex gap-2 mt-2 flex-wrap align-items-center">
+                    <button type="submit" class="premium-btn"><i class="fas fa-save"></i> Save Ads.txt</button>
+                    <a href="<?php echo gmeet_h(rtrim(SITE_URL, '/') . '/ads.txt'); ?>" target="_blank" rel="noopener" class="btn-ghost"><i class="fas fa-arrow-up-right-from-square"></i> Open /ads.txt</a>
+                </div>
+                <p class="gm-hint">Google AdSense checks <code><?php echo gmeet_h(rtrim(SITE_URL, '/') . '/ads.txt'); ?></code>. The default line is generated from your Publisher ID; paste the exact line from AdSense → Sites → Ads.txt if Google shows a different one. Status on your site: <?php echo ($global_ads_txt !== '' || $ads_txt_default !== '') ? '<span style="color: var(--success); font-weight: 600;">Ready</span>' : '<span style="color: #fbbf24; font-weight: 600;">Not set</span>'; ?>.</p>
             </form>
         </div>
 
@@ -582,7 +701,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <?php if ($global_adsense !== ''): ?>
                         <p style="color: var(--success); font-weight: 600; margin-bottom: 4px;"><i class="fas fa-circle-check me-1"></i> AdSense is connected as <code><?php echo gmeet_h($global_adsense); ?></code>.</p>
                         <p>Use <strong>Ads Manager</strong> to choose which pages and positions display AdSense ads.</p>
-                        <p style="margin-top: 6px;">Ads only load on pages with an active placement. To prevent Auto Ads in unselected areas, turn off Auto Ads in your AdSense account.</p>
+                        <p style="margin-top: 6px;">The AdSense script loads on every page for verification; ad units only load on pages with an active placement. To prevent Auto Ads in unselected areas, turn off Auto Ads in your AdSense account.</p>
                     <?php else: ?>
                         <p style="color: #fbbf24; font-weight: 600; margin-bottom: 4px;"><i class="fas fa-triangle-exclamation me-1"></i> Google AdSense is not connected yet.</p>
                         <p>Save your Publisher ID above to load the AdSense script on the website, then manage ad placements in <strong>Ads Manager</strong>.</p>
@@ -601,9 +720,10 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 <ol>
                     <li>Open <a href="https://www.google.com/adsense/" target="_blank" rel="noopener">adsense.google.com</a> and sign in with your Google account.</li>
                     <li>Add your website under <strong>Sites</strong> and wait for it to be approved.</li>
-                    <li>Go to <strong>Account → Settings → Account information</strong> (or the AdSense code snippet) and copy your <strong>Publisher ID</strong> (starts with <code>ca-pub-</code>).</li>
-                    <li>Paste it into the <strong>Google AdSense Publisher ID</strong> field above and click <strong>Save</strong>.</li>
-                    <li>The AdSense script is added to every frontend page automatically. Then open <strong>Ads Manager</strong> from the left menu to control which pages and positions show ads.</li>
+                    <li>Copy the AdSense code snippet (starts with <code>&lt;script async src="https://pagead2.googlesyndication.com/..."&gt;</code>) or your <strong>Publisher ID</strong> (starts with <code>ca-pub-</code>) and paste it into the <strong>Google AdSense Script Code or Publisher ID</strong> field above, then click <strong>Save</strong>.</li>
+                    <li>For site verification, paste the <code>&lt;meta name="google-site-verification" ...&gt;</code> tag from Google Search Console into the <strong>Google Site Verification</strong> field above. The AdSense verification meta tag is added automatically.</li>
+                    <li>In AdSense, open <strong>Sites → Ads.txt</strong> and copy the line shown there into the <strong>Ads.txt</strong> field above and save. The file is served at <code>/ads.txt</code> on your website.</li>
+                    <li>Open <strong>Ads Manager</strong> from the left menu to control which pages and positions show ad units.</li>
                 </ol>
             </div>
         </div>

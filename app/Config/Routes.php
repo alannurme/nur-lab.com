@@ -71,6 +71,7 @@ $routes->match(['GET', 'POST'], 'api/gemini_proxy.php', 'Api\\GeminiProxyControl
 $routes->match(['GET', 'POST'], 'api/logout.php', 'Api\\LogoutController::index');
 $routes->get('sitemap.php', 'Pages::sitemap');
 $routes->get('sitemap', 'Pages::sitemap');
+$routes->get('ads.txt', 'AdsTxt::index');
 $routes->match(['GET', 'POST'], 'share.php', 'LegacyShareController::index');
 $routes->match(['GET', 'POST'], 'backend/api/(:segment)', 'LegacyBackendApiController::handle/$1');
 $routes->match(['GET', 'POST'], 'api/gemini_proxy', 'Api\\GeminiProxyController::index');

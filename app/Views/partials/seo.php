@@ -11,17 +11,7 @@ $seoKeywords = (string) setting('seo_meta_keywords', '');
 $seoAuthor   = (string) setting('seo_meta_author', 'NUR LAB');
 $seoGa       = (string) setting('seo_google_analytics', '');
 $seoGtm      = (string) setting('seo_google_tag_manager', '');
-$seoAdsense  = (string) setting('seo_google_adsense', '');
-$seoAdsenseShow = false;
-if ($seoAdsense !== '') {
-    try {
-        require_once APPPATH . 'Libraries/legacy/adsense.php';
-        $seoAdsensePageKey = adsense_current_page_key((string) ($page ?? 'home'));
-        $seoAdsenseShow = adsense_page_has_active_placement($seoAdsensePageKey);
-    } catch (\Throwable $e) {
-        $seoAdsenseShow = false;
-    }
-}
+$seoAdsense  = trim((string) setting('seo_google_adsense', ''));
 $seoSc       = (string) setting('seo_search_console', '');
 $seoSchema   = (string) setting('seo_schema_markup', '');
 if ($seoSchema !== '') {
@@ -134,8 +124,9 @@ $seoOgUrl  = ! empty($seoOverride['canonical']) ? (string) $seoOverride['canonic
   gtag('config', '<?= esc($seoGa, 'js') ?>');
 </script>
 <?php endif ?>
-<?php if ($seoAdsense !== '' && $seoAdsenseShow): ?>
+<?php if ($seoAdsense !== ''): ?>
 <!-- Google AdSense -->
+<meta name="google-adsense-account" content="<?= esc($seoAdsense, 'attr') ?>">
 <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=<?= esc($seoAdsense, 'attr') ?>" crossorigin="anonymous"></script>
 <?php endif ?>
 <?php if ($seoCustom !== '') echo $seoCustom; ?>
