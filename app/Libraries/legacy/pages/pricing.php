@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 
 $page_title = "Price Plans";
 $current_page = "pricing.php";
@@ -15,6 +15,8 @@ $plans = [
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+<meta name="csrf-token" content="<?php echo htmlspecialchars((string) (function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
+<script src="<?php echo defined('SITE_URL') ? SITE_URL : ''; ?>/assets/js/csrf.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><?php echo $page_title; ?> - Admin Panel</title>
     

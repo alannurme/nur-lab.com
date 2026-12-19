@@ -1,5 +1,6 @@
 <?php
 // admin/includes/sidebar.php — two-panel dark sidebar design
+require_once dirname(__DIR__) . '/chat_system.php';
 $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '';
 $current_page = basename($reqPath);
 if ($current_page === '' || $current_page === 'admin' || $current_page === 'dashboard' || $current_page === 'index.php') { $current_page = 'dashboard.php'; }
@@ -23,11 +24,17 @@ $railActive = [
     'team'         => $current_page === 'team.php',
     'testimonials' => $current_page === 'testimonials.php',
     'orders'       => $current_page === 'orders.php' || str_contains($reqPath, '/admin/orders'),
-    'agreements'   => in_array($current_page, ['agreements.php', 'agreement_categories.php'], true),
     'pages'        => in_array($current_page, ['pages.php', 'page_editor.php'], true),
     'blogs'        => in_array($current_page, ['blogs.php', 'blog_categories.php'], true),
     'drive'        => in_array($current_page, ['manage_drive.php', 'add_drive.php', 'list_drive.php', 'shared_links.php'], true),
-    'settings'     => in_array($current_page, ['settings.php', 'email_settings.php', 'payment_gateway.php', 'currency_settings.php', 'login_logs.php', 'system_update.php', 'seo_settings.php', 'google_analytics.php', 'robots_txt.php', 'sitemap_settings.php'], true),
+    'visitors'     => in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true),
+    'chat_manager' => $current_page === 'chat_manager.php',
+    'passwords'    => in_array($current_page, ['password_manager.php', 'password_categories.php'], true),
+    'resources'    => str_contains($reqPath, '/admin/resources'),
+    'meetings'     => $current_page === 'meetings.php',
+    'ads_manager'  => $current_page === 'ads_manager.php',
+    'page_manager' => $current_page === 'page_manager.php',
+    'settings'     => in_array($current_page, ['settings.php', 'email_settings.php', 'automation.php', 'payment_gateway.php', 'currency_settings.php', 'login_logs.php', 'seo_settings.php', 'google_setup.php', 'google_analytics.php', 'google_meet.php', 'robots_txt.php', 'sitemap_settings.php'], true),
 ];
 $logoSetting = getSetting('site_logo');
 $logoIconPath = 'assets/images/logo-icon.png';
@@ -78,6 +85,12 @@ $logoIconPath = 'assets/images/logo-icon.png';
             <a href="<?php echo ADMIN_URL; ?>/dashboard.php" class="rail-item <?php echo $railActive['dashboard'] ? 'active' : ''; ?>" title="Dashboard">
                 <i class="fas fa-gauge-high"></i>
             </a>
+            <a href="<?php echo ADMIN_URL; ?>/pages/visitor_ips.php" class="rail-item <?php echo $railActive['visitors'] ? 'active' : ''; ?>" title="Visitor Tracking">
+                <i class="fas fa-chart-line"></i>
+            </a>
+            <a href="<?php echo ADMIN_URL; ?>/pages/chat_manager.php" class="rail-item <?php echo $railActive['chat_manager'] ? 'active' : ''; ?>" title="Chat Manager">
+                <i class="fas fa-comments"></i>
+            </a>
             <a href="<?php echo ADMIN_URL; ?>/pages/users.php" class="rail-item <?php echo $railActive['users'] ? 'active' : ''; ?>" title="Users Manage">
                 <i class="fas fa-user-group"></i>
             </a>
@@ -108,9 +121,6 @@ $logoIconPath = 'assets/images/logo-icon.png';
             <a href="<?php echo ADMIN_URL; ?>/orders" class="rail-item <?php echo $railActive['orders'] ? 'active' : ''; ?>" title="Service Orders">
                 <i class="fas fa-shopping-cart"></i>
             </a>
-            <a href="<?php echo ADMIN_URL; ?>/pages/agreements.php" class="rail-item <?php echo $railActive['agreements'] ? 'active' : ''; ?>" title="Agreements">
-                <i class="fas fa-file-signature"></i>
-            </a>
             <a href="<?php echo ADMIN_URL; ?>/pages/pages.php" class="rail-item <?php echo $railActive['pages'] ? 'active' : ''; ?>" title="Pages Manage">
                 <i class="fas fa-layer-group"></i>
             </a>
@@ -119,6 +129,21 @@ $logoIconPath = 'assets/images/logo-icon.png';
             </a>
             <a href="<?php echo ADMIN_URL; ?>/pages/manage_drive.php" class="rail-item <?php echo $railActive['drive'] ? 'active' : ''; ?>" title="Drive">
                 <i class="fas fa-hard-drive"></i>
+            </a>
+            <a href="<?php echo ADMIN_URL; ?>/pages/password_manager.php" class="rail-item <?php echo $railActive['passwords'] ? 'active' : ''; ?>" title="Password Manager">
+                <i class="fas fa-key"></i>
+            </a>
+            <a href="<?php echo ADMIN_URL; ?>/resources" class="rail-item <?php echo $railActive['resources'] ? 'active' : ''; ?>" title="Resource">
+                <i class="fas fa-cubes"></i>
+            </a>
+            <a href="<?php echo ADMIN_URL; ?>/pages/meetings.php" class="rail-item <?php echo $railActive['meetings'] ? 'active' : ''; ?>" title="Live Meetings">
+                <i class="fas fa-video"></i>
+            </a>
+            <a href="<?php echo ADMIN_URL; ?>/pages/ads_manager.php" class="rail-item <?php echo $railActive['ads_manager'] ? 'active' : ''; ?>" title="Ads Manager">
+                <i class="fas fa-rectangle-ad"></i>
+            </a>
+            <a href="<?php echo ADMIN_URL; ?>/pages/page_manager.php" class="rail-item <?php echo $railActive['page_manager'] ? 'active' : ''; ?>" title="Page Manager">
+                <i class="fas fa-file-lines"></i>
             </a>
             <a href="<?php echo ADMIN_URL; ?>/pages/settings.php" class="rail-item <?php echo $railActive['settings'] ? 'active' : ''; ?>" title="Settings">
                 <i class="fas fa-gears"></i>
@@ -133,9 +158,12 @@ $logoIconPath = 'assets/images/logo-icon.png';
             <a href="<?php echo SITE_URL; ?>" target="_blank" class="rail-item" title="Visit Website">
                 <i class="fas fa-globe"></i>
             </a>
-            <a href="<?php echo ADMIN_URL; ?>/logout.php" class="rail-item rail-logout" title="Sign Out">
-                <i class="fas fa-right-from-bracket"></i>
-            </a>
+            <form method="post" action="<?php echo ADMIN_URL; ?>/logout.php" class="logout-form rail-logout-form">
+                <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars((string) (function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
+                <button type="submit" class="rail-item rail-logout" title="Sign Out" aria-label="Sign Out">
+                    <i class="fas fa-right-from-bracket"></i>
+                </button>
+            </form>
             <a href="<?php echo ADMIN_URL; ?>/profile" class="rail-avatar" title="My Profile">
                 <span class="avatar-circle"><?php echo htmlspecialchars($adminInitial); ?></span>
                 <span class="status-dot"></span>
@@ -165,6 +193,30 @@ $logoIconPath = 'assets/images/logo-icon.png';
             <a href="<?php echo ADMIN_URL; ?>/dashboard.php" class="nav-item <?php echo $current_page == 'dashboard.php' ? 'active' : ''; ?>">
                 <i class="fas fa-gauge-high"></i><span>Dashboard</span>
             </a>
+
+            <div class="nav-group">
+                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true) ? 'active' : ''; ?>">
+                    <i class="fas fa-chart-line"></i><span>Visitor Tracking</span>
+                    <i class="fas fa-chevron-down dropdown-arrow"></i>
+                </div>
+                <div class="dropdown-content" <?php echo in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true) ? 'style="display: block;"' : ''; ?>>
+                    <a href="<?php echo ADMIN_URL; ?>/pages/visitor_ips.php" class="<?php echo $current_page == 'visitor_ips.php' ? 'active-sub' : ''; ?>">IP List</a>
+                    <a href="<?php echo ADMIN_URL; ?>/pages/visitor_pages.php" class="<?php echo $current_page == 'visitor_pages.php' ? 'active-sub' : ''; ?>">Visited Pages</a>
+                    <a href="<?php echo ADMIN_URL; ?>/pages/visitor_countries.php" class="<?php echo $current_page == 'visitor_countries.php' ? 'active-sub' : ''; ?>">Countries</a>
+                    <a href="<?php echo ADMIN_URL; ?>/pages/visitor_details.php" class="<?php echo $current_page == 'visitor_details.php' ? 'active-sub' : ''; ?>">Visitor Details</a>
+                    <a href="<?php echo ADMIN_URL; ?>/pages/visitor_report.php" class="<?php echo $current_page == 'visitor_report.php' ? 'active-sub' : ''; ?>">Visitor Report</a>
+                    <a href="<?php echo ADMIN_URL; ?>/pages/ip_ban.php" class="<?php echo $current_page == 'ip_ban.php' ? 'active-sub' : ''; ?>">IP Ban Tracking</a>
+                </div>
+            </div>
+
+            <div class="nav-group">
+                <a href="<?php echo ADMIN_URL; ?>/pages/chat_manager.php" class="nav-item <?php echo $current_page == 'chat_manager.php' ? 'active' : ''; ?>">
+                    <i class="fas fa-comments"></i><span>Chat Manager</span>
+                    <?php $cmUnread = chat_total_unread(); if ($cmUnread > 0): ?>
+                        <span style="margin-left:auto; background: var(--danger); color:#fff; border-radius:999px; font-size:0.68rem; font-weight:700; padding: 0.1rem 0.45rem; line-height:1.4;"><?php echo (int) $cmUnread; ?></span>
+                    <?php endif; ?>
+                </a>
+            </div>
 
             <div class="nav-group">
                 <div class="nav-item has-dropdown <?php echo $current_page == 'users.php' ? 'active' : ''; ?>">
@@ -259,17 +311,6 @@ $logoIconPath = 'assets/images/logo-icon.png';
             </div>
 
             <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['agreements.php', 'agreement_categories.php']) ? 'active' : ''; ?>">
-                    <i class="fas fa-file-signature"></i><span>Agreements</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
-                </div>
-                <div class="dropdown-content" <?php echo in_array($current_page, ['agreements.php', 'agreement_categories.php']) ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/agreements.php" class="<?php echo $current_page == 'agreements.php' ? 'active-sub' : ''; ?>">All Agreements</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/agreement_categories.php" class="<?php echo $current_page == 'agreement_categories.php' ? 'active-sub' : ''; ?>">Categories</a>
-                </div>
-            </div>
-
-            <div class="nav-group">
                 <div class="nav-item has-dropdown <?php echo in_array($current_page, ['pages.php', 'page_editor.php']) ? 'active' : ''; ?>">
                     <i class="fas fa-layer-group"></i><span>Pages Manage</span>
                     <i class="fas fa-chevron-down dropdown-arrow"></i>
@@ -306,21 +347,63 @@ $logoIconPath = 'assets/images/logo-icon.png';
             </div>
 
             <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['settings.php', 'email_settings.php', 'payment_gateway.php', 'currency_settings.php', 'login_logs.php', 'system_update.php', 'seo_settings.php', 'google_analytics.php', 'robots_txt.php', 'sitemap_settings.php']) ? 'active' : ''; ?>">
+                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['password_manager.php', 'password_categories.php'], true) ? 'active' : ''; ?>">
+                    <i class="fas fa-key"></i><span>Password Manager</span>
+                    <i class="fas fa-chevron-down dropdown-arrow"></i>
+                </div>
+                <div class="dropdown-content" <?php echo in_array($current_page, ['password_manager.php', 'password_categories.php'], true) ? 'style="display: block;"' : ''; ?>>
+                    <a href="<?php echo ADMIN_URL; ?>/pages/password_manager.php" class="<?php echo $current_page == 'password_manager.php' ? 'active-sub' : ''; ?>">All Passwords</a>
+                    <a href="<?php echo ADMIN_URL; ?>/pages/password_categories.php" class="<?php echo $current_page == 'password_categories.php' ? 'active-sub' : ''; ?>">Password Categories</a>
+                </div>
+            </div>
+
+            <div class="nav-group">
+                <div class="nav-item has-dropdown <?php echo $railActive['resources'] ? 'active' : ''; ?>">
+                    <i class="fas fa-cubes"></i><span>Resource</span>
+                    <i class="fas fa-chevron-down dropdown-arrow"></i>
+                </div>
+                <div class="dropdown-content" <?php echo $railActive['resources'] ? 'style="display: block;"' : ''; ?>>
+                    <a href="<?php echo ADMIN_URL; ?>/resources" class="<?php echo str_contains($reqPath, '/admin/resources') && ! str_contains($reqPath, '/licenses') && ! str_contains($reqPath, '/api-docs') && ! str_contains($reqPath, '/create') && ! str_contains($reqPath, '/edit') ? 'active-sub' : ''; ?>">All Resources</a>
+                    <a href="<?php echo ADMIN_URL; ?>/resources/create" class="<?php echo str_contains($reqPath, '/admin/resources/create') ? 'active-sub' : ''; ?>">Add Resource</a>
+                    <a href="<?php echo ADMIN_URL; ?>/resources/licenses" class="<?php echo str_contains($reqPath, '/admin/resources/licenses') ? 'active-sub' : ''; ?>">Licenses</a>
+                    <a href="<?php echo ADMIN_URL; ?>/resources/api-docs" class="<?php echo str_contains($reqPath, '/admin/resources/api-docs') ? 'active-sub' : ''; ?>">API Docs</a>
+                </div>
+            </div>
+
+            <div class="nav-group">
+                <a href="<?php echo ADMIN_URL; ?>/pages/meetings.php" class="nav-item <?php echo $current_page == 'meetings.php' ? 'active' : ''; ?>">
+                    <i class="fas fa-video"></i><span>Live Meetings</span>
+                </a>
+            </div>
+
+            <div class="nav-group">
+                <a href="<?php echo ADMIN_URL; ?>/pages/ads_manager.php" class="nav-item <?php echo $current_page == 'ads_manager.php' ? 'active' : ''; ?>">
+                    <i class="fas fa-rectangle-ad"></i><span>Ads Manager</span>
+                </a>
+            </div>
+
+            <div class="nav-group">
+                <a href="<?php echo ADMIN_URL; ?>/pages/page_manager.php" class="nav-item <?php echo $current_page == 'page_manager.php' ? 'active' : ''; ?>">
+                    <i class="fas fa-file-lines"></i><span>Page Manager</span>
+                </a>
+            </div>
+
+            <div class="nav-group">
+                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['settings.php', 'email_settings.php', 'automation.php', 'payment_gateway.php', 'currency_settings.php', 'login_logs.php', 'seo_settings.php', 'google_setup.php', 'google_analytics.php', 'google_meet.php', 'robots_txt.php', 'sitemap_settings.php']) ? 'active' : ''; ?>">
                     <i class="fas fa-gears"></i><span>Settings</span>
                     <i class="fas fa-chevron-down dropdown-arrow"></i>
                 </div>
-                <div class="dropdown-content" <?php echo in_array($current_page, ['settings.php', 'email_settings.php', 'payment_gateway.php', 'currency_settings.php', 'login_logs.php', 'system_update.php', 'seo_settings.php', 'google_analytics.php', 'robots_txt.php', 'sitemap_settings.php']) ? 'style="display: block;"' : ''; ?>>
+                <div class="dropdown-content" <?php echo in_array($current_page, ['settings.php', 'email_settings.php', 'automation.php', 'payment_gateway.php', 'currency_settings.php', 'login_logs.php', 'seo_settings.php', 'google_setup.php', 'google_analytics.php', 'google_meet.php', 'robots_txt.php', 'sitemap_settings.php']) ? 'style="display: block;"' : ''; ?>>
                     <a href="<?php echo ADMIN_URL; ?>/pages/settings.php" class="<?php echo $current_page == 'settings.php' ? 'active-sub' : ''; ?>">General Settings</a>
                     <a href="<?php echo ADMIN_URL; ?>/pages/email_settings.php" class="<?php echo $current_page == 'email_settings.php' ? 'active-sub' : ''; ?>">Email Settings</a>
+                    <a href="<?php echo ADMIN_URL; ?>/pages/automation.php" class="<?php echo $current_page == 'automation.php' ? 'active-sub' : ''; ?>">Automation</a>
                     <a href="<?php echo ADMIN_URL; ?>/pages/payment_gateway.php" class="<?php echo $current_page == 'payment_gateway.php' ? 'active-sub' : ''; ?>">Payment Gateway</a>
                     <a href="<?php echo ADMIN_URL; ?>/pages/seo_settings.php" class="<?php echo $current_page == 'seo_settings.php' ? 'active-sub' : ''; ?>">SEO Settings</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/google_analytics.php" class="<?php echo $current_page == 'google_analytics.php' ? 'active-sub' : ''; ?>">Google Analytics</a>
+                    <a href="<?php echo ADMIN_URL; ?>/pages/google_setup.php" class="<?php echo $current_page == 'google_setup.php' ? 'active-sub' : ''; ?>">Google Setup</a>
                     <a href="<?php echo ADMIN_URL; ?>/pages/robots_txt.php" class="<?php echo $current_page == 'robots_txt.php' ? 'active-sub' : ''; ?>">Robots.txt</a>
                     <a href="<?php echo ADMIN_URL; ?>/pages/sitemap_settings.php" class="<?php echo $current_page == 'sitemap_settings.php' ? 'active-sub' : ''; ?>">Sitemap</a>
                     <a href="<?php echo ADMIN_URL; ?>/pages/login_logs.php" class="<?php echo $current_page == 'login_logs.php' ? 'active-sub' : ''; ?>">Security Monitor</a>
                     <a href="<?php echo ADMIN_URL; ?>/pages/currency_settings.php" class="<?php echo $current_page == 'currency_settings.php' ? 'active-sub' : ''; ?>">Currency Settings</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/system_update.php" class="<?php echo $current_page == 'system_update.php' ? 'active-sub' : ''; ?>">System Update</a>
                 </div>
             </div>
 
@@ -337,9 +420,12 @@ $logoIconPath = 'assets/images/logo-icon.png';
             </div>
 
             <div class="nav-group sidebar-signout">
-                <a href="<?php echo ADMIN_URL; ?>/logout.php" class="nav-item sidebar-signout-link">
-                    <i class="fas fa-right-from-bracket"></i><span>Sign Out</span>
-                </a>
+                <form method="post" action="<?php echo ADMIN_URL; ?>/logout.php" class="logout-form">
+                    <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars((string) (function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
+                    <button type="submit" class="nav-item sidebar-signout-link">
+                        <i class="fas fa-right-from-bracket"></i><span>Sign Out</span>
+                    </button>
+                </form>
             </div>
         </nav>
 
@@ -360,9 +446,12 @@ $logoIconPath = 'assets/images/logo-icon.png';
                     <a href="<?php echo ADMIN_URL; ?>/profile" class="profile-menu-item" role="menuitem">
                         <i class="fas fa-user"></i><span>Profile</span>
                     </a>
-                    <a href="<?php echo ADMIN_URL; ?>/logout.php" class="profile-menu-item profile-menu-logout" role="menuitem">
-                        <i class="fas fa-right-from-bracket"></i><span>Logout</span>
-                    </a>
+                    <form method="post" action="<?php echo ADMIN_URL; ?>/logout.php" class="logout-form">
+                        <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars((string) (function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
+                        <button type="submit" class="profile-menu-item profile-menu-logout" role="menuitem">
+                            <i class="fas fa-right-from-bracket"></i><span>Logout</span>
+                        </button>
+                    </form>
                 </div>
             </div>
         </div>

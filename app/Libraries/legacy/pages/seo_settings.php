@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 
 $page_title = "Site SEO Settings";
 $current_page = "seo_settings.php";
@@ -112,7 +112,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_seo_config'])) {
     $meta_keywords = $_POST['meta_keywords'];
     $meta_author = $_POST['meta_author'];
     $schema_markup = $_POST['schema_markup'];
-    $target_slider_id = !empty($_POST['target_slider_id']) ? (int)$_POST['target_slider_id'] : null;
+    // Slider-specific SEO is not used; every profile is a general site SEO profile.
+    $target_slider_id = null;
     $is_active = isset($_POST['is_active']) ? 1 : 0;
     
     // New fields
@@ -151,17 +152,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_redirect'])) {
     }
 }
 
-// Fetch all active sliders
-$sliders = [];
-try {
-    $stmt = $conn->query("SELECT id, title_highlight, title_gradient FROM hero_slides ORDER BY order_index ASC");
-    $sliders = $stmt->fetchAll(PDO::FETCH_ASSOC);
-} catch (Exception $e) {}
-
 // Fetch all SEO configs
 $configs = [];
 try {
-    $stmt = $conn->query("SELECT c.*, s.title_highlight, s.title_gradient FROM seo_configs c LEFT JOIN hero_slides s ON c.target_slider_id = s.id ORDER BY c.id DESC");
+    $stmt = $conn->query("SELECT * FROM seo_configs ORDER BY id DESC");
     $configs = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (Exception $e) {}
 
@@ -201,7 +195,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <div>
                 <div class="seo-eyebrow">Optimization // SEO Management</div>
                 <h1 class="seo-title">Multi SEO Configurations</h1>
-                <p class="seo-subtitle">Manage multiple target SEO profiles (General or attached to specific Home Sliders), redirect rules and crawler insights.</p>
+                <p class="seo-subtitle">Manage your general site SEO profile, redirect rules and crawler insights.</p>
             </div>
             <div class="seo-head-actions">
                 <button type="button" class="seo-btn seo-btn-primary" onclick="resetConfigForm(true)">
@@ -272,7 +266,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <div class="seo-empty">
                         <i class="fas fa-layer-group"></i>
                         <h3>No SEO profiles yet</h3>
-                        <p>Create your first SEO profile to control meta tags, Open Graph data and schema markup for the site or a specific slider.</p>
+                        <p>Create your first SEO profile to control meta tags, Open Graph data and schema markup for the site.</p>
                         <button type="button" class="seo-btn seo-btn-primary" onclick="resetConfigForm(true)">
                             <i class="fas fa-plus"></i> Create New SEO Profile
                         </button>
@@ -287,15 +281,9 @@ require_once dirname(__DIR__) . '/includes/header.php';
                                     <h4><?php echo $h($cfg['config_title']); ?></h4>
                                 </div>
                                 <div class="seo-profile-meta">
-                                    <?php if (!empty($cfg['target_slider_id'])): ?>
-                                    <span class="seo-target-pill is-slider">
-                                        <i class="fas fa-images"></i> Slider: <?php echo $h(trim((string) ($cfg['title_highlight'] ?? '') . ' ' . (string) ($cfg['title_gradient'] ?? ''))); ?>
-                                    </span>
-                                    <?php else: ?>
                                     <span class="seo-target-pill is-general">
-                                        <i class="fas fa-globe"></i> General (No Slider)
+                                        <i class="fas fa-globe"></i> General SEO
                                     </span>
-                                    <?php endif; ?>
                                     <?php if (!empty($cfg['meta_title'])): ?>
                                     <span class="seo-meta-snippet"><i class="fas fa-heading"></i> <?php echo $h($cfg['meta_title']); ?></span>
                                     <?php endif; ?>
@@ -330,20 +318,9 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <form method="POST" action="" id="seoConfigForm" class="seo-form">
                         <input type="hidden" name="config_id" id="configId" value="0">
 
-                        <div class="seo-form-grid">
-                            <div class="seo-field">
-                                <label class="seo-label" for="config_title">Profile Title</label>
-                                <input type="text" name="config_title" id="config_title" required placeholder="e.g. Black Friday SEO" class="seo-input">
-                            </div>
-                            <div class="seo-field">
-                                <label class="seo-label" for="target_slider_id">Target Slider</label>
-                                <select name="target_slider_id" id="target_slider_id" class="seo-input">
-                                    <option value="">-- No Slider (General SEO) --</option>
-                                    <?php foreach ($sliders as $slide): ?>
-                                    <option value="<?php echo (int) $slide['id']; ?>">Slider: <?php echo $h(trim((string) $slide['title_highlight'] . ' ' . (string) $slide['title_gradient'])); ?></option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
+                        <div class="seo-field">
+                            <label class="seo-label" for="config_title">Profile Title</label>
+                            <input type="text" name="config_title" id="config_title" required placeholder="e.g. General SEO Profile" class="seo-input">
                         </div>
 
                         <div class="seo-divider"></div>
@@ -367,10 +344,6 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <div class="seo-field">
                             <label class="seo-label" for="meta_keywords">Meta Keywords</label>
                             <input type="text" name="meta_keywords" id="meta_keywords" placeholder="keyword1, keyword2" oninput="calculateSEOScore()" class="seo-input">
-                            <div id="slider-keywords-hint" class="seo-slider-hint" style="display: none;">
-                                <span><i class="fas fa-wand-magic-sparkles"></i> Slider Keywords: <strong id="slider-hint-text"></strong></span>
-                                <button type="button" class="seo-btn seo-btn-secondary seo-btn-sm" onclick="applySliderKeywords()">Use Keywords</button>
-                            </div>
                         </div>
 
                         <div class="seo-field">
@@ -541,7 +514,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <div class="seo-card-head">
                         <h2><i class="fas fa-tags"></i> Auto-Generated Keywords</h2>
                     </div>
-                    <p class="seo-card-desc">These keywords are generated dynamically from active services and tools and injected globally in page headers.</p>
+                    <p class="seo-card-desc">These keywords are generated dynamically from active services, tools and sliders and injected globally in page headers.</p>
 
                     <div class="seo-keywords-box">
                         <?php
@@ -730,7 +703,6 @@ function editSEOConfig(cfg) {
     document.getElementById('cancel-config-edit').style.display = 'inline-flex';
 
     document.getElementById('config_title').value = cfg.config_title;
-    document.getElementById('target_slider_id').value = cfg.target_slider_id || '';
     document.getElementById('meta_title').value = cfg.meta_title || '';
     document.getElementById('meta_description').value = cfg.meta_description || '';
     document.getElementById('meta_keywords').value = cfg.meta_keywords || '';
@@ -750,7 +722,6 @@ function editSEOConfig(cfg) {
     if (card) card.classList.add('is-editing');
 
     document.getElementById('seoConfigForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
-    handleSliderChange();
     calculateSEOScore();
 }
 
@@ -764,82 +735,12 @@ function resetConfigForm(isNew = false) {
     if (isNew) {
         document.getElementById('seoConfigForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    handleSliderChange();
     calculateSEOScore();
 }
 
-// Slider keywords mapping
-const sliderKeywords = {
-    <?php foreach ($sliders as $slide):
-        $keys = [];
-        if (!empty($slide['title'])) $keys[] = trim($slide['title']);
-        if (!empty($slide['title_highlight'])) $keys[] = trim($slide['title_highlight']);
-        if (!empty($slide['title_gradient'])) $keys[] = trim($slide['title_gradient']);
-        if (!empty($slide['seo_keywords'])) {
-            $slide_keys = explode(',', $slide['seo_keywords']);
-            foreach ($slide_keys as $sk) {
-                $sk_trimmed = trim($sk);
-                if (!empty($sk_trimmed)) $keys[] = $sk_trimmed;
-            }
-        }
-        // Unique and flatten
-        $keys = array_unique($keys);
-        $joined = implode(', ', $keys);
-    ?>
-    "<?php echo $slide['id']; ?>": <?php echo json_encode($joined); ?>,
-    <?php endforeach; ?>
-};
-
-function handleSliderChange() {
-    const select = document.getElementById('target_slider_id');
-    const hintDiv = document.getElementById('slider-keywords-hint');
-    const hintText = document.getElementById('slider-hint-text');
-    const val = select.value;
-
-    if (val && sliderKeywords[val]) {
-        hintText.innerText = sliderKeywords[val];
-        hintDiv.style.display = 'flex';
-    } else {
-        hintDiv.style.display = 'none';
-        hintText.innerText = '';
-    }
-}
-
-function applySliderKeywords() {
-    const select = document.getElementById('target_slider_id');
-    const keywordsInput = document.getElementById('meta_keywords');
-    const val = select.value;
-
-    if (val && sliderKeywords[val]) {
-        const sliderKeys = sliderKeywords[val];
-        const existing = keywordsInput.value.trim();
-        if (existing) {
-            // Ask or append
-            if (confirm('Append these keywords to existing ones? Click Cancel to overwrite instead.')) {
-                // Parse existing keys and append uniquely
-                const existingArr = existing.split(',').map(k => k.trim()).filter(Boolean);
-                const sliderArr = sliderKeys.split(',').map(k => k.trim()).filter(Boolean);
-                const combined = Array.from(new Set([...existingArr, ...sliderArr]));
-                keywordsInput.value = combined.join(', ');
-            } else {
-                keywordsInput.value = sliderKeys;
-            }
-        } else {
-            keywordsInput.value = sliderKeys;
-        }
-        calculateSEOScore();
-    }
-}
-
-// Initialise real-time score check & slider change listener
+// Initialise real-time score check
 document.addEventListener('DOMContentLoaded', () => {
     calculateSEOScore();
-
-    const select = document.getElementById('target_slider_id');
-    select.addEventListener('change', handleSliderChange);
-
-    // Also trigger on load (in case form is pre-filled on edit)
-    handleSliderChange();
 });
 </script>
 

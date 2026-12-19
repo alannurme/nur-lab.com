@@ -5018,3 +5018,21 @@ body .sidebar .rail-logo img {
     border-radius: inherit !important;
     display: block !important;
 }
+
+
+/* Logout POST forms */
+.logout-form { margin: 0; padding: 0; }
+button.rail-item,
+button.nav-item,
+button.profile-menu-item {
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+    appearance: none;
+    -webkit-appearance: none;
+}
+button.rail-item { padding: 0; }
+button.nav-item,
+button.profile-menu-item { width: 100%; }

@@ -18,7 +18,6 @@ class SectionController extends BaseController
         'team_members'       => 'Team Members',
         'testimonials'       => 'Testimonials',
         'service_orders'     => 'Service Orders',
-        'agreements'         => 'Agreements',
         'dynamic_pages'      => 'Dynamic Pages',
         'blogs'              => 'Blogs',
         'notes'              => 'Notes',

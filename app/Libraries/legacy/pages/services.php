@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 
 $page_title = "Services";
 $current_page = "services.php";
@@ -141,13 +141,10 @@ function svcGigUploadImage(array $file, string &$err): ?string
         $err = 'Image upload failed. Please try again.';
         return null;
     }
-    if (($file['size'] ?? 0) > 5 * 1024 * 1024) {
-        $err = 'Each image must be 5MB or smaller.';
-        return null;
-    }
-    $ext = strtolower(pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION));
-    if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
-        $err = 'Only JPG, PNG, WEBP, or GIF images are allowed.';
+    $valErr = null;
+    $ext = security_validate_image_upload((string) ($file['tmp_name'] ?? ''), (string) ($file['name'] ?? ''), 5 * 1024 * 1024, $valErr);
+    if ($ext === null) {
+        $err = $valErr ?: 'Only JPG, PNG, WEBP, or GIF images are allowed.';
         return null;
     }
     $dir = LEGACY_PUBLIC . 'uploads/services/';

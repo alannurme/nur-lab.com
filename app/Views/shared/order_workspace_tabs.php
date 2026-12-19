@@ -45,9 +45,9 @@ $files      = is_array($files ?? null) ? $files : [];
 $feedback   = is_array($feedback ?? null) ? $feedback : [];
 $timesheets = is_array($timesheets ?? null) ? $timesheets : [];
 $payments   = is_array($payments ?? null) ? $payments : [];
-$expenses   = is_array($expenses ?? null) ? $expenses : [];
-$contracts  = is_array($contracts ?? null) ? $contracts : [];
-$progress   = is_array($progress ?? null) ? $progress : order_workspace_progress($order, $tasks);
+$expenses          = is_array($expenses ?? null) ? $expenses : [];
+$contracts         = is_array($contracts ?? null) ? $contracts : [];
+$progress          = is_array($progress ?? null) ? $progress : order_workspace_progress($order, $tasks);
 
 $orderStatus      = (string) ($order['order_status'] ?? 'pending');
 $paymentStatus    = (string) ($order['payment_status'] ?? 'unpaid');
@@ -332,16 +332,25 @@ for ($i = 0; $i < $tickCount; $i++) {
     $ganttTicks[] = date('d M', $ts);
 }
 ?>
-<link rel="stylesheet" href="<?= asset_url('assets/css/order-workspace.css') ?>">
+<?php $owCssVer = @filemtime(FCPATH . 'assets/css/order-workspace.css') ?: time(); ?>
+<link rel="stylesheet" href="<?= asset_url('assets/css/order-workspace.css') ?>?v=<?= $owCssVer ?>">
 
 <div class="ow-workspace <?= $isAdmin ? 'ow-admin' : '' ?>" id="owWorkspace" data-panel="<?= $h($panel) ?>">
 
     <!-- Tab bar (top, sticky; each tab is its own page via ?tab=) -->
-    <nav class="ow-tabbar" aria-label="Order workspace sections">
-        <?php foreach ($tabs as $key => $tab): ?>
-        <a class="ow-tab <?= $key === $activeTab ? 'is-active' : '' ?>" href="<?= $h(site_url($basePath) . '?tab=' . $key) ?>"><?= $h($tab['label']) ?><?php if (isset($tab['count'])): ?><span class="ow-tab-count"><?= (int) $tab['count'] ?></span><?php endif; ?></a>
-        <?php endforeach; ?>
-    </nav>
+    <div class="ow-tabbar-wrap">
+        <button type="button" class="ow-tab-nav" id="owTabPrev" aria-label="Scroll tabs left" title="Scroll Left">
+            <i class="fas fa-chevron-left"></i>
+        </button>
+        <nav class="ow-tabbar" id="owTabBar" aria-label="Order workspace sections">
+            <?php foreach ($tabs as $key => $tab): ?>
+            <a class="ow-tab <?= $key === $activeTab ? 'is-active' : '' ?>" href="<?= $h(site_url($basePath) . '?tab=' . $key) ?>"><?= $h($tab['label']) ?><?php if (isset($tab['count'])): ?><span class="ow-tab-count"><?= (int) $tab['count'] ?></span><?php endif; ?></a>
+            <?php endforeach; ?>
+        </nav>
+        <button type="button" class="ow-tab-nav" id="owTabNext" aria-label="Scroll tabs right" title="Scroll Right">
+            <i class="fas fa-chevron-right"></i>
+        </button>
+    </div>
 
     <!-- ================= OVERVIEW ================= -->
     <?php if ($activeTab === 'overview'): ?>
@@ -2223,6 +2232,33 @@ for ($i = 0; $i < $tickCount; $i++) {
 
     var root = document.getElementById('owWorkspace');
     if (!root) return;
+
+    var tabBar  = document.getElementById('owTabBar');
+    var tabPrev = document.getElementById('owTabPrev');
+    var tabNext = document.getElementById('owTabNext');
+    if (tabBar && tabPrev && tabNext) {
+        var updateTabNav = function () {
+            var maxScroll = Math.max(0, tabBar.scrollWidth - tabBar.clientWidth);
+            tabPrev.disabled = tabBar.scrollLeft <= 2;
+            tabNext.disabled = tabBar.scrollLeft >= maxScroll - 2;
+            var needsScroll = maxScroll > 4;
+            tabPrev.style.display = needsScroll ? 'inline-flex' : 'none';
+            tabNext.style.display = needsScroll ? 'inline-flex' : 'none';
+        };
+        tabPrev.addEventListener('click', function () {
+            tabBar.scrollBy({ left: -240, behavior: 'smooth' });
+        });
+        tabNext.addEventListener('click', function () {
+            tabBar.scrollBy({ left: 240, behavior: 'smooth' });
+        });
+        tabBar.addEventListener('scroll', updateTabNav, { passive: true });
+        window.addEventListener('resize', updateTabNav);
+        var activeEl = tabBar.querySelector('.ow-tab.is-active');
+        if (activeEl && activeEl.scrollIntoView) {
+            activeEl.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' });
+        }
+        updateTabNav();
+    }
 
     /* Kanban drag & drop */
     var dragId = null;

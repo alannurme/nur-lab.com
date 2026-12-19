@@ -5,68 +5,211 @@ try {
 } catch (\Throwable $e) {
     // ignore
 }
+if (! function_exists('site_pages_enabled')) {
+    require_once APPPATH . 'Libraries/legacy/site_pages.php';
+}
+$footerAboutEnabled   = site_pages_enabled('about');
+$footerContactEnabled = site_pages_enabled('contact');
+$footerFaqEnabled     = site_pages_enabled('faq');
+$footerCareersEnabled = site_pages_enabled('careers');
+$footerPolicies       = [];
+foreach (site_pages_all() as $sp) {
+    if (in_array((string) ($sp['slug'] ?? ''), ['privacy-policy', 'terms-conditions', 'refund-policy', 'cookie-policy', 'disclaimer', 'acceptable-use-policy'], true) && ($sp['status'] ?? '') === 'enabled') {
+        $footerPolicies[] = $sp;
+    }
+}
+
+$footerSiteName = trim((string) setting('site_name', 'NUR LAB')) ?: 'NUR LAB';
+$footerTagline  = setting('site_tagline', 'Transforming complex challenges into elegant digital solutions with modern 3D technology.');
+$footerYear     = date('Y');
+
+$footerMarqueeItems = [];
+foreach ($footerServices as $svc) {
+    $svcTitle = trim((string) ($svc['title'] ?? ''));
+    if ($svcTitle !== '') {
+        $footerMarqueeItems[] = $svcTitle;
+    }
+}
+if (empty($footerMarqueeItems)) {
+    $footerMarqueeItems = ['Web Development', 'AI Agents', 'Mobile Apps', 'UI / UX Design', 'Cloud Solutions', 'SaaS Platforms'];
+}
+$footerSocials = [
+    ['key' => 'facebook_url', 'icon' => 'fab fa-facebook-f', 'label' => 'Facebook'],
+    ['key' => 'twitter_url', 'icon' => 'fab fa-twitter', 'label' => 'Twitter'],
+    ['key' => 'linkedin_url', 'icon' => 'fab fa-linkedin-in', 'label' => 'LinkedIn'],
+    ['key' => 'instagram_url', 'icon' => 'fab fa-instagram', 'label' => 'Instagram'],
+];
 ?>
-<footer class="main-footer">
-    <div class="container footer-grid">
-        <!-- Brand Section -->
-        <div class="footer-brand">
-            <a href="<?= site_url('/') ?>" class="logo">
-                <?php if ($logo = setting('site_logo')): ?>
-                    <img src="<?= esc(media_url($logo), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>" style="height: 35px; margin-bottom: 1rem;">
-                <?php else: ?>
-                    <span class="logo-text">NUR<span class="primary-accent">LAB</span></span>
-                <?php endif ?>
-            </a>
-            <p class="brand-desc"><?= esc(setting('site_tagline', 'Transforming complex challenges into elegant digital solutions with modern 3D technology.')) ?></p>
-            <div class="social-links">
-                <a href="<?= esc(setting('facebook_url', '#'), 'attr') ?>"><i class="fab fa-facebook-f"></i></a>
-                <a href="<?= esc(setting('twitter_url', '#'), 'attr') ?>"><i class="fab fa-twitter"></i></a>
-                <a href="<?= esc(setting('linkedin_url', '#'), 'attr') ?>"><i class="fab fa-linkedin-in"></i></a>
-                <a href="<?= esc(setting('instagram_url', '#'), 'attr') ?>"><i class="fab fa-instagram"></i></a>
+<footer class="main-footer nf-footer" id="siteFooter">
+    <!-- Ambient background -->
+    <div class="nf-bg" aria-hidden="true">
+        <span class="nf-orb nf-orb-1"></span>
+        <span class="nf-orb nf-orb-2"></span>
+        <span class="nf-grid-bg"></span>
+    </div>
+
+    <!-- Scrolling marquee strip -->
+    <div class="nf-marquee" aria-hidden="true">
+        <div class="nf-marquee-track">
+            <?php for ($i = 0; $i < 4; $i++): ?>
+                <?php foreach ($footerMarqueeItems as $item): ?>
+                    <span class="nf-marquee-item"><?= esc($item) ?> <i class="nf-marquee-star">&#10022;</i></span>
+                <?php endforeach; ?>
+            <?php endfor; ?>
+        </div>
+    </div>
+
+    <div class="container nf-inner">
+        <!-- CTA banner -->
+        <div class="nf-cta">
+            <div class="nf-cta-copy">
+                <span class="nf-eyebrow"><span class="nf-pulse"></span> Let's build together</span>
+                <h2 class="nf-cta-title">Have an idea? <span>Let's make it real.</span></h2>
+                <p class="nf-cta-desc">From concept to launch — we craft fast, beautiful digital products that move your business forward.</p>
+            </div>
+            <div class="nf-cta-actions">
+                <?php if ($footerContactEnabled): ?>
+                <a href="<?= site_url('pages/contact') ?>" class="nf-btn nf-btn-primary">
+                    <span>Start a Project</span>
+                    <i class="fas fa-arrow-right"></i>
+                </a>
+                <?php endif; ?>
+                <a href="<?= site_url('services') ?>" class="nf-btn nf-btn-ghost">
+                    <span>Explore Services</span>
+                    <i class="fas fa-layer-group"></i>
+                </a>
             </div>
         </div>
 
-        <!-- Services Sub-Menu -->
-        <div class="footer-links">
-            <h4>Services</h4>
-            <ul>
-                <?php foreach ($footerServices as $svc): ?>
-                    <li><a href="<?= site_url('service/' . ($svc['slug'] ?: $svc['id'])) ?>"><?= esc($svc['title']) ?></a></li>
-                <?php endforeach ?>
-                <li><a href="<?= site_url('services') ?>" style="color: var(--primary);">View All Services <i class="fas fa-arrow-right" style="font-size: 0.8rem;"></i></a></li>
-            </ul>
+        <!-- Main footer grid -->
+        <div class="nf-grid">
+            <!-- Brand -->
+            <div class="nf-brand">
+                <a href="<?= site_url('/') ?>" class="nf-logo" aria-label="<?= esc($footerSiteName, 'attr') ?>">
+                    <?php if ($logo = setting('site_logo')): ?>
+                        <img src="<?= esc(media_url($logo), 'attr') ?>" alt="<?= esc($footerSiteName, 'attr') ?>">
+                    <?php else: ?>
+                        <span class="nf-logo-text">NUR<span>LAB</span></span>
+                    <?php endif; ?>
+                </a>
+                <p class="nf-brand-desc"><?= esc($footerTagline) ?></p>
+                <div class="nf-socials">
+                    <?php foreach ($footerSocials as $social): ?>
+                        <a href="<?= esc(setting($social['key'], '#'), 'attr') ?>" aria-label="<?= esc($social['label'], 'attr') ?>" target="_blank" rel="noopener">
+                            <i class="<?= esc($social['icon'], 'attr') ?>"></i>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+                <div class="nf-status">
+                    <span class="nf-status-dot"></span>
+                    Available for new projects
+                </div>
+            </div>
+
+            <!-- Services -->
+            <div class="nf-col nf-col-services">
+                <h3 class="nf-col-title"><span class="nf-col-index">01</span> Services</h3>
+                <ul class="nf-links">
+                    <?php foreach ($footerServices as $svc): ?>
+                        <li>
+                            <a href="<?= site_url('service/' . ($svc['slug'] ?: $svc['id'])) ?>">
+                                <span><?= esc($svc['title']) ?></span>
+                                <i class="fas fa-arrow-right"></i>
+                            </a>
+                        </li>
+                    <?php endforeach; ?>
+                </ul>
+                <a href="<?= site_url('services') ?>" class="nf-view-all">
+                    View all services <i class="fas fa-arrow-right"></i>
+                </a>
+            </div>
+
+            <!-- Company -->
+            <div class="nf-col nf-col-company">
+                <h3 class="nf-col-title"><span class="nf-col-index">02</span> Company</h3>
+                <ul class="nf-links">
+                    <li><a href="<?= site_url('/') ?>"><span>Home</span><i class="fas fa-arrow-right"></i></a></li>
+                    <?php if ($footerAboutEnabled): ?>
+                        <li><a href="<?= site_url('pages/about') ?>"><span>About Us</span><i class="fas fa-arrow-right"></i></a></li>
+                    <?php endif; ?>
+                    <li><a href="<?= site_url('pages/team') ?>"><span>Our Team</span><i class="fas fa-arrow-right"></i></a></li>
+                    <li><a href="<?= site_url('pages/pricing') ?>"><span>Pricing</span><i class="fas fa-arrow-right"></i></a></li>
+                    <?php if ($footerFaqEnabled): ?>
+                        <li><a href="<?= site_url('pages/faq') ?>"><span>FAQ</span><i class="fas fa-arrow-right"></i></a></li>
+                    <?php endif; ?>
+                    <?php if ($footerCareersEnabled): ?>
+                        <li><a href="<?= site_url('pages/careers') ?>"><span>Careers</span><i class="fas fa-arrow-right"></i></a></li>
+                    <?php endif; ?>
+                    <?php if ($footerContactEnabled): ?>
+                        <li><a href="<?= site_url('pages/contact') ?>"><span>Contact Us</span><i class="fas fa-arrow-right"></i></a></li>
+                    <?php endif; ?>
+                </ul>
+            </div>
+
+            <!-- Contact -->
+            <div class="nf-col nf-col-contact">
+                <h3 class="nf-col-title"><span class="nf-col-index">03</span> Get in Touch</h3>
+                <div class="nf-contact-list">
+                    <?php if ($addr = setting('site_address')): ?>
+                        <div class="nf-contact-item">
+                            <span class="nf-contact-icon"><i class="fas fa-location-dot"></i></span>
+                            <div>
+                                <span class="nf-contact-label">Visit us</span>
+                                <p><?= esc($addr) ?></p>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                    <?php if ($phone = setting('site_phone')): ?>
+                        <a class="nf-contact-item" href="tel:<?= esc(preg_replace('/[^0-9+]/', '', (string) $phone), 'attr') ?>">
+                            <span class="nf-contact-icon"><i class="fas fa-phone"></i></span>
+                            <div>
+                                <span class="nf-contact-label">Call us</span>
+                                <p><?= esc($phone) ?></p>
+                            </div>
+                        </a>
+                    <?php endif; ?>
+                    <?php if ($email = setting('site_email')): ?>
+                        <a class="nf-contact-item" href="mailto:<?= esc($email, 'attr') ?>">
+                            <span class="nf-contact-icon"><i class="fas fa-envelope"></i></span>
+                            <div>
+                                <span class="nf-contact-label">Email us</span>
+                                <p><?= esc($email) ?></p>
+                            </div>
+                        </a>
+                    <?php endif; ?>
+                </div>
+            </div>
         </div>
 
-        <!-- Company Sub-Menu -->
-        <div class="footer-links">
-            <h4>Company</h4>
-            <ul>
-                <li><a href="<?= site_url('/') ?>">Home</a></li>
-                <li><a href="<?= site_url('pages/about') ?>">About Us</a></li>
-                <li><a href="<?= site_url('pages/team') ?>">Our Team</a></li>
-                <li><a href="<?= site_url('pages/pricing') ?>">Pricing</a></li>
-                <li><a href="<?= site_url('pages/contact') ?>">Contact Us</a></li>
-            </ul>
-        </div>
-
-        <!-- Contact Info -->
-        <div class="footer-contact">
-            <h4>Get in Touch</h4>
-            <?php if ($addr = setting('site_address')): ?>
-                <p><i class="fas fa-map-marker-alt"></i> <?= esc($addr) ?></p>
-            <?php endif ?>
-            <?php if ($phone = setting('site_phone')): ?>
-                <p><i class="fas fa-phone"></i> <?= esc($phone) ?></p>
-            <?php endif ?>
-            <?php if ($email = setting('site_email')): ?>
-                <p><i class="fas fa-envelope"></i> <?= esc($email) ?></p>
-            <?php endif ?>
+        <!-- Bottom bar -->
+        <div class="nf-bottom">
+            <div class="nf-bottom-left">
+                <p class="nf-copy"><?= setting('footer_copyright', '&copy; ' . $footerYear . ' ' . esc($footerSiteName) . '. All rights reserved.') ?></p>
+                <?php if ($footerPolicies !== []): ?>
+                    <nav class="nf-legal" aria-label="Legal">
+                        <?php foreach ($footerPolicies as $fp): ?>
+                            <a href="<?= site_url('pages/' . $fp['slug']) ?>"><?= esc((string) $fp['title']) ?></a>
+                        <?php endforeach; ?>
+                    </nav>
+                <?php endif; ?>
+            </div>
+            <a href="#" class="nf-top-btn" id="nfBackToTop" aria-label="Back to top" title="Back to top">
+                <i class="fas fa-arrow-up"></i>
+            </a>
         </div>
     </div>
 
-    <div class="footer-bottom">
-        <div class="container">
-            <p><?= setting('footer_copyright', '&copy; ' . date('Y') . ' NUR LAB. All rights reserved.') ?></p>
-        </div>
-    </div>
+    <!-- Giant watermark -->
+    <div class="nf-watermark" aria-hidden="true"><?= esc($footerSiteName) ?></div>
 </footer>
+<script>
+(function () {
+    var btn = document.getElementById('nfBackToTop');
+    if (btn) {
+        btn.addEventListener('click', function (e) {
+            e.preventDefault();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+    }
+})();
+</script>

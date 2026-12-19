@@ -261,37 +261,38 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 15px;
-    padding: 18px 45px;
+    gap: 10px;
+    padding: 12px 28px;
     background: #fff;
     color: #000;
     text-decoration: none !important;
     font-weight: 700;
-    border-radius: 15px;
+    font-size: 0.85rem;
+    border-radius: 12px;
     overflow: hidden;
     transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
 .v7-btn-premium:hover {
-    transform: translateY(-5px) scale(1.02);
-    box-shadow: 0 20px 40px rgba(255, 255, 255, 0.15);
+    transform: translateY(-3px) scale(1.01);
+    box-shadow: 0 12px 26px rgba(255, 255, 255, 0.14);
 }
 
 .btn-icon {
-    width: 30px;
-    height: 30px;
+    width: 24px;
+    height: 24px;
     background: #000;
     color: #fff;
     border-radius: 50%;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.8rem;
+    font-size: 0.68rem;
     transition: transform 0.4s;
 }
 
 .v7-btn-premium:hover .btn-icon {
-    transform: translateX(5px) rotate(-45deg);
+    transform: translateX(4px) rotate(-45deg);
 }
 
 .btn-aura {
@@ -302,12 +303,13 @@
 
 .v7-btn-secondary {
     display: inline-flex;
-    padding: 18px 45px;
+    padding: 12px 28px;
     color: #fff;
     text-decoration: none !important;
     font-weight: 600;
+    font-size: 0.85rem;
     border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 15px;
+    border-radius: 12px;
     margin-left: 20px;
     transition: all 0.3s;
 }
@@ -1296,4 +1298,265 @@
     .stat-number { font-size: 1.5rem; }
     .stat-label { font-size: 0.8rem; }
     .v7-word-highlight, .v7-word-gradient { display: block; }
+}
+
+/* ============================================
+   HOMEPAGE CORE SERVICES (Fiverr-style 10-card grid, 5 per row)
+   ============================================ */
+.services-section > .container {
+    max-width: 1400px;
+}
+
+.services-section .svc-gig-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+@media (max-width: 1200px) {
+    .services-section .svc-gig-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 992px) {
+    .services-section .svc-gig-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 768px) {
+    .services-section .svc-gig-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 576px) {
+    .services-section .svc-gig-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ============================================
+   HOMEPAGE SAAS PRODUCTS (5-card grid)
+   ============================================ */
+.home-saas-section > .container {
+    max-width: 1400px;
+}
+
+.saas-home-grid {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 20px;
+}
+
+.saas-home-col {
+    flex: 0 1 calc((100% - 80px) / 5);
+    min-width: 0;
+    display: flex;
+}
+
+.saas-home-col > .service-card-home {
+    width: 100%;
+    border-radius: 16px;
+}
+
+.home-saas-section .service-card-home:hover {
+    transform: translateY(-8px);
+}
+
+.home-saas-section .card-thumb-home {
+    height: 150px;
+}
+
+.home-saas-section .card-badge-home {
+    top: 12px;
+    left: 12px;
+    padding: 4px 10px;
+    font-size: 0.62rem;
+}
+
+.home-saas-section .sw-thumb-placeholder i {
+    font-size: 2.6rem;
+}
+
+.home-saas-section .card-body-home {
+    padding: 1.15rem;
+}
+
+.home-saas-section .card-title-home {
+    font-size: 1.05rem;
+    margin-bottom: 0.6rem;
+}
+
+.home-saas-section .card-desc-home {
+    font-size: 0.82rem;
+    line-height: 1.5;
+    margin-bottom: 1.1rem;
+}
+
+.home-saas-section .card-footer-home {
+    padding-top: 1rem;
+    gap: 0.5rem;
+}
+
+.home-saas-section .sw-plan-pill {
+    font-size: 0.65rem;
+    padding: 3px 8px;
+}
+
+.home-saas-section .sw-visit-btn {
+    padding: 0.5rem 0.8rem;
+    font-size: 0.75rem;
+    gap: 5px;
+}
+
+@media (max-width: 1200px) {
+    .saas-home-col {
+        flex: 0 1 calc((100% - 60px) / 4);
+    }
+}
+
+@media (max-width: 992px) {
+    .saas-home-col {
+        flex: 0 1 calc((100% - 40px) / 3);
+    }
+}
+
+@media (max-width: 768px) {
+    .saas-home-col {
+        flex: 0 1 calc((100% - 20px) / 2);
+    }
+}
+
+@media (max-width: 576px) {
+    .saas-home-col {
+        flex: 0 1 100%;
+    }
+}
+
+
+/* ============================================
+   HOMEPAGE PREMIUM RESOURCES (centered grid)
+   ============================================ */
+.svc-gig-grid.home-resources-grid {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 18px;
+}
+
+.home-resources-grid > .svc-gig-card {
+    flex: 0 1 calc((100% - 72px) / 5);
+    min-width: 0;
+}
+
+@media (max-width: 1200px) {
+    .home-resources-grid > .svc-gig-card {
+        flex: 0 1 calc((100% - 54px) / 4);
+    }
+}
+
+@media (max-width: 992px) {
+    .home-resources-grid > .svc-gig-card {
+        flex: 0 1 calc((100% - 36px) / 3);
+    }
+}
+
+@media (max-width: 768px) {
+    .home-resources-grid > .svc-gig-card {
+        flex: 0 1 calc((100% - 18px) / 2);
+    }
+}
+
+@media (max-width: 576px) {
+    .home-resources-grid > .svc-gig-card {
+        flex: 0 1 100%;
+    }
+}
+
+/* ============================================
+   HOMEPAGE CORE SERVICES (centered flex grid)
+   ============================================ */
+.services-section .svc-gig-grid.home-services-grid {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 18px;
+}
+
+.home-services-grid > .svc-gig-card {
+    flex: 0 1 calc((100% - 72px) / 5);
+    min-width: 0;
+}
+
+@media (max-width: 1200px) {
+    .home-services-grid > .svc-gig-card {
+        flex: 0 1 calc((100% - 54px) / 4);
+    }
+}
+
+@media (max-width: 992px) {
+    .home-services-grid > .svc-gig-card {
+        flex: 0 1 calc((100% - 36px) / 3);
+    }
+}
+
+@media (max-width: 768px) {
+    .home-services-grid > .svc-gig-card {
+        flex: 0 1 calc((100% - 18px) / 2);
+    }
+}
+
+@media (max-width: 576px) {
+    .home-services-grid > .svc-gig-card {
+        flex: 0 1 100%;
+    }
+}
+
+/* ============================================
+   HOMEPAGE INNOVATIVE TOOLS (centered flex grid, 5 per row)
+   ============================================ */
+.tools-showcase > .container {
+    max-width: 1400px;
+}
+
+.home-tools-grid {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 18px;
+}
+
+.home-tool-col {
+    flex: 0 1 calc((100% - 72px) / 5);
+    min-width: 0;
+    display: flex;
+}
+
+.home-tool-col > .service-card-home {
+    width: 100%;
+}
+
+@media (max-width: 1200px) {
+    .home-tool-col {
+        flex: 0 1 calc((100% - 54px) / 4);
+    }
+}
+
+@media (max-width: 992px) {
+    .home-tool-col {
+        flex: 0 1 calc((100% - 36px) / 3);
+    }
+}
+
+@media (max-width: 768px) {
+    .home-tool-col {
+        flex: 0 1 calc((100% - 18px) / 2);
+    }
+}
+
+@media (max-width: 576px) {
+    .home-tool-col {
+        flex: 0 1 100%;
+    }
 }

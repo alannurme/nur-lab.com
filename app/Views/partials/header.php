@@ -9,6 +9,16 @@ $allServices       = $serviceModel->active(100);
 $serviceCategories = \App\Models\CategoryModel::serviceCategories();
 $allTools          = $toolModel->active(100);
 $toolCategories    = \App\Models\CategoryModel::toolCategories();
+$saasServiceModel  = new \App\Models\SaasServiceModel();
+$allSaasServices   = $saasServiceModel->active(100);
+$saasCategories    = [];
+foreach ($allSaasServices as $saasService) {
+    $saasCategory = trim((string) ($saasService['category'] ?? ''));
+    if ($saasCategory === '') {
+        $saasCategory = 'SaaS Service';
+    }
+    $saasCategories[$saasCategory][] = $saasService;
+}
 
 $db       = db_connect();
 $mainMenu = $db->table('menus')->where('location', 'main_menu')->get()->getRowArray();
@@ -40,6 +50,30 @@ if ($mainMenu) {
 
 $h = static fn ($v): string => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 
+if (! function_exists('site_pages_enabled')) {
+    require_once APPPATH . 'Libraries/legacy/site_pages.php';
+}
+$aboutEnabled   = site_pages_enabled('about');
+$contactEnabled = site_pages_enabled('contact');
+$faqEnabled     = site_pages_enabled('faq');
+$sitePageStatus = [];
+foreach (site_pages_all() as $sp) {
+    $sitePageStatus[(string) ($sp['slug'] ?? '')] = (string) ($sp['status'] ?? '');
+}
+
+if ($menuTree !== []) {
+    $menuTree = array_values(array_filter($menuTree, static function (array $item) use ($sitePageStatus): bool {
+        $url = strtolower(trim((string) ($item['url'] ?? '')));
+        if (preg_match('#(^|/)pages/([a-z0-9\-]+)(\.php)?$#', $url, $m)) {
+            $slug = $m[2];
+            if (isset($sitePageStatus[$slug]) && $sitePageStatus[$slug] !== 'enabled') {
+                return false;
+            }
+        }
+        return true;
+    }));
+}
+
 $resolveMenuUrl = static function (?string $raw): string {
     $raw = trim((string) $raw);
     if ($raw === '' || $raw === '#') {
@@ -68,6 +102,17 @@ $toolLink = static function (array $t): array {
         return ['url' => $t['external_url'], 'target' => ' target="_blank" rel="noopener"'];
     }
     return ['url' => site_url('pages/tool/' . ($t['slug'] ?: $t['id'])), 'target' => ''];
+};
+
+$saasIconFor = static function (array $s): string {
+    $icon = trim((string) ($s['icon'] ?? ''));
+    if ($icon === '') {
+        return 'fas fa-rocket';
+    }
+    if (! str_contains($icon, 'fas ') && ! str_contains($icon, 'fab ') && ! str_contains($icon, 'far ')) {
+        return 'fas ' . $icon;
+    }
+    return $icon;
 };
 
 $loggedIn   = session('user_id') && session('username');
@@ -132,6 +177,10 @@ $impersonId = session('admin_impersonator_id');
                     <?php endif ?>
                 </div>
                 <div class="top-actions d-flex align-items-center gap-2">
+                    <button type="button" class="header-theme-btn" id="headerThemeBtn" aria-label="Toggle dark or light mode" title="Toggle theme">
+                        <i class="fas fa-sun theme-icon-sun"></i>
+                        <i class="fas fa-moon theme-icon-moon"></i>
+                    </button>
                     <div class="account-menu" id="accountMenu">
                         <button type="button" class="account-trigger" id="accountMenuToggle" aria-haspopup="true" aria-expanded="false" aria-controls="accountDropdown">
                             <span class="account-avatar"><i class="fas fa-user"></i></span>
@@ -175,13 +224,16 @@ $impersonId = session('admin_impersonator_id');
                             </div>
                             <?php if ($loggedIn): ?>
                                 <div class="account-divider"></div>
-                                <a href="<?= $h(site_url('api/logout.php')) ?>" class="account-item account-item-danger" role="menuitem">
-                                    <span class="account-item-icon"><i class="fas fa-sign-out-alt"></i></span>
-                                    <span class="account-item-text">
-                                        <strong>Logout</strong>
-                                        <small>Sign out of your session</small>
-                                    </span>
-                                </a>
+                                <form method="post" action="<?= $h(site_url('api/logout.php')) ?>" class="logout-form">
+                                    <?= csrf_field() ?>
+                                    <button type="submit" class="account-item account-item-danger" role="menuitem">
+                                        <span class="account-item-icon"><i class="fas fa-sign-out-alt"></i></span>
+                                        <span class="account-item-text">
+                                            <strong>Logout</strong>
+                                            <small>Sign out of your session</small>
+                                        </span>
+                                    </button>
+                                </form>
                             <?php endif ?>
                         </div>
                     </div>
@@ -283,6 +335,44 @@ $impersonId = session('admin_impersonator_id');
                                 </div>
                             </div>
                         </div>
+                    <?php elseif ($titleLower === 'saas service' && ! empty($saasCategories)): ?>
+                        <div class="mega-menu-trigger">
+                            <a href="<?= $h($url) ?>" class="<?= $isActive ?>">
+                                <?= $h($item['title']) ?> <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i>
+                            </a>
+                            <div class="mega-menu-content">
+                                <div class="mega-sidebar">
+                                    <?php $saasCatIndex = 0; foreach ($saasCategories as $saasCatName => $saasCatItems): ?>
+                                        <div class="mega-cat-item <?= $saasCatIndex === 0 ? 'active' : '' ?>" data-target="saas-<?= md5((string) $saasCatName) ?>">
+                                            <i class="fas fa-layer-group"></i>
+                                            <?= $h($saasCatName) ?>
+                                        </div>
+                                    <?php $saasCatIndex++; endforeach ?>
+                                </div>
+                                <div class="mega-main-container" style="flex: 1;">
+                                    <?php $saasCatIndex = 0; foreach ($saasCategories as $saasCatName => $saasCatItems): ?>
+                                        <div class="mega-main <?= $saasCatIndex === 0 ? 'active' : '' ?>" id="saas-<?= md5((string) $saasCatName) ?>">
+                                            <h4 style="color: var(--primary); margin-bottom: 2rem; border-bottom: 2px solid rgba(var(--primary-rgb), 0.2); padding-bottom: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px;">
+                                                <i class="fas fa-rocket me-2"></i> <?= $h($saasCatName) ?>
+                                            </h4>
+                                            <div class="mega-links" style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px;">
+                                                <?php foreach ($saasCatItems as $saasItem):
+                                                    $saasItemUrl = trim((string) ($saasItem['website_url'] ?? ''));
+                                                    if ($saasItemUrl === '') {
+                                                        continue;
+                                                    }
+                                                ?>
+                                                    <a href="<?= $h($saasItemUrl) ?>" target="_blank" rel="noopener" style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 12px 5px; border-radius: 12px; background: rgba(255,255,255,0.03); transition: all 0.3s; border: 1px solid rgba(255,255,255,0.05); height: 100%;">
+                                                        <i class="<?= $h($saasIconFor($saasItem)) ?>" style="font-size: 1.2rem; color: var(--primary);"></i>
+                                                        <span style="font-size: 0.75rem; font-weight: 600; line-height: 1.2;"><?= $h($saasItem['title'] ?? '') ?></span>
+                                                    </a>
+                                                <?php endforeach ?>
+                                            </div>
+                                        </div>
+                                    <?php $saasCatIndex++; endforeach ?>
+                                </div>
+                            </div>
+                        </div>
                     <?php elseif (! empty($item['children'])): ?>
                         <div class="dropdown-trigger" style="position: relative; display: flex; align-items: center;">
                             <a href="<?= $h($url) ?>" class="<?= $isActive ?>"><?= $h($item['title']) ?> <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i></a>
@@ -301,16 +391,20 @@ $impersonId = session('admin_impersonator_id');
                 <a href="<?= site_url('services') ?>" class="<?= (isset($page) && $page === 'services') ? 'active' : '' ?>">Services</a>
                 <a href="<?= site_url('pages/tools') ?>" class="<?= (isset($page) && $page === 'tools') ? 'active' : '' ?>">Tools</a>
                 <a href="<?= site_url('saas-service') ?>" class="<?= (isset($page) && $page === 'saas-service') ? 'active' : '' ?>">SaaS Service</a>
-                <a href="<?= site_url('pages/about') ?>" class="<?= (isset($page) && $page === 'about') ? 'active' : '' ?>">About</a>
-                <a href="<?= site_url('pages/contact') ?>" class="<?= (isset($page) && $page === 'contact') ? 'active' : '' ?>">Contact</a>
+                <a href="<?= site_url('resources') ?>" class="<?= (isset($page) && $page === 'resources') ? 'active' : '' ?>">Resources</a>
+                <?php if ($faqEnabled): ?>
+                    <a href="<?= site_url('pages/faq') ?>" class="<?= (isset($page) && $page === 'faq') ? 'active' : '' ?>">FAQ</a>
+                <?php endif; ?>
+                <?php if ($aboutEnabled): ?>
+                    <a href="<?= site_url('pages/about') ?>" class="<?= (isset($page) && $page === 'about') ? 'active' : '' ?>">About</a>
+                <?php endif; ?>
+                <?php if ($contactEnabled): ?>
+                    <a href="<?= site_url('pages/contact') ?>" class="<?= (isset($page) && $page === 'contact') ? 'active' : '' ?>">Contact</a>
+                <?php endif; ?>
             <?php endif ?>
         </nav>
 
         <div class="header-actions">
-            <button type="button" class="header-theme-btn" id="headerThemeBtn" aria-label="Toggle dark or light mode" title="Toggle theme">
-                <i class="fas fa-sun theme-icon-sun"></i>
-                <i class="fas fa-moon theme-icon-moon"></i>
-            </button>
             <button class="mobile-toggle" id="mobileMenuToggle" aria-label="Toggle navigation">
                 <span></span>
                 <span></span>
@@ -359,6 +453,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 $lowTitle = strtolower((string) $item['title']);
                 $isServices = ($lowTitle === 'services') && ! empty($serviceCategories);
                 $isTools = ($lowTitle === 'tools');
+                $isSaas = ($lowTitle === 'saas service') && ! empty($saasCategories);
                 $hasChildren = ! empty($item['children']);
 
                 $p_icon = 'fas fa-link';
@@ -367,10 +462,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 elseif ($lowTitle === 'blogs' || $lowTitle === 'blog') $p_icon = 'fas fa-newspaper';
                 elseif ($lowTitle === 'tools') $p_icon = 'fas fa-toolbox';
                 elseif ($lowTitle === 'saas service') $p_icon = 'fas fa-rocket';
+                elseif ($lowTitle === 'resources') $p_icon = 'fas fa-cubes';
                 elseif ($lowTitle === 'about') $p_icon = 'fas fa-info-circle';
                 elseif ($lowTitle === 'contact') $p_icon = 'fas fa-envelope';
+                elseif ($lowTitle === 'faq') $p_icon = 'fas fa-circle-question';
+                elseif ($lowTitle === 'careers') $p_icon = 'fas fa-briefcase';
 
-                if ($isServices || $isTools || $hasChildren): ?>
+                if ($isServices || $isTools || $isSaas || $hasChildren): ?>
                     <div class="mobile-dropdown">
                         <button class="mobile-dropdown-toggle">
                             <span><i class="<?= $h($p_icon) ?>" style="margin-right: 12px; width: 20px; color: var(--primary);"></i><?= $h($item['title']) ?></span> <i class="fas fa-chevron-down"></i>
@@ -402,6 +500,20 @@ document.addEventListener('DOMContentLoaded', () => {
                                         <?php endforeach ?>
                                     </div>
                                 <?php endforeach ?>
+                            <?php elseif ($isSaas): ?>
+                                <?php foreach ($saasCategories as $saasCatName => $saasCatItems): ?>
+                                    <div class="mobile-sub-cat-group">
+                                        <span class="mobile-sub-cat-title"><i class="fas fa-layer-group"></i> <?= $h($saasCatName) ?></span>
+                                        <?php foreach ($saasCatItems as $saasItem):
+                                            $saasItemUrl = trim((string) ($saasItem['website_url'] ?? ''));
+                                            if ($saasItemUrl === '') {
+                                                continue;
+                                            }
+                                        ?>
+                                            <a href="<?= $h($saasItemUrl) ?>" target="_blank" rel="noopener" class="mobile-sub-link"><i class="<?= $h($saasIconFor($saasItem)) ?>"></i> <?= $h($saasItem['title'] ?? '') ?></a>
+                                        <?php endforeach ?>
+                                    </div>
+                                <?php endforeach ?>
                             <?php elseif ($hasChildren): ?>
                                 <?php foreach ($item['children'] as $child): ?>
                                     <a href="<?= $h($resolveMenuUrl($child['url'] ?? '#')) ?>" class="mobile-sub-link"><?= $h($child['title']) ?></a>
@@ -417,8 +529,16 @@ document.addEventListener('DOMContentLoaded', () => {
             <a href="<?= site_url('/') ?>"><i class="fas fa-home" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Home</a>
             <a href="<?= site_url('services') ?>"><i class="fas fa-briefcase" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Services</a>
             <a href="<?= site_url('saas-service') ?>"><i class="fas fa-rocket" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>SaaS Service</a>
-            <a href="<?= site_url('pages/about') ?>"><i class="fas fa-info-circle" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>About</a>
-            <a href="<?= site_url('pages/contact') ?>"><i class="fas fa-envelope" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Contact</a>
+            <a href="<?= site_url('resources') ?>"><i class="fas fa-cubes" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Resources</a>
+            <?php if ($faqEnabled): ?>
+                <a href="<?= site_url('pages/faq') ?>"><i class="fas fa-circle-question" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>FAQ</a>
+            <?php endif; ?>
+            <?php if ($aboutEnabled): ?>
+                <a href="<?= site_url('pages/about') ?>"><i class="fas fa-info-circle" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>About</a>
+            <?php endif; ?>
+            <?php if ($contactEnabled): ?>
+                <a href="<?= site_url('pages/contact') ?>"><i class="fas fa-envelope" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Contact</a>
+            <?php endif; ?>
         <?php endif ?>
         <hr class="mobile-menu-divider">
         <?php if ($loggedIn): ?>
@@ -426,7 +546,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 <a href="<?= site_url('admin/dashboard') ?>"><i class="fas fa-user-shield" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Admin Panel</a>
             <?php endif ?>
             <a href="<?= site_url('user/dashboard') ?>"><i class="fas fa-user" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>My Account</a>
-            <a href="<?= site_url('api/logout.php') ?>"><i class="fas fa-sign-out-alt" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Logout</a>
+            <form method="post" action="<?= site_url('api/logout.php') ?>" class="logout-form">
+                <?= csrf_field() ?>
+                <button type="submit" class="mobile-logout-btn"><i class="fas fa-sign-out-alt" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Logout</button>
+            </form>
         <?php else: ?>
             <a href="<?= site_url('user/login') ?>"><i class="fas fa-right-to-bracket" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Login / Register</a>
         <?php endif ?>

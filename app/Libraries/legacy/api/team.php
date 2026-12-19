@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 
 require_once dirname(__DIR__) . '/models/Team.php';
 $team = new Team();
@@ -59,7 +59,8 @@ switch ($action) {
                 echo json_encode(['success' => false, 'message' => 'Failed to create team member']);
             }
         } catch (Exception $e) {
-            echo json_encode(['success' => false, 'message' => 'Error: ' . $e->getMessage()]);
+            error_log('Team API error: ' . $e->getMessage());
+            echo json_encode(['success' => false, 'message' => 'An error occurred while saving the team member']);
         }
         break;
         
@@ -95,7 +96,8 @@ switch ($action) {
                     echo json_encode(['success' => false, 'message' => 'Failed to update team member']);
                 }
             } catch (Exception $e) {
-                echo json_encode(['success' => false, 'message' => 'Error: ' . $e->getMessage()]);
+                error_log('Team API error: ' . $e->getMessage());
+                echo json_encode(['success' => false, 'message' => 'An error occurred while updating the team member']);
             }
         } else {
             echo json_encode(['success' => false, 'message' => 'Invalid ID']);

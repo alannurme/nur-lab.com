@@ -2,9 +2,11 @@
 
 namespace Config;
 
+use App\Libraries\RedisAutoDetector;
 use CodeIgniter\Config\BaseConfig;
 use CodeIgniter\Session\Handlers\BaseHandler;
 use CodeIgniter\Session\Handlers\FileHandler;
+use CodeIgniter\Session\Handlers\RedisHandler;
 
 class Session extends BaseConfig
 {
@@ -41,7 +43,9 @@ class Session extends BaseConfig
      * The number of SECONDS you want the session to last.
      * Setting to 0 (zero) means expire when the browser is closed.
      */
-    public int $expiration = 7200;
+    // 7 days of inactivity: logged out only if the user does not browse for 7 days.
+    // Each request refreshes the cookie and session file, so activity keeps the session alive.
+    public int $expiration = 604800;
 
     /**
      * --------------------------------------------------------------------------
@@ -79,7 +83,8 @@ class Session extends BaseConfig
      *
      * How many seconds between CI regenerating the session ID.
      */
-    public int $timeToUpdate = 300;
+    // 0 = disable automatic session ID regeneration to prevent accidental logouts.
+    public int $timeToUpdate = 0;
 
     /**
      * --------------------------------------------------------------------------
@@ -90,7 +95,7 @@ class Session extends BaseConfig
      * when auto-regenerating the session ID. When set to FALSE, the data
      * will be later deleted by the garbage collector.
      */
-    public bool $regenerateDestroy = false;
+    public bool $regenerateDestroy = true;
 
     /**
      * --------------------------------------------------------------------------
@@ -125,4 +130,41 @@ class Session extends BaseConfig
      * seconds.
      */
     public int $lockMaxRetries = 300;
+
+    /**
+     * Automatically store sessions in Redis on servers where it is available.
+     *
+     * If `session.driver` is explicitly set in .env it is respected as-is.
+     * Otherwise we probe Redis (phpredis extension) and use RedisHandler when
+     * reachable, falling back to file sessions when it is not.
+     */
+    public function __construct()
+    {
+        parent::__construct();
+
+        $explicitDriver = $this->getEnvValue('driver', static::class, 'session');
+
+        if ($explicitDriver !== null && $explicitDriver !== '') {
+            return;
+        }
+
+        $redis = RedisAutoDetector::connectionParams([
+            'host'     => '127.0.0.1',
+            'port'     => 6379,
+            'password' => null,
+            'database' => 0,
+        ]);
+
+        if (! RedisAutoDetector::isAvailable($redis)) {
+            return;
+        }
+
+        $this->driver = RedisHandler::class;
+
+        $explicitSavePath = $this->getEnvValue('savePath', static::class, 'session');
+
+        if ($explicitSavePath === null || $explicitSavePath === '') {
+            $this->savePath = RedisAutoDetector::buildSessionSavePath($redis);
+        }
+    }
 }

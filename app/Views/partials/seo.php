@@ -10,8 +10,25 @@ $seoDesc     = (string) setting('seo_meta_description', setting('site_tagline', 
 $seoKeywords = (string) setting('seo_meta_keywords', '');
 $seoAuthor   = (string) setting('seo_meta_author', 'NUR LAB');
 $seoGa       = (string) setting('seo_google_analytics', '');
+$seoGtm      = (string) setting('seo_google_tag_manager', '');
+$seoAdsense  = (string) setting('seo_google_adsense', '');
+$seoAdsenseShow = false;
+if ($seoAdsense !== '') {
+    try {
+        require_once APPPATH . 'Libraries/legacy/adsense.php';
+        $seoAdsensePageKey = adsense_current_page_key((string) ($page ?? 'home'));
+        $seoAdsenseShow = adsense_page_has_active_placement($seoAdsensePageKey);
+    } catch (\Throwable $e) {
+        $seoAdsenseShow = false;
+    }
+}
 $seoSc       = (string) setting('seo_search_console', '');
 $seoSchema   = (string) setting('seo_schema_markup', '');
+if ($seoSchema !== '') {
+    $dynamicBase = rtrim(base_url(), '/');
+    $seoSchema   = str_replace('{{base_url}}', $dynamicBase, $seoSchema);
+    $seoSchema   = (string) preg_replace('#https?://localhost(?:/nur-lab\.com)?(?=/|"|\s|$)#i', $dynamicBase, $seoSchema);
+}
 $seoBing     = (string) setting('seo_bing_webmaster', '');
 $seoCustom   = (string) setting('seo_custom_header_scripts', '');
 
@@ -103,6 +120,11 @@ $seoOgUrl  = ! empty($seoOverride['canonical']) ? (string) $seoOverride['canonic
 <meta name="msvalidate.01" content="<?= esc($seoBing, 'attr') ?>">
 <?php endif ?>
 
+<?php if ($seoGtm !== ''): ?>
+<!-- Google Tag Manager -->
+<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','<?= esc($seoGtm, 'js') ?>');</script>
+<!-- End Google Tag Manager -->
+<?php endif ?>
 <?php if ($seoGa !== ''): ?>
 <script async src="https://www.googletagmanager.com/gtag/js?id=<?= esc($seoGa, 'attr') ?>"></script>
 <script>
@@ -111,6 +133,10 @@ $seoOgUrl  = ! empty($seoOverride['canonical']) ? (string) $seoOverride['canonic
   gtag('js', new Date());
   gtag('config', '<?= esc($seoGa, 'js') ?>');
 </script>
+<?php endif ?>
+<?php if ($seoAdsense !== '' && $seoAdsenseShow): ?>
+<!-- Google AdSense -->
+<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=<?= esc($seoAdsense, 'attr') ?>" crossorigin="anonymous"></script>
 <?php endif ?>
 <?php if ($seoCustom !== '') echo $seoCustom; ?>
 <?php if ($seoSchema !== ''): ?>

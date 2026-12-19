@@ -11,6 +11,7 @@ use CodeIgniter\Cache\Handlers\PredisHandler;
 use CodeIgniter\Cache\Handlers\RedisHandler;
 use CodeIgniter\Cache\Handlers\WincacheHandler;
 use CodeIgniter\Config\BaseConfig;
+use App\Libraries\RedisAutoDetector;
 
 class Cache extends BaseConfig
 {
@@ -195,4 +196,56 @@ class Cache extends BaseConfig
      * @var list<int>
      */
     public array $cacheStatusCodes = [];
+
+    /**
+     * Automatically use Redis on servers where it is available.
+     *
+     * If `cache.handler` is explicitly set in .env it is respected as-is.
+     * Otherwise we probe Redis (phpredis extension, or Predis if installed)
+     * and use it when reachable, falling back to file cache when it is not.
+     */
+    public function __construct()
+    {
+        parent::__construct();
+
+        $explicitHandler = $this->getEnvValue('handler', static::class, 'cache');
+
+        if ($explicitHandler !== null && $explicitHandler !== '') {
+            return;
+        }
+
+        $redis = RedisAutoDetector::connectionParams($this->redis);
+
+        if (RedisAutoDetector::isAvailable($redis)) {
+            $this->handler       = 'redis';
+            $this->backupHandler = 'file';
+            $this->redis         = array_merge($this->redis, [
+                'host'     => $redis['host'],
+                'password' => $redis['password'],
+                'port'     => $redis['port'],
+                'timeout'  => 1,
+                'database' => $redis['database'],
+            ]);
+
+            return;
+        }
+
+        if (RedisAutoDetector::isPredisAvailable($redis)) {
+            $this->handler       = 'predis';
+            $this->backupHandler = 'file';
+            $this->redis         = array_merge($this->redis, [
+                'host'     => $redis['host'],
+                'password' => $redis['password'],
+                'port'     => $redis['port'],
+                'timeout'  => 1,
+                'database' => $redis['database'],
+            ]);
+
+            return;
+        }
+
+        // Redis is not available here (e.g. local XAMPP): keep file cache.
+        $this->handler       = 'file';
+        $this->backupHandler = 'file';
+    }
 }

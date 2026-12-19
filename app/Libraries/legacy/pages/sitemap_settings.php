@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 
 $page_title = "Sitemap Settings";
 $current_page = "sitemap_settings.php";

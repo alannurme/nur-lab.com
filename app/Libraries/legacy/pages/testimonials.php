@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 require_once dirname(__DIR__) . '/models/Testimonial.php';
 
 $testimonialModel = new Testimonial();

@@ -55,7 +55,9 @@ class AuthController extends BaseController
 
     private function setUserSession(array $user): void
     {
+        two_factor_clear_pending();
         session()->remove('pending_verify_email');
+        session()->regenerate(true);
         session()->set([
             'user_id'   => $user['id'],
             'username'  => $user['username'],
@@ -72,6 +74,8 @@ class AuthController extends BaseController
         if (session('user_id')) {
             return redirect()->to($redirect !== '' ? site_url($redirect) : site_url('user/dashboard'));
         }
+
+        two_factor_clear_pending();
 
         return view('user/login', [
             'error'          => session()->getFlashdata('error') ?? '',
@@ -94,6 +98,11 @@ class AuthController extends BaseController
 
         if ($username === '' || $password === '') {
             return redirect()->to($loginUrl)->with('error', 'Please fill in all fields')->with('old', ['username' => $username]);
+        }
+
+        $rateKey = 'user_login_' . security_client_ip() . '_' . strtolower($username);
+        if (! security_rate_limit($rateKey, 5, 900)) {
+            return redirect()->to($loginUrl)->with('error', 'Too many failed login attempts. Please wait 15 minutes and try again.')->with('old', ['username' => $username]);
         }
 
         $this->ensureVerificationColumns();
@@ -136,7 +145,18 @@ class AuthController extends BaseController
             return redirect()->to(site_url('user/verify-email'))->with('notice', 'Please verify your email address to continue. Enter the 6-digit code sent to your email, or request a new code.');
         }
 
+        if (two_factor_is_enabled($user) && ! two_factor_is_trusted_device((int) $user['id'], $this->request)) {
+            security_rate_limit_clear($rateKey);
+            $sent = two_factor_start_pending($user, 'user', $redirect);
+            if (! $sent && (int) ($user['two_factor_email_enabled'] ?? 0) === 1) {
+                session()->setFlashdata('notice', 'We could not send the email code right now. You can try resending it below.');
+            }
+
+            return redirect()->to(site_url('user/2fa'));
+        }
+
         $this->setUserSession($user);
+        security_rate_limit_clear($rateKey);
 
         return redirect()->to($redirect !== '' ? site_url($redirect) : site_url('user/dashboard'));
     }
@@ -194,8 +214,8 @@ class AuthController extends BaseController
         if (strlen($username) < 3) {
             return redirect()->to(site_url('user/register'))->with('error', 'Username must be at least 3 characters')->with('old', $old);
         }
-        if (strlen($password) < 6) {
-            return redirect()->to(site_url('user/register'))->with('error', 'Password must be at least 6 characters')->with('old', $old);
+        if (! security_password_strong($password)) {
+            return redirect()->to(site_url('user/register'))->with('error', 'Password must be at least 8 characters and include letters and numbers')->with('old', $old);
         }
         if ($password !== $confirm) {
             return redirect()->to(site_url('user/register'))->with('error', 'Passwords do not match')->with('old', $old);
@@ -357,6 +377,11 @@ class AuthController extends BaseController
             return redirect()->to(site_url('user/verify-email'))->with('error', 'Please enter the 6-digit verification code.');
         }
 
+        $verifyRateKey = 'verify_code_' . security_client_ip() . '_' . strtolower($email);
+        if (! security_rate_limit($verifyRateKey, 5, 900)) {
+            return redirect()->to(site_url('user/verify-email'))->with('error', 'Too many verification attempts. Please wait 15 minutes and try again.');
+        }
+
         $db   = db_connect();
         $user = $db->table('users')->where('email', $email)->get()->getRowArray();
         if (! $user) {
@@ -390,9 +415,99 @@ class AuthController extends BaseController
             'updated_at'                    => date('Y-m-d H:i:s'),
         ]);
 
+        $user['email_verified'] = 1;
+
+        if (two_factor_is_enabled($user) && ! two_factor_is_trusted_device((int) $user['id'], $this->request)) {
+            security_rate_limit_clear($verifyRateKey);
+            $sent = two_factor_start_pending($user, 'user', '');
+            if (! $sent && (int) ($user['two_factor_email_enabled'] ?? 0) === 1) {
+                session()->setFlashdata('notice', 'We could not send the email code right now. You can try resending it below.');
+            }
+
+            return redirect()->to(site_url('user/2fa'));
+        }
+
         $this->setUserSession($user);
+        security_rate_limit_clear($verifyRateKey);
 
         return redirect()->to(site_url('user/dashboard'))->with('success', 'Your email has been verified successfully.');
+    }
+
+    public function twoFactorVerify()
+    {
+        two_factor_ensure_schema();
+
+        if (session('user_id')) {
+            return redirect()->to(site_url('user/dashboard'));
+        }
+
+        $pending = two_factor_pending('user');
+        if ($pending === null) {
+            return redirect()->to(site_url('user/login'))->with('error', 'Please sign in to continue.');
+        }
+
+        $user = $pending['user'];
+
+        return view('user/two_factor_verify', [
+            'email'         => two_factor_mask_email((string) ($user['email'] ?? '')),
+            'totp_enabled'  => (int) ($user['two_factor_totp_enabled'] ?? 0) === 1,
+            'email_enabled' => (int) ($user['two_factor_email_enabled'] ?? 0) === 1,
+            'error'         => session()->getFlashdata('error') ?? '',
+            'notice'        => session()->getFlashdata('notice') ?? '',
+            'success'       => session()->getFlashdata('success') ?? '',
+        ]);
+    }
+
+    public function attemptTwoFactor()
+    {
+        two_factor_ensure_schema();
+
+        $pending = two_factor_pending('user');
+        if ($pending === null) {
+            return redirect()->to(site_url('user/login'))->with('error', 'Your verification session expired. Please sign in again.');
+        }
+
+        $user   = $pending['user'];
+        $userId = (int) $user['id'];
+
+        $rateKey = '2fa_verify_' . security_client_ip() . '_' . $userId;
+        if (! security_rate_limit($rateKey, 5, 900)) {
+            return redirect()->to(site_url('user/2fa'))->with('error', 'Too many verification attempts. Please wait 15 minutes and try again.');
+        }
+
+        $code         = trim((string) $this->request->getPost('code'));
+        $recoveryCode = trim((string) $this->request->getPost('recovery_code'));
+        $result       = two_factor_verify_user_code($user, $code, $recoveryCode);
+
+        if (! $result['ok']) {
+            return redirect()->to(site_url('user/2fa'))->with('error', $result['error']);
+        }
+
+        $remember    = (bool) $this->request->getPost('remember_device');
+        $cookieValue = two_factor_after_verification($userId, $result, $remember, $this->request);
+
+        security_rate_limit_clear($rateKey);
+        $this->setUserSession($user);
+
+        $redirect = $this->safeRedirect($pending['redirect'] ?? '');
+        $response = redirect()->to($redirect !== '' ? site_url($redirect) : site_url('user/dashboard'))
+            ->with('success', 'Signed in successfully.');
+
+        return two_factor_attach_device_cookie($response, $cookieValue);
+    }
+
+    public function resendTwoFactor()
+    {
+        two_factor_ensure_schema();
+
+        $pending = two_factor_pending('user');
+        if ($pending === null) {
+            return redirect()->to(site_url('user/login'))->with('error', 'Your verification session expired. Please sign in again.');
+        }
+
+        $res = two_factor_resend_email_code($pending['user']);
+
+        return redirect()->to(site_url('user/2fa'))->with($res['ok'] ? 'success' : 'error', $res['message']);
     }
 
     public function resendVerification()
@@ -411,6 +526,15 @@ class AuthController extends BaseController
         }
         if ($email === '') {
             return redirect()->to(site_url('user/login'))->with('error', 'Please sign in or register to verify your email address.');
+        }
+
+        $resendRateKey = 'verify_resend_' . security_client_ip() . '_' . strtolower($email);
+        if (! security_rate_limit($resendRateKey, 3, 900)) {
+            return redirect()->to(site_url('user/verify-email'))->with('error', 'Too many verification code requests. Please wait 15 minutes and try again.');
+        }
+        $resendCooldownKey = 'verify_resend_cd_' . strtolower($email);
+        if (! security_rate_limit($resendCooldownKey, 1, 60)) {
+            return redirect()->to(site_url('user/verify-email'))->with('error', 'Please wait a minute before requesting another code.');
         }
 
         $db   = db_connect();
@@ -449,6 +573,10 @@ class AuthController extends BaseController
 
     public function logout()
     {
+        if (! $this->request->is('post')) {
+            return redirect()->to(site_url('user/dashboard'));
+        }
+
         session()->destroy();
 
         return redirect()->to(site_url('user/login'));

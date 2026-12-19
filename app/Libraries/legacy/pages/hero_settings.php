@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 
 $page_title = "Hero Control Center";
 $current_page = "hero_settings.php";

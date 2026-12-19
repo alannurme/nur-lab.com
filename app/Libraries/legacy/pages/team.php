@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 require_once dirname(__DIR__) . '/models/Team.php';
 
 $teamModel = new Team();

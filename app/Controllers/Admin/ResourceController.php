@@ -1,0 +1,811 @@
+<?php
+
+namespace App\Controllers\Admin;
+
+use App\Controllers\BaseController;
+
+class ResourceController extends BaseController
+{
+    private function renderAdmin(string $title, string $view, array $data = []): string
+    {
+        return view('layouts/admin', [
+            'pageTitle'      => $title,
+            'currentSection' => 'resources',
+            'content'        => view($view, $data),
+        ]);
+    }
+
+    private function adminName(): string
+    {
+        return trim((string) (session('full_name') ?: session('username') ?: 'Admin')) ?: 'Admin';
+    }
+
+    public function index()
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $db     = db_connect();
+        $search = trim((string) ($this->request->getGet('q') ?? ''));
+        $filter = strtolower(trim((string) ($this->request->getGet('status') ?? 'all')));
+
+        $all = $db->table('resources')->orderBy('display_order', 'ASC')->orderBy('id', 'DESC')->get()->getResultArray();
+
+        $licenseCounts = [];
+        $orderCounts   = [];
+        try {
+            foreach ($db->query('SELECT resource_id, COUNT(*) AS c FROM resource_licenses GROUP BY resource_id')->getResultArray() as $row) {
+                $licenseCounts[(int) $row['resource_id']] = (int) $row['c'];
+            }
+            foreach ($db->query('SELECT resource_id, COUNT(*) AS c FROM resource_orders GROUP BY resource_id')->getResultArray() as $row) {
+                $orderCounts[(int) $row['resource_id']] = (int) $row['c'];
+            }
+        } catch (\Throwable $e) {
+            // ignore
+        }
+
+        $stats = [
+            'total'    => count($all),
+            'active'   => 0,
+            'inactive' => 0,
+            'licensed' => 0,
+            'orders'   => 0,
+            'licenses' => 0,
+        ];
+        foreach ($all as $r) {
+            if (($r['status'] ?? '') === 'active') {
+                $stats['active']++;
+            } else {
+                $stats['inactive']++;
+            }
+            if ((int) ($r['license_enabled'] ?? 0) === 1) {
+                $stats['licensed']++;
+            }
+            $stats['orders']   += $orderCounts[(int) $r['id']] ?? 0;
+            $stats['licenses'] += $licenseCounts[(int) $r['id']] ?? 0;
+        }
+
+        $resources = [];
+        foreach ($all as $r) {
+            $rid = (int) $r['id'];
+            $r['license_count'] = $licenseCounts[$rid] ?? 0;
+            $r['order_count']   = $orderCounts[$rid] ?? 0;
+
+            if ($filter === 'active' && ($r['status'] ?? '') !== 'active') {
+                continue;
+            }
+            if ($filter === 'inactive' && ($r['status'] ?? '') === 'active') {
+                continue;
+            }
+            if ($filter === 'licensed' && (int) ($r['license_enabled'] ?? 0) !== 1) {
+                continue;
+            }
+            if ($filter === 'nolicense' && (int) ($r['license_enabled'] ?? 0) === 1) {
+                continue;
+            }
+            if ($search !== '') {
+                $hay = strtolower((string) ($r['title'] ?? '') . ' ' . ($r['category'] ?? '') . ' ' . ($r['slug'] ?? '') . ' ' . ($r['tags'] ?? ''));
+                if (! str_contains($hay, strtolower($search))) {
+                    continue;
+                }
+            }
+            $resources[] = $r;
+        }
+
+        return $this->renderAdmin('Resource Management', 'admin/resources/index', [
+            'resources' => $resources,
+            'stats'     => $stats,
+            'filter'    => $filter,
+            'search'    => $search,
+            'message'   => (string) session()->getFlashdata('resource_msg'),
+            'error'     => (string) session()->getFlashdata('resource_error'),
+        ]);
+    }
+
+    public function create()
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $error = '';
+        $old   = [
+            'title'             => '',
+            'slug'              => '',
+            'category'          => 'General',
+            'short_description' => '',
+            'description'       => '',
+            'image'             => '',
+            'gallery'           => [],
+            'price'             => '0',
+            'license_enabled'   => 1,
+            'license_days'      => 365,
+            'max_activations'   => 1,
+            'demo_url'          => '',
+            'resource_url'      => '',
+            'version'           => '1.0.0',
+            'tags'              => '',
+            'features'          => '',
+            'status'            => 'active',
+            'display_order'     => 0,
+        ];
+
+        if ($this->request->getMethod() === 'POST') {
+            $result = $this->saveResource(null);
+            if (! empty($result['ok'])) {
+                session()->setFlashdata('resource_msg', 'Resource "' . $result['title'] . '" has been created.');
+
+                return redirect()->to(site_url('admin/resources'));
+            }
+            $error = (string) ($result['error'] ?? 'Could not save the resource.');
+            $old   = $result['old'] ?? $old;
+        }
+
+        return $this->renderAdmin('Add Resource', 'admin/resources/form', [
+            'resource' => $old,
+            'isEdit'   => false,
+            'error'    => $error,
+        ]);
+    }
+
+    public function edit(int $id)
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $existing = resource_find($id);
+        if (! $existing) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        $featuresText = '';
+        if (! empty($existing['features'])) {
+            $decoded = json_decode((string) $existing['features'], true);
+            if (is_array($decoded)) {
+                $featuresText = implode("\n", array_map('strval', $decoded));
+            } else {
+                $featuresText = (string) $existing['features'];
+            }
+        }
+        $existing['features'] = $featuresText;
+
+        $existingGallery = [];
+        if (! empty($existing['gallery'])) {
+            $decodedGallery = json_decode((string) $existing['gallery'], true);
+            if (is_array($decodedGallery)) {
+                $existingGallery = array_values(array_filter(array_map('strval', $decodedGallery)));
+            }
+        }
+        $existing['gallery'] = $existingGallery;
+
+        $error = '';
+        if ($this->request->getMethod() === 'POST') {
+            $result = $this->saveResource($existing);
+            if (! empty($result['ok'])) {
+                session()->setFlashdata('resource_msg', 'Resource "' . $result['title'] . '" has been updated.');
+
+                return redirect()->to(site_url('admin/resources'));
+            }
+            $error = (string) ($result['error'] ?? 'Could not save the resource.');
+            $existing = $result['old'] ?? $existing;
+        }
+
+        return $this->renderAdmin('Edit Resource', 'admin/resources/form', [
+            'resource' => $existing,
+            'isEdit'   => true,
+            'error'    => $error,
+        ]);
+    }
+
+    /**
+     * @return array{ok: bool, title?: string, error?: string, old?: array}
+     */
+    private function saveResource(?array $existing): array
+    {
+        $isEdit = $existing !== null;
+        $id     = $isEdit ? (int) $existing['id'] : 0;
+
+        $title = trim((string) $this->request->getPost('title'));
+        $featuresPost = $this->request->getPost('features');
+        $featuresText = is_array($featuresPost)
+            ? implode("\n", array_map(static fn ($v) => trim((string) $v), $featuresPost))
+            : (string) $featuresPost;
+        $old   = [
+            'id'                => $id,
+            'title'             => $title,
+            'slug'              => trim((string) $this->request->getPost('slug')),
+            'category'          => trim((string) $this->request->getPost('category')),
+            'short_description' => trim((string) $this->request->getPost('short_description')),
+            'description'       => (string) $this->request->getPost('description'),
+            'image'             => trim((string) ($this->request->getPost('existing_image') ?? ($existing['image'] ?? ''))),
+            'gallery'           => [],
+            'price'             => trim((string) $this->request->getPost('price')),
+            'license_enabled'   => $this->request->getPost('license_enabled') ? 1 : 0,
+            'license_days'      => (int) $this->request->getPost('license_days'),
+            'max_activations'   => (int) $this->request->getPost('max_activations'),
+            'demo_url'          => trim((string) $this->request->getPost('demo_url')),
+            'resource_url'      => trim((string) $this->request->getPost('resource_url')),
+            'version'           => trim((string) $this->request->getPost('version')),
+            'tags'              => trim((string) $this->request->getPost('tags')),
+            'features'          => $featuresText,
+            'status'            => strtolower(trim((string) $this->request->getPost('status'))) === 'inactive' ? 'inactive' : 'active',
+            'display_order'     => (int) $this->request->getPost('display_order'),
+        ];
+
+        $existingGallery = $isEdit ? $this->decodeGallery($existing['gallery'] ?? '') : [];
+        $postedGallery   = $this->request->getPost('existing_gallery');
+        if ($postedGallery !== null) {
+            $postedGallery = trim((string) $postedGallery);
+            $decodedPosted = $postedGallery !== '' ? json_decode($postedGallery, true) : [];
+            if (is_array($decodedPosted)) {
+                $existingGallery = $this->decodeGallery($decodedPosted);
+            }
+        }
+        $old['gallery'] = $existingGallery;
+
+        if ($title === '') {
+            return ['ok' => false, 'error' => 'Resource title is required.', 'old' => $old];
+        }
+
+        $price = (float) $old['price'];
+        if ($price < 0) {
+            return ['ok' => false, 'error' => 'Price cannot be negative.', 'old' => $old];
+        }
+        $old['price'] = $price;
+
+        if ($old['category'] === '') {
+            $old['category'] = 'General';
+        }
+        if ($old['version'] === '') {
+            $old['version'] = '1.0.0';
+        }
+        if ($old['license_days'] < 0) {
+            $old['license_days'] = 0;
+        }
+        if ($old['max_activations'] < 0) {
+            $old['max_activations'] = 0;
+        }
+        if ($old['demo_url'] !== '' && ! filter_var($old['demo_url'], FILTER_VALIDATE_URL)) {
+            return ['ok' => false, 'error' => 'Demo URL must be a valid URL (e.g. https://example.com).', 'old' => $old];
+        }
+        if ($old['resource_url'] !== '' && ! $this->isValidResourceLink($old['resource_url'])) {
+            return ['ok' => false, 'error' => 'Resource link must be a valid URL (https://...) or a file path (e.g. uploads/resources/file.zip).', 'old' => $old];
+        }
+
+        // Features: one per line (or features[] array) -> JSON array
+        $featureLines = preg_split('/\r\n|\r|\n/', $old['features']) ?: [];
+        $featureLines = array_values(array_filter(array_map(static fn ($l) => mb_substr(trim($l), 0, 200), $featureLines), static fn ($l) => $l !== ''));
+        $featureLines = array_slice($featureLines, 0, 50);
+        $featuresJson = $featureLines !== [] ? json_encode($featureLines, JSON_UNESCAPED_UNICODE) : null;
+
+        // Image handling: upload > image_url > existing_image (saved image or File Manager pick)
+        $oldImage      = (string) ($existing['image'] ?? '');
+        $existingImage = trim((string) $this->request->getPost('existing_image'));
+        $imageUrl      = trim((string) $this->request->getPost('image_url'));
+        $imagePath     = $oldImage;
+
+        if ($existingImage !== '' && ! $this->isValidImageReference($existingImage)) {
+            return ['ok' => false, 'error' => 'Invalid image path selected. Please choose the image again.', 'old' => $old];
+        }
+
+        $file = $this->request->getFile('image_file');
+        $hasUpload = $file && method_exists($file, 'isValid') && $file->isValid() && $file->getError() !== UPLOAD_ERR_NO_FILE;
+
+        if ($hasUpload) {
+            $valErr = null;
+            $ext = security_validate_image_upload((string) $file->getTempName(), (string) $file->getName(), 5 * 1024 * 1024, $valErr);
+            if ($ext === null) {
+                return ['ok' => false, 'error' => $valErr ?: 'Invalid image file. Allowed: JPG, PNG, WEBP, GIF.', 'old' => $old];
+            }
+            $dir = FCPATH . 'uploads/resources/';
+            if (! is_dir($dir) && ! @mkdir($dir, 0755, true)) {
+                return ['ok' => false, 'error' => 'Could not create the resource upload directory.', 'old' => $old];
+            }
+            $newName = security_random_filename('resource', $ext);
+            try {
+                $file->move($dir, $newName);
+            } catch (\Throwable $e) {
+                return ['ok' => false, 'error' => 'Could not save the uploaded image.', 'old' => $old];
+            }
+            $imagePath = 'uploads/resources/' . $newName;
+        } elseif ($imageUrl !== '') {
+            if (! filter_var($imageUrl, FILTER_VALIDATE_URL) && ! str_starts_with($imageUrl, '/')) {
+                return ['ok' => false, 'error' => 'Image URL must be a valid URL or absolute path.', 'old' => $old];
+            }
+            $imagePath = $imageUrl;
+        } elseif ($existingImage !== '') {
+            $imagePath = $existingImage;
+        } else {
+            $imagePath = '';
+        }
+
+        if ($imagePath !== $oldImage) {
+            $this->deleteLocalImage($oldImage);
+        }
+        $old['image'] = $imagePath;
+
+        // Gallery: existing/picked images + multiple newly uploaded files (max 10)
+        $gallery      = $existingGallery;
+        $galleryFiles = $this->request->getFileMultiple('gallery_files');
+        $validGallery = [];
+        if (is_array($galleryFiles)) {
+            foreach ($galleryFiles as $galleryFile) {
+                if (! $galleryFile || ! method_exists($galleryFile, 'isValid') || ! $galleryFile->isValid() || $galleryFile->getError() === UPLOAD_ERR_NO_FILE) {
+                    continue;
+                }
+                $galleryValErr = null;
+                $galleryExt    = security_validate_image_upload((string) $galleryFile->getTempName(), (string) $galleryFile->getName(), 5 * 1024 * 1024, $galleryValErr);
+                if ($galleryExt === null) {
+                    $old['gallery'] = $gallery;
+
+                    return ['ok' => false, 'error' => $galleryValErr ?: 'Invalid gallery image file. Allowed: JPG, PNG, WEBP, GIF.', 'old' => $old];
+                }
+                $validGallery[] = ['file' => $galleryFile, 'ext' => $galleryExt];
+            }
+        }
+        if (count($gallery) + count($validGallery) > 10) {
+            $old['gallery'] = $gallery;
+
+            return ['ok' => false, 'error' => 'You can add up to 10 gallery images.', 'old' => $old];
+        }
+        if ($validGallery !== []) {
+            $galleryDir = FCPATH . 'uploads/resources/';
+            if (! is_dir($galleryDir) && ! @mkdir($galleryDir, 0755, true)) {
+                $old['gallery'] = $gallery;
+
+                return ['ok' => false, 'error' => 'Could not create the resource upload directory.', 'old' => $old];
+            }
+            $movedGallery = [];
+            foreach ($validGallery as $item) {
+                $galleryNewName = security_random_filename('resource', $item['ext']);
+                try {
+                    $item['file']->move($galleryDir, $galleryNewName);
+                } catch (\Throwable $e) {
+                    foreach ($movedGallery as $movedPath) {
+                        $this->deleteLocalImage($movedPath);
+                    }
+                    $old['gallery'] = $gallery;
+
+                    return ['ok' => false, 'error' => 'Could not save the gallery image.', 'old' => $old];
+                }
+                $movedPath    = 'uploads/resources/' . $galleryNewName;
+                $movedGallery[] = $movedPath;
+                $gallery[]    = $movedPath;
+            }
+        }
+        $gallery = array_values(array_unique($gallery));
+        if (count($gallery) > 10) {
+            $gallery = array_slice($gallery, 0, 10);
+        }
+        $old['gallery'] = $gallery;
+
+        $slugSource = $old['slug'] !== '' ? $old['slug'] : $title;
+        $slug       = resource_slugify($slugSource, $id);
+
+        $db  = db_connect();
+        $now = date('Y-m-d H:i:s');
+
+        $row = [
+            'title'             => $title,
+            'slug'              => $slug,
+            'category'          => $old['category'],
+            'short_description' => $old['short_description'] !== '' ? mb_substr($old['short_description'], 0, 500) : null,
+            'description'       => $old['description'] !== '' ? $old['description'] : null,
+            'image'             => $imagePath !== '' ? $imagePath : null,
+            'gallery'           => $gallery !== [] ? json_encode($gallery, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
+            'price'             => $price,
+            'license_enabled'   => (int) $old['license_enabled'],
+            'license_days'      => (int) $old['license_days'],
+            'max_activations'   => (int) $old['max_activations'],
+            'demo_url'          => $old['demo_url'] !== '' ? $old['demo_url'] : null,
+            'resource_url'      => $old['resource_url'] !== '' ? mb_substr($old['resource_url'], 0, 1000) : null,
+            'version'           => $old['version'],
+            'tags'              => $old['tags'] !== '' ? mb_substr($old['tags'], 0, 500) : null,
+            'features'          => $featuresJson,
+            'status'            => $old['status'],
+            'display_order'     => (int) $old['display_order'],
+            'updated_at'        => $now,
+        ];
+
+        try {
+            if ($isEdit) {
+                $db->table('resources')->where('id', $id)->update($row);
+            } else {
+                $row['created_at'] = $now;
+                $db->table('resources')->insert($row);
+            }
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'error' => 'Database error: ' . $e->getMessage(), 'old' => $old];
+        }
+
+        if ($isEdit) {
+            $oldGallery = $this->decodeGallery($existing['gallery'] ?? '');
+            $keepImages = array_merge($gallery, [$imagePath]);
+            foreach (array_diff($oldGallery, $gallery) as $removedImage) {
+                if (! in_array($removedImage, $keepImages, true)) {
+                    $this->deleteLocalImage($removedImage);
+                }
+            }
+        }
+
+        return ['ok' => true, 'title' => $title];
+    }
+
+    private function isValidResourceLink(string $link): bool
+    {
+        $link = trim($link);
+        if ($link === '') {
+            return true;
+        }
+        if (preg_match('#^https?://#i', $link)) {
+            return filter_var($link, FILTER_VALIDATE_URL) !== false;
+        }
+        if (str_starts_with($link, '/')) {
+            return ! str_starts_with($link, '//') && ! preg_match('/[\r\n"\'<>]/', $link);
+        }
+        if (! preg_match('#^[A-Za-z0-9][A-Za-z0-9_\-/.]*$#', $link)) {
+            return false;
+        }
+
+        return ! str_contains($link, '..') && ! str_contains($link, '\\');
+    }
+
+    private function isValidImageReference(string $path): bool
+    {
+        $path = trim($path);
+        if ($path === '') {
+            return true;
+        }
+        if (preg_match('#^https?://#i', $path)) {
+            return filter_var($path, FILTER_VALIDATE_URL) !== false;
+        }
+        if (str_starts_with($path, '/')) {
+            return ! str_starts_with($path, '//') && ! preg_match('/[\r\n"\'<>]/', $path);
+        }
+        if (str_contains($path, '..') || str_contains($path, '\\')) {
+            return false;
+        }
+
+        return preg_match('#^[A-Za-z0-9][A-Za-z0-9_\-/\.]*$#', $path) === 1;
+    }
+
+    /**
+     * Decode a resource gallery value (JSON string or array) into a clean list of image references.
+     *
+     * @param mixed $raw
+     * @return list<string>
+     */
+    private function decodeGallery($raw): array
+    {
+        if (is_array($raw)) {
+            $items = $raw;
+        } else {
+            $decoded = json_decode((string) $raw, true);
+            $items   = is_array($decoded) ? $decoded : [];
+        }
+
+        $out = [];
+        foreach ($items as $item) {
+            $item = trim((string) $item);
+            if ($item !== '' && $this->isValidImageReference($item) && ! in_array($item, $out, true)) {
+                $out[] = $item;
+            }
+        }
+
+        return array_slice($out, 0, 10);
+    }
+
+    private function deleteLocalImage(?string $path): void
+    {
+        $path = trim((string) $path);
+        if ($path === '' || ! str_starts_with($path, 'uploads/resources/')) {
+            return;
+        }
+        $full = FCPATH . ltrim($path, '/');
+        if (is_file($full) && security_path_within_root($full, FCPATH . 'uploads/resources')) {
+            @unlink($full);
+        }
+    }
+
+    public function delete(int $id)
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $resource = resource_find($id);
+        if (! $resource) {
+            session()->setFlashdata('resource_error', 'Resource not found.');
+
+            return redirect()->to(site_url('admin/resources'));
+        }
+
+        $db = db_connect();
+        try {
+            $licenseIds = array_map(
+                static fn ($r) => (int) $r['id'],
+                $db->table('resource_licenses')->select('id')->where('resource_id', $id)->get()->getResultArray()
+            );
+            if ($licenseIds !== []) {
+                $db->table('resource_license_logs')->whereIn('license_id', $licenseIds)->delete();
+            }
+            $db->table('resource_license_logs')->where('resource_id', $id)->delete();
+            $db->table('resource_licenses')->where('resource_id', $id)->delete();
+            $db->table('resource_orders')->where('resource_id', $id)->delete();
+            $db->table('resources')->where('id', $id)->delete();
+            $this->deleteLocalImage($resource['image'] ?? '');
+            foreach ($this->decodeGallery($resource['gallery'] ?? '') as $galleryImage) {
+                if ($galleryImage !== (string) ($resource['image'] ?? '')) {
+                    $this->deleteLocalImage($galleryImage);
+                }
+            }
+            session()->setFlashdata('resource_msg', 'Resource "' . $resource['title'] . '" and its orders/licenses were deleted.');
+        } catch (\Throwable $e) {
+            session()->setFlashdata('resource_error', 'Could not delete the resource: ' . $e->getMessage());
+        }
+
+        return redirect()->to(site_url('admin/resources'));
+    }
+
+    public function toggle(int $id)
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $resource = resource_find($id);
+        if (! $resource) {
+            session()->setFlashdata('resource_error', 'Resource not found.');
+
+            return redirect()->to(site_url('admin/resources'));
+        }
+
+        $newStatus = ($resource['status'] ?? '') === 'active' ? 'inactive' : 'active';
+        db_connect()->table('resources')->where('id', $id)->update([
+            'status'     => $newStatus,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        session()->setFlashdata('resource_msg', 'Resource "' . $resource['title'] . '" is now ' . $newStatus . '.');
+
+        return redirect()->to(site_url('admin/resources'));
+    }
+
+    public function licenses()
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $db     = db_connect();
+        $search = trim((string) ($this->request->getGet('q') ?? ''));
+        $status = strtolower(trim((string) ($this->request->getGet('status') ?? '')));
+
+        $licenses = resource_all_licenses(['q' => $search, 'status' => $status]);
+
+        $stats = ['total' => 0, 'active' => 0, 'suspended' => 0, 'revoked' => 0, 'expired' => 0];
+        try {
+            foreach ($db->query('SELECT status, COUNT(*) AS c FROM resource_licenses GROUP BY status')->getResultArray() as $row) {
+                $key = strtolower((string) $row['status']);
+                $stats['total'] += (int) $row['c'];
+                if (isset($stats[$key])) {
+                    $stats[$key] = (int) $row['c'];
+                }
+            }
+        } catch (\Throwable $e) {
+            // ignore
+        }
+
+        $logs = [];
+        try {
+            $logs = $db->table('resource_license_logs l')
+                ->select('l.*, r.title AS resource_title')
+                ->join('resources r', 'r.id = l.resource_id', 'left')
+                ->orderBy('l.id', 'DESC')
+                ->limit(40)
+                ->get()
+                ->getResultArray();
+        } catch (\Throwable $e) {
+            // ignore
+        }
+
+        return $this->renderAdmin('Resource Licenses', 'admin/resources/licenses', [
+            'licenses' => $licenses,
+            'stats'    => $stats,
+            'logs'     => $logs,
+            'search'   => $search,
+            'status'   => $status,
+            'message'  => (string) session()->getFlashdata('resource_msg'),
+            'error'    => (string) session()->getFlashdata('resource_error'),
+        ]);
+    }
+
+    public function licenseCreate()
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $db        = db_connect();
+        $resources = $db->table('resources')->orderBy('display_order', 'ASC')->orderBy('id', 'DESC')->get()->getResultArray();
+
+        $error = '';
+        $old   = [
+            'resource_id'     => (int) ($this->request->getGet('resource_id') ?? 0),
+            'key_mode'        => 'generate',
+            'license_key'     => '',
+            'client_name'     => '',
+            'client_email'    => '',
+            'status'          => 'active',
+            'allowed_domain'  => '',
+            'max_activations' => 1,
+            'expiry_type'     => 'lifetime',
+            'expiry_days'     => 365,
+            'expires_at'      => '',
+            'notes'           => '',
+        ];
+
+        if ($this->request->getMethod() === 'POST') {
+            $keyMode = strtolower(trim((string) $this->request->getPost('key_mode'))) === 'manual' ? 'manual' : 'generate';
+            $old = [
+                'resource_id'     => (int) $this->request->getPost('resource_id'),
+                'key_mode'        => $keyMode,
+                'license_key'     => $keyMode === 'manual' ? strtoupper(trim((string) $this->request->getPost('license_key'))) : '',
+                'client_name'     => trim((string) $this->request->getPost('client_name')),
+                'client_email'    => trim((string) $this->request->getPost('client_email')),
+                'status'          => strtolower(trim((string) $this->request->getPost('status'))),
+                'allowed_domain'  => trim((string) $this->request->getPost('allowed_domain')),
+                'max_activations' => (int) $this->request->getPost('max_activations'),
+                'expiry_type'     => strtolower(trim((string) $this->request->getPost('expiry_type'))),
+                'expiry_days'     => (int) $this->request->getPost('expiry_days'),
+                'expires_at'      => trim((string) $this->request->getPost('expires_at')),
+                'notes'           => trim((string) $this->request->getPost('notes')),
+            ];
+
+            if (! in_array($old['status'], ['active', 'suspended', 'revoked'], true)) {
+                $old['status'] = 'active';
+            }
+            if (! in_array($old['expiry_type'], ['lifetime', 'days', 'date'], true)) {
+                $old['expiry_type'] = 'lifetime';
+            }
+            if ($old['max_activations'] < 0) {
+                $old['max_activations'] = 0;
+            }
+
+            $resource = $old['resource_id'] > 0 ? resource_find($old['resource_id']) : null;
+            if (! $resource) {
+                $error = 'Please select a valid resource.';
+            } elseif ((int) ($resource['license_enabled'] ?? 0) !== 1) {
+                $error = 'Licensing is disabled for "' . $resource['title'] . '". Enable "Generate license key automatically when purchased" on the resource first.';
+            }
+
+            if ($error === '' && $old['key_mode'] === 'manual') {
+                $key = $old['license_key'];
+                if ($key === '') {
+                    $error = 'Please enter a license key or choose auto-generate.';
+                } elseif (! preg_match('/^[A-Z0-9][A-Z0-9\-_]{5,119}$/', $key)) {
+                    $error = 'License key must be 6–120 characters using only letters (A–Z), numbers (0–9), hyphens (-) and underscores (_).';
+                } elseif ($db->table('resource_licenses')->where('license_key', $key)->get()->getRowArray()) {
+                    $error = 'This license key already exists. Please use a different key.';
+                }
+            }
+
+            if ($error === '' && $old['client_email'] !== '' && (! filter_var($old['client_email'], FILTER_VALIDATE_EMAIL) || mb_strlen($old['client_email']) > 200)) {
+                $error = 'Please enter a valid client email address.';
+            }
+
+            $expiresAt = null;
+            if ($error === '') {
+                if ($old['expiry_type'] === 'days') {
+                    if ($old['expiry_days'] < 1 || $old['expiry_days'] > 3650) {
+                        $error = 'Expiry days must be between 1 and 3650.';
+                    } else {
+                        $expiresAt = date('Y-m-d H:i:s', time() + ($old['expiry_days'] * 86400));
+                    }
+                } elseif ($old['expiry_type'] === 'date') {
+                    $dateRaw   = $old['expires_at'];
+                    $dt        = \DateTime::createFromFormat('Y-m-d', $dateRaw);
+                    $validDate = $dt && $dt->format('Y-m-d') === $dateRaw;
+                    if (! $validDate) {
+                        $error = 'Please enter a valid expiry date (YYYY-MM-DD).';
+                    } elseif ($dateRaw < date('Y-m-d')) {
+                        $error = 'Expiry date cannot be in the past.';
+                    } else {
+                        $expiresAt = $dateRaw . ' 23:59:59';
+                    }
+                }
+            }
+
+            if ($error === '') {
+                $licenseKey = $old['key_mode'] === 'manual' ? $old['license_key'] : resource_generate_license_key();
+                $now        = date('Y-m-d H:i:s');
+                $row        = [
+                    'resource_id'         => (int) $resource['id'],
+                    'order_id'            => null,
+                    'user_id'             => null,
+                    'license_key'         => $licenseKey,
+                    'client_name'         => $old['client_name'] !== '' ? mb_substr($old['client_name'], 0, 180) : null,
+                    'client_email'        => $old['client_email'] !== '' ? mb_substr($old['client_email'], 0, 200) : null,
+                    'status'              => $old['status'],
+                    'allowed_domain'      => $old['allowed_domain'] !== '' ? mb_substr($old['allowed_domain'], 0, 500) : null,
+                    'max_activations'     => (int) $old['max_activations'],
+                    'active_domains_json' => '[]',
+                    'expires_at'          => $expiresAt,
+                    'last_verified_at'    => null,
+                    'verification_count'  => 0,
+                    'notes'               => $old['notes'] !== '' ? mb_substr($old['notes'], 0, 2000) : null,
+                    'created_at'          => $now,
+                    'updated_at'          => $now,
+                ];
+
+                try {
+                    $db->table('resource_licenses')->insert($row);
+                    session()->setFlashdata('resource_msg', 'License key ' . $licenseKey . ' has been created for "' . $resource['title'] . '".');
+
+                    return redirect()->to(site_url('admin/resources/licenses'));
+                } catch (\Throwable $e) {
+                    $error = 'Database error: ' . $e->getMessage();
+                }
+            }
+        }
+
+        return $this->renderAdmin('Add License', 'admin/resources/license_form', [
+            'resources' => $resources,
+            'old'       => $old,
+            'error'     => $error,
+        ]);
+    }
+
+    public function licenseStatus(int $id)
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $status = strtolower(trim((string) $this->request->getPost('status')));
+        if (! in_array($status, ['active', 'suspended', 'revoked'], true)) {
+            session()->setFlashdata('resource_error', 'Invalid license status.');
+
+            return redirect()->to(site_url('admin/resources/licenses'));
+        }
+
+        $db = db_connect();
+        $license = $db->table('resource_licenses')->where('id', $id)->get()->getRowArray();
+        if (! $license) {
+            session()->setFlashdata('resource_error', 'License not found.');
+
+            return redirect()->to(site_url('admin/resources/licenses'));
+        }
+
+        $db->table('resource_licenses')->where('id', $id)->update([
+            'status'     => $status,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        session()->setFlashdata('resource_msg', 'License ' . $license['license_key'] . ' status changed to ' . $status . '.');
+
+        return redirect()->to(site_url('admin/resources/licenses'));
+    }
+
+    public function licenseDelete(int $id)
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $db = db_connect();
+        $license = $db->table('resource_licenses')->where('id', $id)->get()->getRowArray();
+        if (! $license) {
+            session()->setFlashdata('resource_error', 'License not found.');
+
+            return redirect()->to(site_url('admin/resources/licenses'));
+        }
+
+        $db->table('resource_license_logs')->where('license_id', $id)->delete();
+        $db->table('resource_licenses')->where('id', $id)->delete();
+        session()->setFlashdata('resource_msg', 'License ' . $license['license_key'] . ' has been deleted.');
+
+        return redirect()->to(site_url('admin/resources/licenses'));
+    }
+
+    public function apiDocs()
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        return $this->renderAdmin('Resource License API Docs', 'admin/resources/api_docs', [
+            'baseUrl' => rtrim(site_url('api/license'), '/'),
+        ]);
+    }
+}

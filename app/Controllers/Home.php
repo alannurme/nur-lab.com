@@ -4,6 +4,7 @@ namespace App\Controllers;
 
 use App\Models\BlogModel;
 use App\Models\HeroSlideModel;
+use App\Models\SaasServiceModel;
 use App\Models\ServiceModel;
 use App\Models\TeamModel;
 use App\Models\TestimonialModel;
@@ -26,19 +27,29 @@ class Home extends BaseController
             ];
         }
 
+        $homeServices = (new ServiceModel())->active(200);
+        shuffle($homeServices);
+        $homeServices = array_slice($homeServices, 0, 10);
+
+        helper('resource');
+        resource_ensure_schema();
+        $homeResources = resource_all(true, 10);
+
         $content = view('home', [
             'heroSlides'       => array_slice($heroSlides, 0, 5),
-            'services'         => (new ServiceModel())->active(6),
+            'services'         => $homeServices,
+            'homeResources'    => $homeResources,
+            'homeSaasServices' => (new SaasServiceModel())->active(5),
             'recentBlogs'      => (new BlogModel())->published(3),
             'homeTeamMembers'  => (new TeamModel())->active(4),
             'homeTestimonials' => (new TestimonialModel())->active(6),
-            'homeTools'        => (new ToolModel())->active(3),
+            'homeTools'        => (new ToolModel())->active(10),
         ]);
 
         return view('layouts/main', [
             'page'      => 'home',
             'pageTitle' => (string) setting('site_tagline', 'Your Success is Our Mission'),
-            'pageCss'   => 'home.css',
+            'pageCss'   => ['home.css', 'services.css', 'saas-service.css'],
             'content'   => $content,
         ]);
     }

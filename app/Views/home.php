@@ -162,59 +162,86 @@
             <p class="subtitle-premium">Specialized solutions crafted with precision and creativity.</p>
         </div>
 
-        <div class="services-grid">
+        <?php if (! empty($services)): ?>
+        <div class="svc-gig-grid home-services-grid">
             <?php foreach ($services as $service):
                 $isExt  = ! empty($service['external_url']);
-                $link   = $isExt ? $service['external_url'] : site_url('service/' . ($service['slug'] ?: $service['id']));
+                $link   = $isExt ? (string) $service['external_url'] : site_url('service/' . ($service['slug'] ?: $service['id']));
                 $target = $isExt ? ' target="_blank" rel="noopener"' : '';
                 $img    = ! empty($service['image']) ? media_url($service['image']) : 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&q=80&w=800';
+                $catName = trim((string) ($service['category'] ?? '')) ?: 'Other Services';
 
-                $priceLabel   = 'Starts from';
-                $priceDisplay = '';
-                if ($isExt) {
-                    $priceLabel   = 'External Link';
-                    $priceDisplay = 'Check Price';
-                } elseif (! empty($service['price']) && (float) $service['price'] > 0) {
-                    $priceDisplay = '৳' . number_format((float) $service['price']);
-                } else {
-                    $packages = ! empty($service['packages']) ? json_decode((string) $service['packages'], true) : [];
-                    if (! empty($packages)) {
-                        $prices       = array_column($packages, 'price');
-                        $priceDisplay = '৳' . number_format((float) min($prices));
-                    } else {
-                        $priceDisplay = 'Free';
+                $packages = ! empty($service['packages']) ? json_decode((string) $service['packages'], true) : [];
+                if (! is_array($packages)) {
+                    $packages = [];
+                }
+
+                $minPrice    = null;
+                $minDelivery = null;
+                foreach ($packages as $pkg) {
+                    if (isset($pkg['price']) && is_numeric($pkg['price'])) {
+                        $p = (float) $pkg['price'];
+                        if ($minPrice === null || $p < $minPrice) {
+                            $minPrice = $p;
+                        }
+                    }
+                    if (! empty($pkg['delivery']) && (int) $pkg['delivery'] > 0) {
+                        $d = (int) $pkg['delivery'];
+                        if ($minDelivery === null || $d < $minDelivery) {
+                            $minDelivery = $d;
+                        }
                     }
                 }
+                if ($minPrice === null && ! empty($service['price']) && (float) $service['price'] > 0) {
+                    $minPrice = (float) $service['price'];
+                }
+
+                if ($isExt) {
+                    $priceLabel   = 'External Resource';
+                    $priceDisplay = 'Visit Site';
+                } else {
+                    $priceLabel   = 'From';
+                    $priceDisplay = $minPrice !== null ? '৳' . number_format($minPrice) : 'Free';
+                }
             ?>
-            <div class="service-card-home reveal">
-                <div class="card-thumb-home">
-                    <span class="card-badge-home">Featured</span>
-                    <a href="<?= esc($link, 'attr') ?>"<?= $target ?> style="display: block; width: 100%; height: 100%;">
-                        <img src="<?= esc($img, 'attr') ?>" alt="<?= esc($service['title'], 'attr') ?>">
-                    </a>
-                </div>
+            <div class="svc-gig-card reveal">
+                <a href="<?= esc($link, 'attr') ?>"<?= $target ?> class="svc-gig-thumb">
+                    <img src="<?= esc($img, 'attr') ?>" alt="<?= esc($service['title'], 'attr') ?>" loading="lazy">
+                    <span class="svc-gig-cat-badge"><?= esc($catName) ?></span>
+                </a>
 
-                <div class="card-body-home">
-                    <h3 class="card-title-home">
-                        <a href="<?= esc($link, 'attr') ?>"<?= $target ?> style="color: inherit; text-decoration: none;">
-                            <?= esc($service['title']) ?>
-                        </a>
-                    </h3>
-                    <p class="card-desc-home"><?= esc($service['short_description'] ?? '') ?></p>
+                <div class="svc-gig-body">
+                    <div class="svc-gig-seller">
+                        <span class="svc-gig-avatar">NL</span>
+                        <span class="svc-gig-seller-name">NUR LAB</span>
+                        <span class="svc-gig-level">Pro</span>
+                    </div>
 
-                    <div class="card-footer-home">
-                        <div class="card-price-home">
-                            <span class="price-label-home"><?= esc($priceLabel) ?></span>
-                            <span class="price-value-home" style="<?= $isExt ? 'font-size: 1.2rem;' : '' ?>"><?= esc($priceDisplay) ?></span>
+                    <a href="<?= esc($link, 'attr') ?>"<?= $target ?> class="svc-gig-title"><?= esc($service['title']) ?></a>
+                    <p class="svc-gig-desc"><?= esc($service['short_description'] ?: ($service['description'] ?? '')) ?></p>
+
+                    <div class="svc-gig-footer">
+                        <div class="svc-gig-price">
+                            <span><?= esc($priceLabel) ?></span>
+                            <strong><?= esc($priceDisplay) ?></strong>
                         </div>
-                        <a href="<?= esc($link, 'attr') ?>"<?= $target ?> class="card-btn-home" title="View Details">
-                            <i class="fas fa-shopping-bag"></i>
-                        </a>
+                        <div class="svc-gig-delivery">
+                            <?php if ($isExt): ?>
+                                <i class="fas fa-external-link-alt"></i> External Link
+                            <?php elseif ($minDelivery !== null): ?>
+                                <i class="fas fa-clock"></i> <?= (int) $minDelivery ?> Days Delivery
+                            <?php else: ?>
+                                <i class="fas fa-bolt"></i> Fast Delivery
+                            <?php endif ?>
+                        </div>
                     </div>
                 </div>
             </div>
             <?php endforeach ?>
         </div>
+        <?php else: ?>
+            <p style="text-align: center; color: var(--text-muted);">No services available right now.</p>
+        <?php endif ?>
 
         <div style="text-align: center; margin-top: 4rem;" class="reveal">
             <a href="<?= site_url('services') ?>" class="v7-btn-premium">
@@ -225,6 +252,146 @@
         </div>
     </div>
 </section>
+
+<!-- Resources Grid -->
+<section class="services-section" style="padding-top: 0;">
+    <div class="container">
+        <div class="section-header reveal">
+            <h2 class="title-premium">Premium <span class="text-gradient">Resources</span></h2>
+            <p class="subtitle-premium">Ready-to-use digital products, scripts and templates — with optional license keys.</p>
+        </div>
+
+        <?php if (! empty($homeResources)): ?>
+        <div class="svc-gig-grid home-resources-grid">
+            <?php foreach ($homeResources as $resource):
+                $rLink  = site_url('resource/' . ($resource['slug'] ?: $resource['id']));
+                $rImg   = ! empty($resource['image']) ? media_url($resource['image']) : 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&q=80&w=800';
+                $rCat   = trim((string) ($resource['category'] ?? '')) ?: 'General';
+                $rPrice = (float) ($resource['price'] ?? 0);
+                $rLic   = (int) ($resource['license_enabled'] ?? 0) === 1;
+            ?>
+            <div class="svc-gig-card reveal">
+                <a href="<?= esc($rLink, 'attr') ?>" class="svc-gig-thumb">
+                    <img src="<?= esc($rImg, 'attr') ?>" alt="<?= esc($resource['title'], 'attr') ?>" loading="lazy">
+                    <span class="svc-gig-cat-badge"><?= esc($rCat) ?></span>
+                </a>
+
+                <div class="svc-gig-body">
+                    <div class="svc-gig-seller">
+                        <span class="svc-gig-avatar">NL</span>
+                        <span class="svc-gig-seller-name">NUR LAB</span>
+                        <span class="svc-gig-level">Pro</span>
+                    </div>
+
+                    <a href="<?= esc($rLink, 'attr') ?>" class="svc-gig-title"><?= esc($resource['title']) ?></a>
+                    <p class="svc-gig-desc"><?= esc($resource['short_description'] ?: ($resource['description'] ?? '')) ?></p>
+
+                    <div class="svc-gig-footer">
+                        <div class="svc-gig-price">
+                            <span>Price</span>
+                            <strong><?= $rPrice > 0 ? '৳' . number_format($rPrice) : 'Free' ?></strong>
+                        </div>
+                        <div class="svc-gig-delivery">
+                            <?php if ($rLic): ?>
+                                <i class="fas fa-key"></i> License Included
+                            <?php else: ?>
+                                <i class="fas fa-lock-open"></i> No License
+                            <?php endif ?>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <?php endforeach ?>
+        </div>
+        <?php else: ?>
+        <div class="svc-empty-card">
+            <i class="fas fa-cubes"></i>
+            <p>New premium resources are coming soon.<br>Visit the resources page to see everything available.</p>
+        </div>
+        <?php endif ?>
+
+        <div style="text-align: center; margin-top: 4rem;" class="reveal">
+            <a href="<?= site_url('resources') ?>" class="v7-btn-premium">
+                <span class="btn-text">VIEW ALL RESOURCES</span>
+                <span class="btn-icon"><i class="fas fa-cubes"></i></span>
+                <div class="btn-aura"></div>
+            </a>
+        </div>
+    </div>
+</section>
+
+<?php if (! empty($homeSaasServices)): ?>
+<!-- SaaS Services Section -->
+<section class="home-saas-section saas-service-page reveal" style="padding: 0 0 4rem;">
+    <div class="container">
+        <div class="section-header">
+            <h2 class="title-premium">Our <span class="text-gradient">SaaS Products</span></h2>
+            <p class="subtitle-premium">Ready-to-use SaaS solutions for your business. Click any product to open its website.</p>
+        </div>
+
+        <div class="saas-home-grid">
+            <?php foreach ($homeSaasServices as $saasItem):
+                $saasUrl = trim((string) ($saasItem['website_url'] ?? ''));
+                if ($saasUrl === '') {
+                    continue;
+                }
+                $saasImage = trim((string) ($saasItem['image'] ?? ''));
+                $saasIcon  = trim((string) ($saasItem['icon'] ?? '')) ?: 'fas fa-rocket';
+                if (! str_contains($saasIcon, 'fas ') && ! str_contains($saasIcon, 'fab ') && ! str_contains($saasIcon, 'far ')) {
+                    $saasIcon = 'fas ' . $saasIcon;
+                }
+                $saasPlan = trim((string) ($saasItem['price_label'] ?? ''));
+                $saasDesc = trim((string) ($saasItem['short_description'] ?? ''));
+                if ($saasDesc === '') {
+                    $saasDesc = 'External SaaS service. Click to open the website.';
+                }
+                $saasCat = trim((string) ($saasItem['category'] ?? '')) ?: 'SaaS Service';
+            ?>
+            <div class="saas-home-col">
+                <div class="service-card-home reveal">
+                    <div class="card-thumb-home">
+                        <span class="card-badge-home"><?= esc($saasCat) ?></span>
+                        <a href="<?= esc($saasUrl, 'attr') ?>" target="_blank" rel="noopener" class="sw-thumb-link" title="Open <?= esc($saasItem['title'] ?? '', 'attr') ?>">
+                            <?php if ($saasImage !== ''): ?>
+                                <img src="<?= esc(media_url($saasImage), 'attr') ?>" alt="<?= esc($saasItem['title'] ?? '', 'attr') ?>" loading="lazy">
+                            <?php else: ?>
+                                <span class="sw-thumb-placeholder"><i class="<?= esc($saasIcon, 'attr') ?>"></i></span>
+                            <?php endif ?>
+                        </a>
+                    </div>
+
+                    <div class="card-body-home">
+                        <h3 class="card-title-home">
+                            <a href="<?= esc($saasUrl, 'attr') ?>" target="_blank" rel="noopener" class="sw-card-title-link"><?= esc($saasItem['title'] ?? '') ?></a>
+                        </h3>
+                        <p class="card-desc-home"><?= esc($saasDesc) ?></p>
+
+                        <div class="card-footer-home">
+                            <?php if ($saasPlan !== ''): ?>
+                                <span class="sw-plan-pill"><i class="fas fa-tag"></i> <?= esc($saasPlan) ?></span>
+                            <?php else: ?>
+                                <span class="sw-plan-pill"><i class="fas fa-globe"></i> External SaaS Service</span>
+                            <?php endif ?>
+                            <a href="<?= esc($saasUrl, 'attr') ?>" target="_blank" rel="noopener" class="sw-visit-btn">
+                                Visit Website <i class="fas fa-external-link-alt"></i>
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <?php endforeach ?>
+        </div>
+
+        <div style="text-align: center; margin-top: 3rem;" class="reveal">
+            <a href="<?= site_url('saas-service') ?>" class="v7-btn-premium">
+                <span class="btn-text">VIEW ALL SAAS SERVICES</span>
+                <span class="btn-icon"><i class="fas fa-th-large"></i></span>
+                <div class="btn-aura"></div>
+            </a>
+        </div>
+    </div>
+</section>
+<?php endif ?>
 
 <!-- Process Section -->
 <section class="process-section reveal">
@@ -373,12 +540,12 @@
             <p class="subtitle-premium">Free web tools and utilities to simplify your digital workflow.</p>
         </div>
 
-        <div class="row g-4 justify-content-center">
+        <div class="home-tools-grid">
             <?php foreach ($homeTools as $tool):
                 $isExternal = ! empty($tool['external_url']);
                 $toolUrl    = $isExternal ? $tool['external_url'] : site_url('pages/tool/' . ($tool['slug'] ?: $tool['id']));
             ?>
-            <div class="col-lg-4 col-md-6">
+            <div class="home-tool-col">
                 <div class="service-card-home reveal">
                     <div class="card-thumb-home" style="height: 200px;">
                         <span class="card-badge-home">Tool</span>

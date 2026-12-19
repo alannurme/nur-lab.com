@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 
 require_once dirname(__DIR__) . '/models/SaasService.php';
 $saasServiceModel = new SaasService();

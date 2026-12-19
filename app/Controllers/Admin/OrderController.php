@@ -385,10 +385,10 @@ class OrderController extends BaseController
             'feedback'   => $feedback,
             'timesheets' => $timesheets,
             'payments'   => $payments,
-            'expenses'   => $expenses,
-            'contracts'  => $contracts,
-            'progress'   => $progress,
-            'message'    => (string) session()->getFlashdata('admin_order_msg'),
+            'expenses'          => $expenses,
+            'contracts'         => $contracts,
+            'progress'          => $progress,
+            'message'           => (string) session()->getFlashdata('admin_order_msg'),
             'error'      => (string) session()->getFlashdata('admin_order_error'),
         ]);
 

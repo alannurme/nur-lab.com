@@ -38,14 +38,15 @@ if (! str_contains($t_icon, 'fas ') && ! str_contains($t_icon, 'fab ') && ! str_
     <div class="up-tool-wrap">
         <?php
         if (! empty($tool['component_name'])) {
-            $component_path = APPPATH . 'Views/tools/' . $tool['component_name'] . '.php';
-            if (file_exists($component_path)) {
+            $component_name = preg_replace('/[^a-zA-Z0-9_\-]/', '', (string) $tool['component_name']);
+            $component_path = APPPATH . 'Views/tools/' . $component_name . '.php';
+            if ($component_name !== '' && file_exists($component_path)) {
                 include $component_path;
             } else {
                 echo '<div class="up-alert error"><i class="fas fa-triangle-exclamation"></i><span>Tool component not found.</span></div>';
             }
         } else {
-            echo $tool['content'] ?? '';
+            echo security_clean_html((string) ($tool['content'] ?? ''));
         }
         ?>
     </div>

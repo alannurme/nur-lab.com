@@ -1,0 +1,167 @@
+/* ============================================================
+   NUR LAB — Global Toast Notifications
+   Small right-side popups that slide in and auto-dismiss.
+   ============================================================ */
+
+.nur-toast-stack {
+    position: fixed;
+    top: 18px;
+    right: 18px;
+    z-index: 2147483000;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
+    width: min(340px, calc(100vw - 24px));
+    pointer-events: none;
+}
+
+.nur-toast {
+    --nur-toast-accent: #38bdf8;
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #12121c;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-left: 3px solid var(--nur-toast-accent);
+    color: #e2e8f0;
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-size: 0.81rem;
+    font-weight: 500;
+    line-height: 1.45;
+    text-align: left;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.25);
+    transform: translateX(calc(100% + 28px));
+    opacity: 0;
+    transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+    overflow: hidden;
+    pointer-events: auto;
+    box-sizing: border-box;
+}
+
+.nur-toast.is-in {
+    transform: translateX(0);
+    opacity: 1;
+}
+
+.nur-toast.is-out {
+    transform: translateX(calc(100% + 28px));
+    opacity: 0;
+}
+
+.nur-toast.type-success { --nur-toast-accent: #22c55e; }
+.nur-toast.type-error   { --nur-toast-accent: #ef4444; }
+.nur-toast.type-warning { --nur-toast-accent: #f59e0b; }
+.nur-toast.type-info    { --nur-toast-accent: #38bdf8; }
+
+.nur-toast-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    font-size: 0.72rem;
+    color: var(--nur-toast-accent);
+    background: rgba(255, 255, 255, 0.06);
+    background: color-mix(in srgb, var(--nur-toast-accent) 16%, transparent);
+}
+
+.nur-toast-body {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-top: 3px;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+}
+
+.nur-toast-close {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    opacity: 0.45;
+    font-size: 0.72rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0;
+    transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.nur-toast-close:hover {
+    opacity: 0.95;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.nur-toast-progress {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 2px;
+    width: 100%;
+    background: var(--nur-toast-accent);
+    opacity: 0.7;
+    transform-origin: left center;
+    animation: nur-toast-progress var(--nur-toast-duration, 4000ms) linear forwards;
+}
+
+.nur-toast.is-paused .nur-toast-progress {
+    animation-play-state: paused;
+}
+
+@keyframes nur-toast-progress {
+    from { transform: scaleX(1); }
+    to   { transform: scaleX(0); }
+}
+
+/* Light theme */
+html[data-theme="light"] .nur-toast {
+    background: #ffffff;
+    border-color: rgba(15, 23, 42, 0.1);
+    border-left-color: var(--nur-toast-accent);
+    color: #0f172a;
+    box-shadow: 0 16px 38px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+html[data-theme="light"] .nur-toast.type-success { --nur-toast-accent: #16a34a; }
+html[data-theme="light"] .nur-toast.type-error   { --nur-toast-accent: #dc2626; }
+html[data-theme="light"] .nur-toast.type-warning { --nur-toast-accent: #d97706; }
+html[data-theme="light"] .nur-toast.type-info    { --nur-toast-accent: #0284c7; }
+
+html[data-theme="light"] .nur-toast-icon {
+    background: rgba(15, 23, 42, 0.05);
+    background: color-mix(in srgb, var(--nur-toast-accent) 14%, transparent);
+}
+
+html[data-theme="light"] .nur-toast-close:hover {
+    background: rgba(15, 23, 42, 0.06);
+}
+
+@media (max-width: 480px) {
+    .nur-toast-stack {
+        top: 12px;
+        right: 12px;
+        width: calc(100vw - 24px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .nur-toast {
+        transition: opacity 0.2s ease;
+        transform: none;
+    }
+    .nur-toast.is-out {
+        transform: none;
+    }
+}

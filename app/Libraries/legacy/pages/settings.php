@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 
 $db = new Database();
 $conn = $db->getConnection();
@@ -19,7 +19,7 @@ try {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // 1. Handle regular text settings (including paths from picker)
     foreach ($_POST as $key => $value) {
-        if ($key !== 'submit' && !is_array($value)) { // Ensure not array
+        if ($key !== 'submit' && $key !== 'csrf_test_name' && !is_array($value)) { // Ensure not array
              // If a file was uploaded for this key, skip updating from POST (upload logic handles it)
              if (isset($_FILES[$key]) && $_FILES[$key]['error'] === UPLOAD_ERR_OK) {
                  continue;
@@ -40,27 +40,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach ($imageFields as $field) {
         if (isset($_FILES[$field]) && $_FILES[$field]['error'] === UPLOAD_ERR_OK) {
             $tmpName = $_FILES[$field]['tmp_name'];
-            $name = basename($_FILES[$field]['name']);
-            // Sanitization
-            $name = preg_replace("/[^a-zA-Z0-9._-]/", "", $name);
-            
-            $ext = pathinfo($name, PATHINFO_EXTENSION);
-            $filename = $field . '_' . time() . '.' . $ext; // Add timestamp to avoid cache issues
-            $targetPath = $uploadDir . $filename;
-            
-            // Validate image
-            $check = getimagesize($tmpName);
-            if($check !== false) {
-                 if (move_uploaded_file($tmpName, $targetPath)) {
-                     // Update DB
-                     $relativePath = 'assets/images/' . $filename;
-                     $stmt = $conn->prepare("UPDATE settings SET setting_value = ?, updated_at = CURRENT_TIMESTAMP WHERE setting_key = ?");
-                     $stmt->execute([$relativePath, $field]);
-                 } else {
-                     $error = "Failed to upload $field.";
-                 }
+
+            $uploadError = null;
+            $ext = security_validate_image_upload(
+                (string) $tmpName,
+                (string) $_FILES[$field]['name'],
+                5 * 1024 * 1024,
+                $uploadError,
+                $field === 'site_favicon' ? ['ico'] : []
+            );
+            if ($ext !== null) {
+                $filename = security_random_filename($field, $ext);
+                $targetPath = $uploadDir . $filename;
+                if (move_uploaded_file($tmpName, $targetPath)) {
+                    // Update DB
+                    $relativePath = 'assets/images/' . $filename;
+                    $stmt = $conn->prepare("UPDATE settings SET setting_value = ?, updated_at = CURRENT_TIMESTAMP WHERE setting_key = ?");
+                    $stmt->execute([$relativePath, $field]);
+                } else {
+                    $error = "Failed to upload $field.";
+                }
             } else {
-                $error = "File $field is not an image.";
+                $error = "File $field is not a valid image: " . htmlspecialchars((string) ($uploadError ?: ''), ENT_QUOTES, 'UTF-8');
             }
         }
     }

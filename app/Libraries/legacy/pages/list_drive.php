@@ -1,6 +1,10 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
+
+// Never let the browser serve a stale drive list after add/edit/delete
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
 
 $page_title = "List Drive";
 $current_page = "list_drive.php";
@@ -148,7 +152,16 @@ require_once dirname(__DIR__) . '/includes/header.php';
         </div>
     </div>
 
+    <?php if (!empty($_GET['oauth_error'])): ?>
+    <div style="background: rgba(var(--danger-rgb),0.1); color: var(--danger); padding: 0.85rem 1rem; border-radius: 10px; border: 1px solid rgba(var(--danger-rgb),0.2); font-size: 0.88rem; margin-bottom: 1.25rem; display: flex; align-items: center; gap: 10px;">
+        <i class="fas fa-exclamation-triangle"></i> <?php echo htmlspecialchars((string) $_GET['oauth_error']); ?>
+    </div>
+    <?php endif; ?>
+
     <!-- Mapped Drives Table -->
+    <div id="drive-delete-status" style="display:none; background: rgba(var(--warning-rgb, 245, 158, 11), 0.12); color: #fbbf24; padding: 0.75rem 1rem; border-radius: 10px; border: 1px solid rgba(245, 158, 11, 0.25); font-size: 0.88rem; margin-bottom: 1rem; align-items: center; gap: 10px;">
+        <i class="fas fa-spinner fa-spin"></i> <span id="drive-delete-status-text">Removing drive and its indexed files, please wait...</span>
+    </div>
     <div class="data-table-container reveal">
         <table class="admin-table">
             <thead>
@@ -171,17 +184,19 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     </tr>
                 <?php else: ?>
                     <?php foreach ($drives as $d): 
-                        $config = json_decode($d['config'], true);
+                        $config = json_decode($d['config'], true) ?: [];
                         $details = '-';
                         if ($d['type'] === 'ftp' || $d['type'] === 'sftp') {
                             $details = htmlspecialchars($config['host'] ?? '') . ':' . htmlspecialchars($config['port'] ?? '');
                         } elseif ($d['type'] === 'network_map') {
                             $details = htmlspecialchars($config['path'] ?? '');
                         } else {
-                            $details = 'OAuth Verified Token';
+                            $email = $config['connected_email'] ?? '';
+                            $isConnected = !empty($config['access_token']) || !empty($config['refresh_token']);
+                            $details = $isConnected ? ('Connected' . ($email !== '' ? ': ' . htmlspecialchars($email) : '')) : 'Not connected';
                         }
                     ?>
-                        <tr>
+                        <tr id="drive-row-<?php echo intval($d['id']); ?>" data-drive-id="<?php echo intval($d['id']); ?>">
                             <td style="font-weight: 700; font-size: 0.95rem;">
                                 <i class="fas <?php 
                                     echo $d['type'] === 'google_drive' ? 'fa-brands fa-google-drive text-primary' : 
@@ -204,10 +219,13 @@ require_once dirname(__DIR__) . '/includes/header.php';
                             <td class="opacity-50 small"><?php echo date('M d, Y', strtotime($d['created_at'])); ?></td>
                             <td style="text-align: right;">
                                 <div class="d-flex gap-2 justify-content-end">
+                                    <?php if ($d['type'] === 'google_drive' || $d['type'] === 'dropbox'): ?>
+                                    <a href="../../backend/api/drive.php?action=oauth_start&id=<?php echo $d['id']; ?>" class="btn-circle text-primary" title="<?php echo (!empty($config['access_token']) || !empty($config['refresh_token'])) ? 'Reconnect OAuth Account' : 'Connect OAuth Account'; ?>"><i class="fas fa-plug"></i></a>
+                                    <?php endif; ?>
                                     <button onclick="syncDrive(<?php echo $d['id']; ?>, this)" class="btn-circle text-info" title="Sync/Reload Drive"><i class="fas fa-sync"></i></button>
                                     <a href="manage_drive.php?drive_id=<?php echo $d['id']; ?>" class="btn-circle" title="Explore Files"><i class="fas fa-folder-open"></i></a>
                                     <a href="edit_drive.php?id=<?php echo $d['id']; ?>" class="btn-circle" style="color: var(--primary-light);" title="Edit Connection"><i class="fas fa-pencil-alt"></i></a>
-                                    <button onclick="deleteDrive(<?php echo $d['id']; ?>)" class="btn-circle text-danger" title="Remove Mapped Drive"><i class="fas fa-trash-alt"></i></button>
+                                    <button onclick="deleteDrive(<?php echo $d['id']; ?>, this)" class="btn-circle text-danger" title="Remove Mapped Drive"><i class="fas fa-trash-alt"></i></button>
                                 </div>
                             </td>
                         </tr>
@@ -279,24 +297,84 @@ function pollDriveSync(id, onDone, onError, attempts = 0) {
     });
 }
 
-function deleteDrive(id) {
+function deleteDrive(id, btn) {
     if (!confirm('Are you sure you want to remove this mapped drive connection?')) return;
+
+    const icon = btn ? btn.querySelector('i') : null;
+    const statusBox = document.getElementById('drive-delete-status');
+    const statusText = document.getElementById('drive-delete-status-text');
+    if (btn) {
+        btn.disabled = true;
+        if (icon) {
+            icon.className = 'fas fa-spinner fa-spin';
+        }
+    }
+    if (statusBox) {
+        if (statusText) {
+            statusText.textContent = 'Removing drive and its indexed files, please wait...';
+        }
+        statusBox.style.display = 'flex';
+    }
+    window.driveDeleteInProgress = true;
+
+    const restore = () => {
+        window.driveDeleteInProgress = false;
+        if (btn) {
+            btn.disabled = false;
+            if (icon) {
+                icon.className = 'fas fa-trash-alt';
+            }
+        }
+        if (statusBox) {
+            statusBox.style.display = 'none';
+        }
+    };
 
     fetch('../../backend/api/drive.php', {
         method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: `action=delete_drive&id=${id}`
+        body: `action=delete_drive&id=${encodeURIComponent(id)}`
     })
-    .then(res => res.json())
-    .then(data => {
-        if (data.success) {
-            alert('Drive connection removed successfully!');
-            window.location.reload();
-        } else {
-            alert('Failed to delete connection: ' + data.error);
+    .then(res => res.text().then(text => {
+        let data = null;
+        try { data = JSON.parse(text); } catch (e) {}
+        if (!data) {
+            throw new Error('Unexpected server response (HTTP ' + res.status + ').');
         }
+        return data;
+    }))
+    .then(data => {
+        if (!data.success) {
+            restore();
+            alert('Failed to delete connection: ' + (data.error || 'Unknown error'));
+            return;
+        }
+        // Remove the row immediately so the UI never looks stuck
+        const row = document.getElementById('drive-row-' + id) || (btn ? btn.closest('tr') : null);
+        if (row) {
+            row.remove();
+        }
+        const tbody = document.querySelector('.admin-table tbody');
+        if (tbody && !tbody.querySelector('tr')) {
+            tbody.innerHTML = '<tr><td colspan="6" class="text-center py-5"><i class="fas fa-hard-drive fa-3x mb-3 opacity-20"></i><p class="opacity-50">No connections mapped yet. Click "Add New Drive" to configure!</p></td></tr>';
+        }
+        restore();
+        alert('Drive connection removed successfully!');
+    })
+    .catch(err => {
+        restore();
+        alert('Failed to delete connection: ' + (err && err.message ? err.message : 'Network error. Please try again.'));
     });
 }
+
+window.addEventListener('beforeunload', function (e) {
+    if (window.driveDeleteInProgress) {
+        e.preventDefault();
+        e.returnValue = '';
+    }
+});
 </script>
 
 <?php require_once dirname(__DIR__) . '/includes/footer.php'; ?>

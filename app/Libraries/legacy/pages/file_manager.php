@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 
 $page_title = "File Manager";
 $current_page = "file_manager.php";
@@ -16,45 +16,48 @@ $fieldId = isset($_GET['field_id']) ? htmlspecialchars($_GET['field_id']) : '';
 // Handle Upload
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_FILES['file'])) {
     if (!file_exists($uploadDir)) {
-        mkdir($uploadDir, 0777, true);
+        mkdir($uploadDir, 0755, true);
     }
-    
+
     $file = $_FILES['file'];
     if ($file['error'] === UPLOAD_ERR_OK) {
-        $name = basename($file['name']);
-        // Basic sanitization
-        $name = preg_replace("/[^a-zA-Z0-9._-]/", "", $name);
-        $targetPath = $uploadDir . $name;
-        
-        $check = getimagesize($file['tmp_name']);
-        if($check !== false) {
+        $uploadError = null;
+        $ext = security_validate_image_upload(
+            (string) $file['tmp_name'],
+            (string) $file['name'],
+            5 * 1024 * 1024,
+            $uploadError
+        );
+        if ($ext !== null) {
+            $name = security_random_filename('img', $ext);
+            $targetPath = $uploadDir . $name;
             if (move_uploaded_file($file['tmp_name'], $targetPath)) {
-                $message = "File uploaded successfully: $name";
+                $message = "File uploaded successfully: " . htmlspecialchars($name, ENT_QUOTES, 'UTF-8');
             } else {
                 $error = "Failed to move uploaded file.";
             }
         } else {
-            $error = "File is not an image.";
+            $error = htmlspecialchars((string) ($uploadError ?: 'File is not a valid image.'), ENT_QUOTES, 'UTF-8');
         }
     }
 }
 
-// Handle Delete
-if (isset($_GET['delete'])) {
-    $fileToDelete = basename($_GET['delete']);
+// Handle Delete (POST only)
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete'])) {
+    $fileToDelete = basename((string) $_POST['delete']);
     $fullPath = $uploadDir . $fileToDelete;
-    if (file_exists($fullPath) && is_file($fullPath)) {
+    if ($fileToDelete !== '' && file_exists($fullPath) && is_file($fullPath) && security_path_within_root($fullPath, $uploadDir)) {
         unlink($fullPath);
         $message = "File deleted successfully.";
         // Persist picker params
         $redirectUrl = 'file_manager.php';
-        if (isset($_GET['picker'])) {
-            $redirectUrl .= '?picker=true&field_id=' . htmlspecialchars($_GET['field_id']);
+        if (isset($_POST['picker'])) {
+            $redirectUrl .= '?picker=true&field_id=' . urlencode((string) ($_POST['field_id'] ?? ''));
             if ($isEmbed) {
                 $redirectUrl .= '&embed=1';
             }
         }
-        echo "<script>window.location.href='$redirectUrl';</script>";
+        echo "<script>window.location.href=" . json_encode($redirectUrl) . ";</script>";
         exit;
     }
 }
@@ -75,6 +78,7 @@ if (file_exists($uploadDir)) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?php echo htmlspecialchars((string) (function_exists('csrf_hash') ? csrf_hash() : ''), ENT_QUOTES, 'UTF-8'); ?>">
     <title><?php echo $page_title; ?> - Admin Panel</title>
     
     <?php if ($favicon = getSetting('site_favicon')): ?>
@@ -83,6 +87,7 @@ if (file_exists($uploadDir)) {
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="<?php echo ADMIN_URL; ?>/css/admin-style.css">
+    <script src="<?php echo SITE_URL; ?>/assets/js/csrf.js"></script>
     <style>
         /* CORONA Modern Dark Theme Realignment */
         .file-grid {
@@ -208,30 +213,32 @@ if (file_exists($uploadDir)) {
             <?php foreach ($files as $file): 
                 $fileUrl = $webPath . $file;
                 $relativePath = 'assets/images/' . $file;
+                $fileSafe = htmlspecialchars($file, ENT_QUOTES, 'UTF-8');
             ?>
-            <div class="file-item" onclick="<?php echo $isPicker ? "selectFile('$relativePath', '$fileUrl')" : ""; ?>">
+            <div class="file-item" onclick="<?php echo $isPicker ? 'selectFile(' . htmlspecialchars(json_encode($relativePath), ENT_QUOTES, 'UTF-8') . ', ' . htmlspecialchars(json_encode($fileUrl), ENT_QUOTES, 'UTF-8') . ')' : ''; ?>">
                 <div class="file-preview">
-                    <img src="<?php echo $fileUrl; ?>" alt="<?php echo $file; ?>">
+                    <img src="<?php echo htmlspecialchars($fileUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="<?php echo $fileSafe; ?>">
                 </div>
                 <div class="file-actions">
-                    <span class="file-name" title="<?php echo $file; ?>"><?php echo $file; ?></span>
+                    <span class="file-name" title="<?php echo $fileSafe; ?>"><?php echo $fileSafe; ?></span>
                     <div style="display: flex; gap: 0.5rem;" onclick="event.stopPropagation()">
                         <?php if(!$isPicker): ?>
-                        <button class="btn-sm-icon btn-copy" onclick="copyUrl('<?php echo $fileUrl; ?>')" title="Copy URL">
+                        <button class="btn-sm-icon btn-copy" onclick="copyUrl(<?php echo htmlspecialchars(json_encode($fileUrl), ENT_QUOTES, 'UTF-8'); ?>)" title="Copy URL">
                             <i class="fas fa-link"></i>
                         </button>
                         <?php endif; ?>
                         
-                        <?php 
-                        $deleteLink = "?delete=$file";
-                        if ($isPicker) {
-                            $deleteLink .= "&picker=true&field_id=$fieldId";
-                            if ($isEmbed) $deleteLink .= "&embed=1";
-                        }
-                        ?>
-                        <a href="<?php echo $deleteLink; ?>" class="btn-sm-icon btn-delete" onclick="return confirm('Delete this file?')" title="Delete">
-                            <i class="fas fa-trash"></i>
-                        </a>
+                        <form method="post" style="display:inline;" onsubmit="return confirm('Delete this file?')">
+                            <input type="hidden" name="delete" value="<?php echo $fileSafe; ?>">
+                            <?php if ($isPicker): ?>
+                                <input type="hidden" name="picker" value="true">
+                                <input type="hidden" name="field_id" value="<?php echo htmlspecialchars($fieldId, ENT_QUOTES, 'UTF-8'); ?>">
+                                <?php if ($isEmbed): ?><input type="hidden" name="embed" value="1"><?php endif; ?>
+                            <?php endif; ?>
+                            <button type="submit" class="btn-sm-icon btn-delete" title="Delete">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </form>
                     </div>
                 </div>
                 <?php if($isPicker): ?>
@@ -275,5 +282,7 @@ if (file_exists($uploadDir)) {
     }
     <?php endif; ?>
     </script>
+<?php $toastJsV = @filemtime(LEGACY_PUBLIC . 'assets/js/toast.js') ?: time(); ?>
+<script src="<?php echo SITE_URL; ?>/assets/js/toast.js?v=<?php echo $toastJsV; ?>"></script>
 </body>
 </html>

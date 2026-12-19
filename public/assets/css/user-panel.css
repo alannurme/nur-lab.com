@@ -968,6 +968,9 @@ body.up-auth-body {
     object-fit: cover;
     display: block;
 }
+.up-gallery-grid--contain img {
+    object-fit: contain;
+}
 .up-docs-list {
     display: flex;
     flex-wrap: wrap;
@@ -2015,8 +2018,10 @@ body.up-auth-body {
     grid-template-columns: minmax(0, 1.65fr) minmax(280px, 1fr);
     gap: 18px;
     margin-top: 18px;
-    align-items: start;
+    align-items: stretch;
 }
+.up-dash-grid > .up-card { margin-top: 0; display: flex; flex-direction: column; min-width: 0; }
+.up-dash-wide { grid-column: 1 / -1; }
 .up-dash-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .up-dash-col .up-card { margin-top: 0; }
 
@@ -2110,7 +2115,7 @@ body.up-auth-body {
 }
 .up-dash-tools-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
     gap: 12px;
 }
 .up-dash-tool {
@@ -3237,5 +3242,555 @@ body.up-auth-body {
         justify-content: space-between;
         padding-top: 8px;
         border-top: 1px dashed rgba(255, 255, 255, 0.08);
+    }
+}
+
+
+/* ==========================================================
+   USER PANEL — THEME TOGGLE & LIGHT MODE
+   ========================================================== */
+.panel-theme-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: none;
+    background: transparent;
+    color: var(--sb-muted);
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: all 0.18s ease;
+}
+.panel-theme-btn:hover {
+    background: var(--sb-hover-bg);
+    color: #fff;
+}
+.theme-icon-moon { display: none; }
+html[data-theme="light"] .theme-icon-sun { display: none; }
+html[data-theme="light"] .theme-icon-moon { display: inline-block; }
+
+html[data-theme="light"] {
+    --sb-bg: #ffffff;
+    --sb-rail-bg: #f1f5f9;
+    --sb-panel-bg: #ffffff;
+    --sb-border: rgba(15, 23, 42, 0.08);
+    --sb-text: #475569;
+    --sb-muted: #64748b;
+    --sb-active-bg: rgba(220, 38, 38, 0.10);
+    --sb-hover-bg: rgba(15, 23, 42, 0.05);
+    --up-bg: #f4f6fb;
+    --up-card: #ffffff;
+    --up-border: #e2e8f0;
+    --up-text: #0f172a;
+    --up-muted: #64748b;
+}
+
+html[data-theme="light"] body.up-body {
+    background: var(--up-bg);
+    color: var(--up-text);
+}
+
+html[data-theme="light"] .mobile-topbar {
+    background: #ffffff;
+    border-bottom: 1px solid #e2e8f0;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+html[data-theme="light"] .mobile-brand,
+html[data-theme="light"] .panel-title,
+html[data-theme="light"] .up-header h1,
+html[data-theme="light"] .up-stat-value,
+html[data-theme="light"] .up-card-head h2,
+html[data-theme="light"] .profile-name {
+    color: #0f172a;
+}
+
+html[data-theme="light"] .rail-logo {
+    background: #e2e8f0;
+}
+html[data-theme="light"] .rail-item:hover,
+html[data-theme="light"] .panel-theme-btn:hover,
+html[data-theme="light"] .panel-collapse-btn:hover,
+html[data-theme="light"] .panel-grid-btn:hover {
+    color: #0f172a;
+}
+html[data-theme="light"] .nav-item.active,
+html[data-theme="light"] .nav-subitem.active,
+html[data-theme="light"] .rail-item.active {
+    color: #dc2626;
+}
+html[data-theme="light"] .profile-more-menu {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+}
+html[data-theme="light"] .profile-menu-item {
+    color: #1e293b;
+}
+html[data-theme="light"] .profile-menu-item:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+html[data-theme="light"] .up-card,
+html[data-theme="light"] .up-stat {
+    background: #ffffff;
+    border-color: #e2e8f0;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+}
+html[data-theme="light"] .up-table th {
+    background: #f8fafc;
+    color: #475569;
+    border-bottom-color: #e2e8f0;
+}
+html[data-theme="light"] .up-table td {
+    color: #0f172a;
+    border-bottom-color: #e2e8f0;
+}
+html[data-theme="light"] .up-table tbody tr:hover td {
+    background: #f8fafc;
+}
+html[data-theme="light"] .up-pm-input,
+html[data-theme="light"] .up-pm-secret,
+html[data-theme="light"] .up-pm-ghost,
+html[data-theme="light"] .up-pm-cat,
+html[data-theme="light"] .up-orders-search input,
+html[data-theme="light"] .up-orders-pill,
+html[data-theme="light"] input.form-control,
+html[data-theme="light"] select.form-control,
+html[data-theme="light"] textarea.form-control {
+    background: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+}
+html[data-theme="light"] .up-pm-icon-btn {
+    color: #475569;
+}
+html[data-theme="light"] .up-pm-icon-btn:hover {
+    color: #0f172a;
+}
+
+
+/* ---------- Extended Light Mode Overrides (All User Panel Pages) ---------- */
+html[data-theme="light"] .sidebar-nav::-webkit-scrollbar-thumb {
+    background: rgba(15, 23, 42, 0.16);
+}
+html[data-theme="light"] .sidebar-nav .nav-item:hover,
+html[data-theme="light"] .sidebar-nav .nav-item:hover i:first-child,
+html[data-theme="light"] .sidebar-nav .nav-subitem:hover,
+html[data-theme="light"] .sidebar-nav .has-submenu.open > .nav-toggle,
+html[data-theme="light"] .sidebar-nav .has-submenu.open > .nav-toggle i:first-child,
+html[data-theme="light"] .sidebar-nav .has-submenu.open > .nav-toggle .nav-arrow,
+html[data-theme="light"] .profile-more:hover,
+html[data-theme="light"] .profile-more[aria-expanded="true"] {
+    color: #0f172a;
+}
+html[data-theme="light"] .sidebar-nav .nav-item.active i:first-child,
+html[data-theme="light"] .sidebar-nav .nav-subitem.active i:first-child {
+    color: #dc2626;
+}
+html[data-theme="light"] .status-dot {
+    background: #ffffff;
+}
+
+/* Cards, containers, panels, modals */
+html[data-theme="light"] .up-auth-card,
+html[data-theme="light"] .up-item-card,
+html[data-theme="light"] .up-modal-card,
+html[data-theme="light"] .up-tool-wrap,
+html[data-theme="light"] .up-dash-service,
+html[data-theme="light"] .up-dash-tool,
+html[data-theme="light"] .up-dash-support-item,
+html[data-theme="light"] .up-recent-item,
+html[data-theme="light"] .up-od-invoice,
+html[data-theme="light"] .up-od-task,
+html[data-theme="light"] .up-od-extra,
+html[data-theme="light"] .up-pkg-card,
+html[data-theme="light"] .up-extra-card,
+html[data-theme="light"] .up-req-item,
+html[data-theme="light"] .up-faq-item,
+html[data-theme="light"] .up-spec-item {
+    background: #ffffff;
+    border-color: #e2e8f0;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+html[data-theme="light"] .up-recent-item:hover,
+html[data-theme="light"] .up-od-invoice:hover,
+html[data-theme="light"] .up-dash-service:hover,
+html[data-theme="light"] .up-dash-tool:hover {
+    background: #f8fafc;
+    border-color: #cbd5e1;
+}
+
+/* Sub-surfaces / inset boxes */
+html[data-theme="light"] .up-item-thumb,
+html[data-theme="light"] .up-detail-image,
+html[data-theme="light"] .up-video-wrap,
+html[data-theme="light"] .up-gallery-grid a,
+html[data-theme="light"] .up-gig-thumb,
+html[data-theme="light"] .up-gig-detail-image,
+html[data-theme="light"] .up-dash-service-thumb,
+html[data-theme="light"] .up-pkg-summary,
+html[data-theme="light"] .up-od-detail-item,
+html[data-theme="light"] .up-od-brief,
+html[data-theme="light"] .up-od-progress-bar,
+html[data-theme="light"] .up-dash-progress-bar,
+html[data-theme="light"] .up-dash-status-bar,
+html[data-theme="light"] .up-od-step-dot,
+html[data-theme="light"] .up-od-activity-icon {
+    background: #f1f5f9;
+    border-color: #e2e8f0;
+}
+html[data-theme="light"] .up-od-step.is-done .up-od-step-dot,
+html[data-theme="light"] .up-od-check.checked {
+    background: #10b981;
+    color: #ffffff;
+    border-color: #10b981;
+}
+html[data-theme="light"] .up-od-activity::before {
+    background: #e2e8f0;
+}
+
+/* Badges, pills, tags, buttons */
+html[data-theme="light"] .up-badge,
+html[data-theme="light"] .up-item-badge,
+html[data-theme="light"] .up-detail-tag,
+html[data-theme="light"] .up-gig-pill,
+html[data-theme="light"] .up-gig-pill span,
+html[data-theme="light"] .up-orders-pill,
+html[data-theme="light"] .up-orders-pill span,
+html[data-theme="light"] .up-od-tag,
+html[data-theme="light"] .up-od-count,
+html[data-theme="light"] .up-recent-id,
+html[data-theme="light"] .up-stat-icon,
+html[data-theme="light"] .up-btn.ghost,
+html[data-theme="light"] .up-dash-btn,
+html[data-theme="light"] .up-item-link,
+html[data-theme="light"] .up-modal-close,
+html[data-theme="light"] .up-od-invoice-btn.view {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #1e293b;
+}
+html[data-theme="light"] .up-gig-pill.active,
+html[data-theme="light"] .up-orders-pill.active {
+    background: #dc2626;
+    border-color: #dc2626;
+    color: #ffffff;
+}
+html[data-theme="light"] .up-gig-pill.active span,
+html[data-theme="light"] .up-orders-pill.active span {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+}
+html[data-theme="light"] .up-btn.ghost:hover,
+html[data-theme="light"] .up-dash-btn:hover,
+html[data-theme="light"] .up-item-link:hover,
+html[data-theme="light"] .up-modal-close:hover,
+html[data-theme="light"] .up-od-invoice-btn.view:hover,
+html[data-theme="light"] .up-gig-pill:hover,
+html[data-theme="light"] .up-orders-pill:hover {
+    background: #e2e8f0;
+    color: #0f172a;
+}
+
+/* Inputs & selects */
+html[data-theme="light"] .up-field input,
+html[data-theme="light"] .up-field select,
+html[data-theme="light"] .up-field textarea,
+html[data-theme="light"] .up-gig-search input,
+html[data-theme="light"] .up-orders-search input {
+    background: #ffffff;
+    border-color: #cbd5e1;
+    color: #0f172a;
+}
+html[data-theme="light"] .up-field label {
+    color: #334155;
+}
+
+/* Typography overrides */
+html[data-theme="light"] .up-table .up-strong,
+html[data-theme="light"] .up-profile-meta h2,
+html[data-theme="light"] .up-auth-logo h1,
+html[data-theme="light"] .up-item-title,
+html[data-theme="light"] .up-item-price span:last-child,
+html[data-theme="light"] .up-spec-value,
+html[data-theme="light"] .up-extra-head strong,
+html[data-theme="light"] .up-req-question,
+html[data-theme="light"] .up-pkg-name,
+html[data-theme="light"] .up-pkg-price,
+html[data-theme="light"] .up-faq-item summary,
+html[data-theme="light"] .up-modal-head h3,
+html[data-theme="light"] .up-pkg-summary strong,
+html[data-theme="light"] .up-payment-box strong,
+html[data-theme="light"] .up-gig-seller-name,
+html[data-theme="light"] .up-gig-title,
+html[data-theme="light"] .up-gig-price strong,
+html[data-theme="light"] .up-gig-detail-title,
+html[data-theme="light"] .up-gig-section h2,
+html[data-theme="light"] .up-pkg-panel-head strong,
+html[data-theme="light"] .up-pkg-panel-price,
+html[data-theme="light"] .up-gig-trust strong,
+html[data-theme="light"] .up-order-id,
+html[data-theme="light"] .up-order-amount,
+html[data-theme="light"] .up-orders-no-results strong,
+html[data-theme="light"] .up-orders-empty h2,
+html[data-theme="light"] .up-dash-hero-info h2,
+html[data-theme="light"] .up-dash-progress-head strong,
+html[data-theme="light"] .up-dash-status-head strong,
+html[data-theme="light"] .up-dash-service-title,
+html[data-theme="light"] .up-dash-service-price strong,
+html[data-theme="light"] .up-dash-tool-title,
+html[data-theme="light"] .up-dash-support-text strong,
+html[data-theme="light"] .up-recent-service,
+html[data-theme="light"] .up-recent-price,
+html[data-theme="light"] .up-recent-empty strong,
+html[data-theme="light"] .up-od-hero-title,
+html[data-theme="light"] .up-od-hero-price strong,
+html[data-theme="light"] .up-od-progress-head strong,
+html[data-theme="light"] .up-od-detail-item strong,
+html[data-theme="light"] .up-od-empty strong,
+html[data-theme="light"] .up-od-task-title,
+html[data-theme="light"] .up-od-extra-head strong,
+html[data-theme="light"] .up-od-summary > div strong,
+html[data-theme="light"] .up-od-summary .up-od-summary-total,
+html[data-theme="light"] .up-od-summary .up-od-summary-total strong,
+html[data-theme="light"] .up-od-summary-meta > div strong,
+html[data-theme="light"] .up-od-activity-actor,
+html[data-theme="light"] .up-od-invoice-head strong,
+html[data-theme="light"] .up-od-invoice-amount {
+    color: #0f172a;
+}
+
+html[data-theme="light"] .up-detail-features li,
+html[data-theme="light"] .up-pkg-summary div,
+html[data-theme="light"] .up-pkg-meta,
+html[data-theme="light"] .up-pkg-features li,
+html[data-theme="light"] .up-gig-text,
+html[data-theme="light"] .up-order-pay-method,
+html[data-theme="light"] .up-dash-status-head,
+html[data-theme="light"] .up-od-activity-action,
+html[data-theme="light"] .up-od-activity-body p {
+    color: #475569;
+}
+
+html[data-theme="light"] .up-pkg-tab:hover,
+html[data-theme="light"] .up-pkg-tab.active,
+html[data-theme="light"] .up-order-open:hover {
+    color: #0f172a;
+}
+html[data-theme="light"] .up-dash-btn.primary,
+html[data-theme="light"] .up-dash-btn.primary:hover,
+html[data-theme="light"] .up-btn {
+    background: linear-gradient(135deg, #dc2626, #991b1b);
+    border-color: transparent;
+    color: #ffffff;
+}
+html[data-theme="light"] .up-dash-hero {
+    background: linear-gradient(135deg, #ffffff 0%, #f8fafc 60%, #fef2f2 100%);
+    border-color: #e2e8f0;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
+}
+
+/* ---------- Remaining User Panel Light Mode Polish ---------- */
+html[data-theme="light"] .up-card.up-od-hero {
+    background: radial-gradient(circle at 0% 0%, rgba(220, 38, 38, 0.06), transparent 42%),
+                radial-gradient(circle at 100% 0%, rgba(56, 189, 248, 0.06), transparent 40%),
+                #ffffff;
+    border-color: #e2e8f0;
+}
+html[data-theme="light"] .up-pkg-card.popular {
+    background: linear-gradient(180deg, rgba(56, 189, 248, 0.08), #ffffff);
+    border-color: rgba(2, 132, 199, 0.45);
+}
+html[data-theme="light"] .up-od-hero-icon {
+    background: linear-gradient(135deg, rgba(220, 38, 38, 0.12), rgba(220, 38, 38, 0.05));
+    color: #dc2626;
+}
+html[data-theme="light"] .up-od-task-edit .up-od-form {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+}
+html[data-theme="light"] .up-item-footer,
+html[data-theme="light"] .up-gig-footer,
+html[data-theme="light"] .up-od-block,
+html[data-theme="light"] .up-od-comment-form,
+html[data-theme="light"] .up-od-invoice-side {
+    border-color: #e2e8f0;
+}
+
+
+/* Logout POST forms */
+.logout-form { margin: 0; padding: 0; }
+button.rail-item,
+button.nav-item,
+button.profile-menu-item {
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    cursor: pointer;
+    text-align: left;
+    appearance: none;
+    -webkit-appearance: none;
+}
+button.rail-item { padding: 0; }
+button.nav-item,
+button.profile-menu-item { width: 100%; }
+
+/* ============================================
+   GALLERY LIGHTBOX (popup viewer with prev/next)
+   ============================================ */
+.glb-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 56px 76px;
+    background: rgba(5, 6, 8, 0.93);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.2s ease, visibility 0.2s ease;
+}
+
+.glb-overlay.glb-open {
+    opacity: 1;
+    visibility: visible;
+}
+
+.glb-stage {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+}
+
+.glb-img {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 10px;
+    background: #0e0f11;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.65);
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+.glb-close {
+    position: absolute;
+    top: 18px;
+    right: 22px;
+    z-index: 2;
+    width: 42px;
+    height: 42px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 50%;
+    background: rgba(20, 22, 26, 0.85);
+    color: #fff;
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.glb-close:hover {
+    background: #e11d2e;
+    transform: scale(1.06);
+}
+
+.glb-nav {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 2;
+    width: 46px;
+    height: 46px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 50%;
+    background: rgba(20, 22, 26, 0.85);
+    color: #fff;
+    font-size: 17px;
+    cursor: pointer;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.glb-nav:hover {
+    background: #e11d2e;
+}
+
+.glb-prev {
+    left: 18px;
+}
+
+.glb-next {
+    right: 18px;
+}
+
+.glb-prev:hover {
+    transform: translateY(-50%) translateX(-2px);
+}
+
+.glb-next:hover {
+    transform: translateY(-50%) translateX(2px);
+}
+
+.glb-counter {
+    position: absolute;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    padding: 5px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(20, 22, 26, 0.85);
+    color: #e5e7eb;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+.glb-overlay.glb-single .glb-nav {
+    display: none;
+}
+
+@media (max-width: 640px) {
+    .glb-overlay {
+        padding: 64px 12px 56px;
+    }
+
+    .glb-nav {
+        width: 38px;
+        height: 38px;
+        font-size: 14px;
+    }
+
+    .glb-prev {
+        left: 8px;
+    }
+
+    .glb-next {
+        right: 8px;
+    }
+
+    .glb-close {
+        top: 12px;
+        right: 12px;
+        width: 38px;
+        height: 38px;
     }
 }

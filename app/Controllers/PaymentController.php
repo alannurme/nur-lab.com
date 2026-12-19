@@ -11,8 +11,14 @@ class PaymentController extends BaseController
      */
     public function paymentReturn()
     {
-        // Admin ৳10 test payment return
+        $viewerId   = (int) (session('user_id') ?? 0);
+        $viewerRole = (string) (session('role') ?? '');
+
+        // Admin ৳10 test payment return (admin only)
         if ((string) ($this->request->getGet('test') ?? '') === '1') {
+            if ($viewerRole !== 'admin') {
+                return $this->renderResult(false, 'Not Allowed', 'This test payment page is only available to administrators.', null);
+            }
             $ppId = trim((string) ($this->request->getGet('transaction_ref') ?? $this->request->getGet('pp_id') ?? ''));
             if ($ppId === '' || ! PipraPay::isEnabled()) {
                 return $this->renderResult(false, 'Test Payment Pending', 'No payment reference found. Please try again from the Payment Gateway page.', null);
@@ -39,11 +45,23 @@ class PaymentController extends BaseController
             return $this->renderResult(false, 'Test Payment ' . ucfirst($status !== '' ? $status : 'Pending'), 'Test payment status: ' . ($status !== '' ? $status : 'pending') . '. Complete the payment on PipraPay to confirm the gateway.', $testOrder);
         }
 
+        $resourceOrderId = (int) ($this->request->getGet('resource_order_id') ?? 0);
+        if ($resourceOrderId > 0) {
+            return $this->handleResourceOrderReturn($resourceOrderId);
+        }
+
         $orderId = (int) ($this->request->getGet('order_id') ?? 0);
         $db      = db_connect();
         $order   = $orderId > 0 ? $db->table('service_orders')->where('id', $orderId)->get()->getRowArray() : null;
 
         if (! $order) {
+            return $this->renderResult(false, 'Order Not Found', 'We could not find this order.', null);
+        }
+
+        // Only the order owner (or an admin) may view/confirm the payment result.
+        $ownsOrder = $viewerRole === 'admin'
+            || ($viewerId > 0 && (int) ($order['user_id'] ?? 0) === $viewerId);
+        if (! $ownsOrder) {
             return $this->renderResult(false, 'Order Not Found', 'We could not find this order.', null);
         }
 
@@ -104,6 +122,23 @@ class PaymentController extends BaseController
 
         $db = db_connect();
 
+        // Resource order payment (PipraPay).
+        $resourceOrderId = (int) ($data['metadata']['resource_order_id'] ?? $data['resource_order_id'] ?? 0);
+        if ($resourceOrderId > 0 || $type === 'resource') {
+            $resourceOrder = null;
+            if ($resourceOrderId > 0) {
+                $resourceOrder = $db->table('resource_orders')->where('id', $resourceOrderId)->get()->getRowArray();
+            }
+            if (! $resourceOrder && $ppId !== '') {
+                $resourceOrder = $db->table('resource_orders')->where('transaction_id', $ppId)->get()->getRowArray();
+            }
+            if (! $resourceOrder) {
+                return $this->response->setStatusCode(404)->setJSON(['status' => 'error', 'message' => 'Resource order not found']);
+            }
+
+            return $this->completeResourceOrderWebhook($resourceOrder, $ppId);
+        }
+
         // Order workspace due-bill payment (PipraPay).
         helper('order_workspace');
         $duePayment = null;
@@ -163,6 +198,12 @@ class PaymentController extends BaseController
         }
 
         if (! $order) {
+            if ($ppId !== '') {
+                $resourceOrder = $db->table('resource_orders')->where('transaction_id', $ppId)->get()->getRowArray();
+                if ($resourceOrder) {
+                    return $this->completeResourceOrderWebhook($resourceOrder, $ppId);
+                }
+            }
             if ($ppId !== '' && PipraPay::isEnabled()) {
                 $pp    = new PipraPay();
                 $res   = $pp->verifyPayment($ppId);
@@ -260,6 +301,169 @@ class PaymentController extends BaseController
         $resultOrder['payment_status'] = 'pending';
 
         return $this->renderResult(false, 'Payment Pending', 'Your payment is still being processed. You will be notified once it is confirmed.', $resultOrder);
+    }
+
+    /**
+     * Verify and complete a resource order payment triggered by a webhook.
+     *
+     * @return \CodeIgniter\HTTP\ResponseInterface
+     */
+    private function completeResourceOrderWebhook(array $resourceOrder, string $ppId)
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        if (($resourceOrder['payment_status'] ?? '') === 'paid') {
+            return $this->response->setJSON(['status' => 'success', 'message' => 'Already paid']);
+        }
+
+        $verifyId = trim((string) ($resourceOrder['transaction_id'] ?? '')) ?: $ppId;
+        if ($verifyId === '' || ! PipraPay::isEnabled()) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Payment gateway not configured']);
+        }
+
+        $pp     = new PipraPay();
+        $res    = $pp->verifyPayment($verifyId);
+        $vData  = $res['ok'] ? ($res['data'] ?? []) : [];
+        $status = strtolower((string) ($vData['status'] ?? ''));
+
+        if ($status === 'completed') {
+            $this->markResourceOrderPaid($resourceOrder, $vData);
+
+            return $this->response->setJSON(['status' => 'success', 'message' => 'Resource payment confirmed']);
+        }
+
+        if (in_array($status, ['canceled', 'cancelled', 'failed'], true)) {
+            db_connect()->table('resource_orders')->where('id', (int) $resourceOrder['id'])->update([
+                'payment_status' => 'failed',
+                'updated_at'     => date('Y-m-d H:i:s'),
+            ]);
+        }
+
+        return $this->response->setJSON(['status' => 'pending', 'message' => 'Payment not completed yet']);
+    }
+
+    /**
+     * Verify and complete a resource order payment on return from PipraPay.
+     */
+    private function handleResourceOrderReturn(int $resourceOrderId): string
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $db    = db_connect();
+        $order = $db->table('resource_orders')->where('id', $resourceOrderId)->get()->getRowArray();
+        if (! $order) {
+            return $this->renderResult(false, 'Order Not Found', 'We could not find this resource order.', null);
+        }
+
+        $viewerId   = (int) (session('user_id') ?? 0);
+        $viewerRole = (string) (session('role') ?? '');
+        $ownsOrder  = $viewerRole === 'admin'
+            || ($viewerId > 0 && (int) ($order['user_id'] ?? 0) === $viewerId);
+        if (! $ownsOrder) {
+            return $this->renderResult(false, 'Order Not Found', 'We could not find this resource order.', null);
+        }
+
+        $licenseEnabled = (int) ($order['license_enabled'] ?? 0) === 1;
+        $resource       = resource_find((int) ($order['resource_id'] ?? 0));
+        $downloadUrl    = resource_download_url((string) ($resource['resource_url'] ?? ''));
+        $resultOrder    = [
+            'id'             => (int) $order['id'],
+            'service_name'   => (string) ($order['resource_name'] ?? 'Resource'),
+            'package_name'   => $licenseEnabled ? 'Resource + License' : 'Resource',
+            'package_price'  => (float) ($order['price'] ?? 0),
+            'payment_status' => (string) ($order['payment_status'] ?? 'pending'),
+            'is_resource'    => true,
+            'download_url'   => $downloadUrl,
+        ];
+
+        $attachLicense = static function (array $resultOrder, ?array $license): array {
+            if ($license && ! empty($license['license_key'])) {
+                $resultOrder['license_key'] = (string) $license['license_key'];
+            }
+
+            return $resultOrder;
+        };
+
+        if (($order['payment_status'] ?? '') === 'paid') {
+            $resultOrder = $attachLicense($resultOrder, resource_order_license((int) $order['id']));
+            $message     = 'Your payment has already been confirmed. Thank you!';
+            if (! empty($resultOrder['license_key'])) {
+                $message .= ' Your license key: ' . $resultOrder['license_key'];
+            }
+
+            return $this->renderResult(true, 'Payment Successful', $message, $resultOrder);
+        }
+
+        $ppId = trim((string) ($order['transaction_id'] ?? ''));
+        if ($ppId === '' || ! PipraPay::isEnabled()) {
+            return $this->renderResult(false, 'Payment Pending', 'We could not verify this payment. Please contact support if you were charged.', $resultOrder);
+        }
+
+        $pp     = new PipraPay();
+        $res    = $pp->verifyPayment($ppId);
+        $data   = $res['ok'] ? ($res['data'] ?? []) : [];
+        $status = strtolower((string) ($data['status'] ?? ''));
+
+        if ($status === 'completed') {
+            $license = $this->markResourceOrderPaid($order, $data);
+            $resultOrder['payment_status'] = 'paid';
+            $resultOrder = $attachLicense($resultOrder, $license);
+            $message = 'Thank you! Your payment has been received.';
+            if (! empty($resultOrder['license_key'])) {
+                $message .= ' Your license key: ' . $resultOrder['license_key'];
+            }
+
+            return $this->renderResult(true, 'Payment Successful', $message, $resultOrder);
+        }
+
+        if (in_array($status, ['canceled', 'cancelled', 'failed'], true)) {
+            $db->table('resource_orders')->where('id', (int) $order['id'])->update([
+                'payment_status' => 'failed',
+                'updated_at'     => date('Y-m-d H:i:s'),
+            ]);
+            $resultOrder['payment_status'] = 'failed';
+
+            return $this->renderResult(false, 'Payment Failed', 'Your payment was not completed. You can try again from the resource page.', $resultOrder);
+        }
+
+        return $this->renderResult(false, 'Payment Pending', 'Your payment is still being processed. You will be notified once it is confirmed.', $resultOrder);
+    }
+
+    /**
+     * Mark a resource order paid and auto-generate its license (when enabled).
+     */
+    private function markResourceOrderPaid(array $order, array $paymentData): ?array
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $db    = db_connect();
+        $trxId = trim((string) ($paymentData['transaction_id'] ?? ''));
+        if ($trxId === '' || $trxId === '--') {
+            $trxId = (string) ($order['transaction_id'] ?? '');
+        }
+
+        $db->table('resource_orders')->where('id', (int) $order['id'])->update([
+            'payment_status' => 'paid',
+            'order_status'   => 'completed',
+            'transaction_id' => $trxId,
+            'updated_at'     => date('Y-m-d H:i:s'),
+        ]);
+
+        $order['payment_status'] = 'paid';
+        $order['order_status']   = 'completed';
+        $order['transaction_id'] = $trxId;
+
+        if ((int) ($order['license_enabled'] ?? 0) === 1) {
+            $resource = resource_find((int) ($order['resource_id'] ?? 0));
+            if ($resource) {
+                return resource_generate_license_for_order($order, $resource);
+            }
+        }
+
+        return null;
     }
 
     private function markOrderPaid(array $order, array $paymentData): void

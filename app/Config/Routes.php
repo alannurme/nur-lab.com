@@ -11,6 +11,8 @@ $routes->get('services.php', 'Pages::services');
 $routes->match(['GET', 'POST'], 'service/(:segment)', 'Pages::service/$1');
 $routes->get('saas-service', 'Pages::saasService');
 $routes->get('saas-service.php', 'Pages::saasService');
+$routes->get('resources', 'Pages::resources');
+$routes->match(['GET', 'POST'], 'resource/(:segment)', 'Pages::resource/$1');
 
 $routes->group('pages', static function (RouteCollection $routes) {
     $routes->get('services', 'Pages::servicesLegacyRedirect');
@@ -28,6 +30,24 @@ $routes->group('pages', static function (RouteCollection $routes) {
     $routes->get('team.php', 'Pages::team');
     $routes->get('about', 'Pages::about');
     $routes->get('about.php', 'Pages::about');
+    $routes->get('contact', 'Pages::contact');
+    $routes->get('contact.php', 'Pages::contact');
+    $routes->get('privacy-policy', 'Pages::sitePage/privacy-policy');
+    $routes->get('privacy-policy.php', 'Pages::sitePage/privacy-policy');
+    $routes->get('terms-conditions', 'Pages::sitePage/terms-conditions');
+    $routes->get('terms-conditions.php', 'Pages::sitePage/terms-conditions');
+    $routes->get('refund-policy', 'Pages::sitePage/refund-policy');
+    $routes->get('refund-policy.php', 'Pages::sitePage/refund-policy');
+    $routes->get('cookie-policy', 'Pages::sitePage/cookie-policy');
+    $routes->get('cookie-policy.php', 'Pages::sitePage/cookie-policy');
+    $routes->get('disclaimer', 'Pages::sitePage/disclaimer');
+    $routes->get('disclaimer.php', 'Pages::sitePage/disclaimer');
+    $routes->get('acceptable-use-policy', 'Pages::sitePage/acceptable-use-policy');
+    $routes->get('acceptable-use-policy.php', 'Pages::sitePage/acceptable-use-policy');
+    $routes->get('faq', 'Pages::faq');
+    $routes->get('faq.php', 'Pages::faq');
+    $routes->get('careers', 'Pages::careers');
+    $routes->get('careers.php', 'Pages::careers');
     $routes->get('pricing', 'Pages::pricing');
     $routes->get('pricing.php', 'Pages::pricing');
     $routes->get('dynamic.php', 'Pages::dynamicQuery');
@@ -35,8 +55,8 @@ $routes->group('pages', static function (RouteCollection $routes) {
     $routes->get('tool_detail.php', 'Pages::toolQuery');
     $routes->get('blog-single.php', 'Pages::blogQuery');
     $routes->get('page/(:segment)', 'Pages::dynamic/$1');
-    $routes->get('logout.php', 'Api\\LogoutController::index');
-    $routes->get('logout', 'Api\\LogoutController::index');
+    $routes->match(['GET', 'POST'], 'logout.php', 'Api\\LogoutController::index');
+    $routes->match(['GET', 'POST'], 'logout', 'Api\\LogoutController::index');
     $routes->match(['GET', 'POST'], 'forgot_password.php', 'Pages::forgotPassword');
     $routes->match(['GET', 'POST'], 'forgot_password', 'Pages::forgotPassword');
     $routes->match(['GET', 'POST'], 'reset_password.php', 'Pages::resetPassword');
@@ -48,25 +68,52 @@ $routes->group('pages', static function (RouteCollection $routes) {
 });
 
 $routes->match(['GET', 'POST'], 'api/gemini_proxy.php', 'Api\\GeminiProxyController::index');
-$routes->get('api/logout.php', 'Api\\LogoutController::index');
+$routes->match(['GET', 'POST'], 'api/logout.php', 'Api\\LogoutController::index');
 $routes->get('sitemap.php', 'Pages::sitemap');
 $routes->get('sitemap', 'Pages::sitemap');
 $routes->match(['GET', 'POST'], 'share.php', 'LegacyShareController::index');
 $routes->match(['GET', 'POST'], 'backend/api/(:segment)', 'LegacyBackendApiController::handle/$1');
 $routes->match(['GET', 'POST'], 'api/gemini_proxy', 'Api\\GeminiProxyController::index');
 
+$routes->group('api/license', static function (RouteCollection $routes) {
+    $routes->match(['GET', 'POST'], 'verify', 'Api\\LicenseController::verify');
+    $routes->match(['GET', 'POST'], 'activate', 'Api\\LicenseController::activate');
+    $routes->match(['GET', 'POST'], 'deactivate', 'Api\\LicenseController::deactivate');
+    $routes->match(['GET', 'POST'], 'status', 'Api\\LicenseController::status');
+});
+
+$routes->group('api/chat', static function (RouteCollection $routes) {
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'config', 'Api\\ChatController::config');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'send', 'Api\\ChatController::send');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'messages', 'Api\\ChatController::messages');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'widget/config', 'Api\\ChatController::widgetConfig');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'widget/send', 'Api\\ChatController::widgetSend');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'widget/messages', 'Api\\ChatController::widgetMessages');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'admin/conversations', 'Api\\ChatController::adminConversations');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'admin/messages', 'Api\\ChatController::adminMessages');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'admin/reply', 'Api\\ChatController::adminReply');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'admin/status', 'Api\\ChatController::adminStatus');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'admin/delete', 'Api\\ChatController::adminDelete');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'admin/ai-models', 'Api\\ChatController::adminAiModels');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'admin/ai-toggle', 'Api\\ChatController::adminAiToggle');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'admin/ai-chat', 'Api\\ChatController::adminAiChat');
+});
+
 $routes->group('admin', static function (RouteCollection $routes) {
     $routes->get('login', 'Admin\\AuthController::login');
     $routes->post('login', 'Admin\\AuthController::attempt');
-    $routes->get('logout', 'Admin\\AuthController::logout');
+    $routes->match(['GET', 'POST'], 'logout', 'Admin\\AuthController::logout');
     $routes->match(['GET', 'POST'], 'api/save_tool_record.php', 'Admin\\LegacyApiController::handle/save_tool_record');
     $routes->match(['GET', 'POST'], 'api/switch_back.php', 'Admin\\LegacyApiController::handle/switch_back');
     $routes->get('login.php', 'Admin\\AuthController::login');
     $routes->post('login.php', 'Admin\\AuthController::attempt');
-    $routes->get('logout.php', 'Admin\\AuthController::logout');
+    $routes->match(['GET', 'POST'], 'logout.php', 'Admin\\AuthController::logout');
+    $routes->get('2fa', 'Admin\\AuthController::twoFactorVerify');
+    $routes->post('2fa', 'Admin\\AuthController::attemptTwoFactor');
+    $routes->post('2fa/resend', 'Admin\\AuthController::resendTwoFactor');
 
     $routes->group('', ['filter' => 'adminAuth'], static function (RouteCollection $routes) {
-        $routes->get('/', 'Admin\\DashboardController::index');
+        $routes->match(['GET', 'POST'], '/', 'Admin\\DashboardController::index');
         $routes->match(['GET', 'POST'], 'dashboard', 'Admin\\LegacyPageController::show/dashboard');
         $routes->match(['GET', 'POST'], 'dashboard.php', 'Admin\\LegacyPageController::show/dashboard');
         $routes->get('orders', 'Admin\\OrderController::index');
@@ -74,6 +121,16 @@ $routes->group('admin', static function (RouteCollection $routes) {
         $routes->get('orders/(:num)/invoices/(:num)', 'Admin\\OrderController::invoice/$1/$2');
         $routes->get('orders/(:num)/files/(:num)/download', 'Admin\\OrderController::downloadFile/$1/$2');
         $routes->post('orders/(:num)/delete', 'Admin\\OrderController::delete/$1');
+        $routes->get('resources', 'Admin\\ResourceController::index');
+        $routes->match(['GET', 'POST'], 'resources/create', 'Admin\\ResourceController::create');
+        $routes->get('resources/licenses', 'Admin\\ResourceController::licenses');
+        $routes->match(['GET', 'POST'], 'resources/licenses/create', 'Admin\\ResourceController::licenseCreate');
+        $routes->post('resources/licenses/(:num)/status', 'Admin\\ResourceController::licenseStatus/$1');
+        $routes->post('resources/licenses/(:num)/delete', 'Admin\\ResourceController::licenseDelete/$1');
+        $routes->get('resources/api-docs', 'Admin\\ResourceController::apiDocs');
+        $routes->match(['GET', 'POST'], 'resources/edit/(:num)', 'Admin\\ResourceController::edit/$1');
+        $routes->post('resources/delete/(:num)', 'Admin\\ResourceController::delete/$1');
+        $routes->post('resources/toggle/(:num)', 'Admin\\ResourceController::toggle/$1');
         $routes->get('section/(:segment)', 'Admin\\SectionController::show/$1');
         $routes->match(['GET', 'POST'], 'profile', 'Admin\\ProfileController::index');
         $routes->match(['GET', 'POST'], 'pages/(:segment)', 'Admin\\LegacyPageController::show/$1');
@@ -90,7 +147,10 @@ $routes->group('user', static function (RouteCollection $routes) {
     $routes->get('verify-email', 'User\\AuthController::verifyEmail');
     $routes->post('verify-email', 'User\\AuthController::attemptVerifyEmail');
     $routes->post('resend-verification', 'User\\AuthController::resendVerification');
-    $routes->get('logout', 'User\\AuthController::logout');
+    $routes->match(['GET', 'POST'], 'logout', 'User\\AuthController::logout');
+    $routes->get('2fa', 'User\\AuthController::twoFactorVerify');
+    $routes->post('2fa', 'User\\AuthController::attemptTwoFactor');
+    $routes->post('2fa/resend', 'User\\AuthController::resendTwoFactor');
 
     $routes->group('', ['filter' => 'userAuth'], static function (RouteCollection $routes) {
         $routes->get('/', 'User\\DashboardController::index');
@@ -105,5 +165,10 @@ $routes->group('user', static function (RouteCollection $routes) {
         $routes->get('tools', 'User\\DashboardController::tools');
         $routes->get('tool/(:segment)', 'User\\DashboardController::tool/$1');
         $routes->get('saas-service', 'User\\DashboardController::saasService');
+        $routes->get('passwords', 'User\\DashboardController::passwords');
+        $routes->get('meetings', 'User\\DashboardController::meetings');
+        $routes->get('resources', 'User\\DashboardController::resources');
+        $routes->get('resource-orders', 'User\\DashboardController::resourceOrders');
+        $routes->match(['GET', 'POST'], 'resource/(:segment)', 'User\\DashboardController::resource/$1');
     });
 });

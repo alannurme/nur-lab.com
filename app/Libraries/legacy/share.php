@@ -33,9 +33,14 @@ if (!empty($share['expires_at']) && strtotime($share['expires_at']) < time()) {
 // Handle Passcode check
 $is_authenticated = true;
 if (!empty($share['passcode'])) {
-    $session_key = 'share_auth_' . $token;
+    $session_key = 'share_auth_' . hash('sha256', (string) $token);
     if (isset($_POST['passcode'])) {
-        if (password_verify($_POST['passcode'], $share['passcode'])) {
+        $shareRateKey = 'share_pw_' . hash('sha256', (string) $token) . '_' . security_client_ip();
+        if (! security_rate_limit($shareRateKey, 5, 600)) {
+            $error_msg = "Too many incorrect attempts. Please wait 10 minutes and try again.";
+            $is_authenticated = false;
+        } elseif (password_verify((string) $_POST['passcode'], $share['passcode'])) {
+            security_rate_limit_clear($shareRateKey);
             $_SESSION[$session_key] = true;
             header("Location: share.php?t=" . urlencode($token) . (!empty($sub_path) ? "&sub=" . urlencode($sub_path) : ""));
             exit;
@@ -58,10 +63,28 @@ $shared_root = $share['file_path'];
 $target_path = $shared_root;
 
 if (!empty($sub_path)) {
-    // Sanitize subpath to prevent traversal
-    $sub_path = str_replace(['..', '\\'], ['', '/'], $sub_path);
-    $sub_path = '/' . ltrim($sub_path, '/');
+    // Strictly sanitize subpath to prevent traversal (reject any ".." segment).
+    $raw_sub  = str_replace('\\', '/', (string) $sub_path);
+    $segments = [];
+    foreach (explode('/', $raw_sub) as $seg) {
+        $seg = trim($seg);
+        if ($seg === '' || $seg === '.') {
+            continue;
+        }
+        if ($seg === '..' || strpos($seg, "\0") !== false) {
+            showErrorPage("Invalid Path", "The requested path is not allowed.");
+        }
+        $segments[] = $seg;
+    }
+    $sub_path = $segments !== [] ? '/' . implode('/', $segments) : '';
     $target_path = rtrim($shared_root, '/') . $sub_path;
+}
+
+// Ensure the resolved target stays inside the shared root.
+$norm_shared = rtrim(str_replace('\\', '/', (string) $shared_root), '/');
+$norm_target = rtrim(str_replace('\\', '/', (string) $target_path), '/');
+if ($norm_target !== $norm_shared && strpos($norm_target, $norm_shared . '/') !== 0) {
+    showErrorPage("Invalid Path", "The requested path is not allowed.");
 }
 
 // Determine if target_path is a directory
@@ -92,9 +115,7 @@ if (isset($_GET['download']) && $_GET['download'] == 1 && !$is_dir) {
     if ($share['drive_type'] === 'network_map') {
         $root = $drive_config['path'] ?? '';
         $full_file = realpath($root . '/' . ltrim($target_path, '/'));
-        $norm_full = str_replace('\\', '/', $full_file);
-        $norm_root = str_replace('\\', '/', realpath($root));
-        if ($full_file === false || stripos($norm_full, $norm_root) !== 0 || !is_file($full_file)) {
+        if ($full_file === false || !security_path_within_root($full_file, $root) || !is_file($full_file)) {
             showErrorPage("File Not Found", "The requested file could not be found on storage.");
         }
 
@@ -126,7 +147,7 @@ if (isset($_GET['download']) && $_GET['download'] == 1 && !$is_dir) {
 
         $length = $end - $start + 1;
         header("Content-Length: $length");
-        header('Content-Disposition: attachment; filename="' . basename($full_file) . '"');
+        header('Content-Disposition: attachment; filename="' . str_replace(['"', "\r", "\n"], '', basename($full_file)) . '"');
 
         $fp = fopen($full_file, 'rb');
         fseek($fp, $start);
@@ -165,7 +186,7 @@ if (isset($_GET['download']) && $_GET['download'] == 1 && !$is_dir) {
             
             header('Content-Type: ' . $mime);
             header('Content-Length: ' . $size);
-            header('Content-Disposition: attachment; filename="' . basename($target_path) . '"');
+            header('Content-Disposition: attachment; filename="' . str_replace(['"', "\r", "\n"], '', basename($target_path)) . '"');
             
             fpassthru($temp);
             fclose($temp);
@@ -195,10 +216,8 @@ if ($is_dir) {
     if ($share['drive_type'] === 'network_map') {
         $root = $drive_config['path'] ?? '';
         $full_dir = realpath($root . '/' . ltrim($target_path, '/'));
-        $norm_full = str_replace('\\', '/', $full_dir);
-        $norm_root = str_replace('\\', '/', realpath($root));
-        
-        if ($full_dir !== false && stripos($norm_full, $norm_root) === 0 && is_dir($full_dir)) {
+
+        if ($full_dir !== false && security_path_within_root($full_dir, $root) && is_dir($full_dir)) {
             $scan = scandir($full_dir);
             foreach ($scan as $item) {
                 if ($item === '.' || $item === '..') continue;
@@ -466,8 +485,8 @@ if ($is_dir) {
                                             </a>
                                         <?php endif; ?>
                                     </td>
-                                    <td style="color: var(--text-muted); font-size: 0.85rem;"><?php echo $f['size']; ?></td>
-                                    <td style="color: var(--text-muted); font-size: 0.85rem;"><?php echo $f['modified']; ?></td>
+                                    <td style="color: var(--text-muted); font-size: 0.85rem;"><?php echo htmlspecialchars((string) $f['size'], ENT_QUOTES, 'UTF-8'); ?></td>
+                                    <td style="color: var(--text-muted); font-size: 0.85rem;"><?php echo htmlspecialchars((string) $f['modified'], ENT_QUOTES, 'UTF-8'); ?></td>
                                 </tr>
                             <?php endforeach; ?>
                         <?php endif; ?>
@@ -610,6 +629,7 @@ function showPasswordPrompt($item_path, $error_msg = null) {
             <h2>Password Required</h2>
             <p>Accessing: <?php echo htmlspecialchars(basename($item_path)); ?></p>
             <form method="POST">
+                <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars((string) (function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
                 <div class="input-group">
                     <input type="password" name="passcode" placeholder="Enter share passcode" required autofocus>
                     <?php if ($error_msg): ?>

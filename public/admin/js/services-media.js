@@ -403,7 +403,7 @@
         }
     }
 
-    function openFilePickerModal(fieldId) {
+    function openFilePickerModal(fieldId, fmUrl) {
         closeFilePicker();
         var overlay = document.createElement('div');
         overlay.className = 'svc-fm-modal-overlay';
@@ -439,7 +439,7 @@
         var body = document.createElement('div');
         body.className = 'svc-fm-modal-body';
         var iframe = document.createElement('iframe');
-        iframe.src = 'file_manager.php?picker=true&embed=1&field_id=' + encodeURIComponent(fieldId);
+        iframe.src = (fmUrl || 'file_manager.php') + '?picker=true&embed=1&field_id=' + encodeURIComponent(fieldId);
         iframe.title = 'File Manager';
         body.appendChild(iframe);
         modal.appendChild(body);
@@ -522,7 +522,8 @@
             fmBtn.addEventListener('click', function () {
                 lastActive = comp;
                 var fieldId = id || ('media_' + Math.random().toString(36).slice(2));
-                openFilePickerModal(fieldId);
+                var fmUrl = root.getAttribute('data-media-fm-url') || 'file_manager.php';
+                openFilePickerModal(fieldId, fmUrl);
             });
         }
         if (clearBtn && comp.clear) {

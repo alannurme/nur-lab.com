@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= esc(csrf_hash(), 'attr') ?>">
     <title>Admin Login - <?= esc(setting('site_name', 'NUR LAB')) ?></title>
 
     <?php if ($favicon = setting('site_favicon')): ?>
@@ -11,6 +12,7 @@
 
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<link rel="stylesheet" href="<?= asset_url('assets/css/toast.css') ?>">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 
     <style>
@@ -184,6 +186,7 @@
             .login-logo img { max-height: 48px; }
         }
     </style>
+    <script src="<?= asset_url('assets/js/csrf.js') ?>"></script>
 </head>
 <body>
     <canvas id="login-3d-canvas"></canvas>
@@ -258,5 +261,6 @@
             this.classList.toggle('fa-eye-slash');
         });
     </script>
+<script src="<?= asset_url('assets/js/toast.js') ?>"></script>
 </body>
 </html>

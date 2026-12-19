@@ -1,6 +1,6 @@
 <?php
 error_reporting(E_ALL);
-ini_set('display_errors', 1);
+ini_set('display_errors', 0);
 
 // Start session if not already started
 if (session_status() === PHP_SESSION_NONE) {
@@ -11,7 +11,7 @@ if (session_status() === PHP_SESSION_NONE) {
 ob_start();
 
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 
 require_once dirname(__DIR__) . '/models/Testimonial.php';
 
@@ -133,5 +133,5 @@ try {
     error_log("Testimonials API Error: " . $e->getMessage());
     error_log("Stack trace: " . $e->getTraceAsString());
     
-    echo json_encode(['success' => false, 'message' => 'An error occurred: ' . $e->getMessage()]);
+    echo json_encode(['success' => false, 'message' => 'An error occurred while processing the request']);
 }

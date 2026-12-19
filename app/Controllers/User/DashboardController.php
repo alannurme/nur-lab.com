@@ -49,15 +49,37 @@ class DashboardController extends BaseController
         return in_array($tab, $allowed, true) ? $tab : 'overview';
     }
 
+    /**
+     * Restrict a service_orders query to orders owned by the given user.
+     * Email matching is only allowed for verified accounts and legacy orders
+     * that are not linked to another user account.
+     */
+    private function scopeOrdersToUser($builder, array $user)
+    {
+        $userId   = (int) ($user['id'] ?? 0);
+        $email    = trim((string) ($user['email'] ?? ''));
+        $verified = (int) ($user['email_verified'] ?? 0) === 1;
+
+        $builder->groupStart()->where('user_id', $userId);
+        if ($verified && $email !== '') {
+            $builder->groupStart()
+                ->groupStart()
+                    ->where('user_id', null)
+                    ->orWhere('user_id', 0)
+                ->groupEnd()
+                ->where('customer_email', $email)
+            ->groupEnd();
+        }
+        $builder->groupEnd();
+
+        return $builder;
+    }
+
     private function userOrders(array $user): array
     {
         $db = db_connect();
 
-        return $db->table('service_orders')
-            ->groupStart()
-                ->where('user_id', (int) $user['id'])
-                ->orWhere('customer_email', (string) ($user['email'] ?? ''))
-            ->groupEnd()
+        return $this->scopeOrdersToUser($db->table('service_orders'), $user)
             ->orderBy('created_at', 'DESC')
             ->get()
             ->getResultArray();
@@ -92,6 +114,38 @@ class DashboardController extends BaseController
 
         $displayName = trim((string) ($user['full_name'] ?? '')) ?: (string) ($user['username'] ?? 'User');
 
+        helper('resource');
+        resource_ensure_schema();
+        $resourceOrders = resource_user_orders((int) ($user['id'] ?? 0));
+        $resourceStats  = [
+            'total'           => count($resourceOrders),
+            'paid'            => 0,
+            'pending'         => 0,
+            'cancelled'       => 0,
+            'spent'           => 0.0,
+            'licenses'        => 0,
+            'active_licenses' => 0,
+        ];
+        foreach ($resourceOrders as $ro) {
+            $pay = strtolower(trim((string) ($ro['payment_status'] ?? '')));
+            $st  = strtolower(trim((string) ($ro['order_status'] ?? '')));
+            if ($pay === 'paid' || $st === 'completed') {
+                $resourceStats['paid']++;
+                $resourceStats['spent'] += (float) ($ro['price'] ?? 0);
+            } elseif (in_array($st, ['cancelled', 'failed'], true) || in_array($pay, ['cancelled', 'failed', 'refunded'], true)) {
+                $resourceStats['cancelled']++;
+            } else {
+                $resourceStats['pending']++;
+            }
+            if (! empty($ro['license']) && is_array($ro['license'])) {
+                $resourceStats['licenses']++;
+                if (strtolower((string) ($ro['license']['status'] ?? '')) === 'active') {
+                    $resourceStats['active_licenses']++;
+                }
+            }
+        }
+        $resources = resource_all(true, 6);
+
         $services = (new ServiceModel())->active(4);
         $tools    = [];
         foreach ((new ToolModel())->active(12) as $tool) {
@@ -103,6 +157,7 @@ class DashboardController extends BaseController
                 break;
             }
         }
+        $saasServices = (new SaasServiceModel())->active(6);
 
         return view('layouts/user', [
             'panelTitle'    => 'Dashboard',
@@ -110,11 +165,15 @@ class DashboardController extends BaseController
             'activeMenu'    => 'dashboard',
             'user'          => $user,
             'content'       => view('user/dashboard', [
-                'user'     => $user,
-                'orders'   => $orders,
-                'stats'    => $stats,
-                'services' => $services,
-                'tools'    => $tools,
+                'user'           => $user,
+                'orders'         => $orders,
+                'stats'          => $stats,
+                'resourceOrders' => $resourceOrders,
+                'resourceStats'  => $resourceStats,
+                'resources'      => $resources,
+                'services'       => $services,
+                'tools'          => $tools,
+                'saasServices'   => $saasServices,
             ]),
         ]);
     }
@@ -236,12 +295,7 @@ class DashboardController extends BaseController
         $orderId = (int) $id;
         $db      = db_connect();
 
-        $order = $db->table('service_orders')
-            ->where('id', $orderId)
-            ->groupStart()
-                ->where('user_id', (int) $user['id'])
-                ->orWhere('customer_email', (string) ($user['email'] ?? ''))
-            ->groupEnd()
+        $order = $this->scopeOrdersToUser($db->table('service_orders')->where('id', $orderId), $user)
             ->get()
             ->getRowArray();
 
@@ -385,10 +439,10 @@ class DashboardController extends BaseController
                 'feedback'   => $feedback,
                 'timesheets' => $timesheets,
                 'payments'   => $payments,
-                'expenses'   => $expenses,
-                'contracts'  => $contracts,
-                'progress'   => $progress,
-                'message'    => (string) session()->getFlashdata('order_msg'),
+                'expenses'          => $expenses,
+                'contracts'         => $contracts,
+                'progress'          => $progress,
+                'message'           => (string) session()->getFlashdata('order_msg'),
                 'error'      => (string) session()->getFlashdata('order_error'),
             ]),
         ]);
@@ -403,12 +457,7 @@ class DashboardController extends BaseController
         $orderId = (int) $orderId;
         $db      = db_connect();
 
-        $order = $db->table('service_orders')
-            ->where('id', $orderId)
-            ->groupStart()
-                ->where('user_id', (int) $user['id'])
-                ->orWhere('customer_email', (string) ($user['email'] ?? ''))
-            ->groupEnd()
+        $order = $this->scopeOrdersToUser($db->table('service_orders')->where('id', $orderId), $user)
             ->get()
             ->getRowArray();
 
@@ -463,12 +512,7 @@ class DashboardController extends BaseController
         $orderId = (int) $orderId;
         $db      = db_connect();
 
-        $order = $db->table('service_orders')
-            ->where('id', $orderId)
-            ->groupStart()
-                ->where('user_id', (int) $user['id'])
-                ->orWhere('customer_email', (string) ($user['email'] ?? ''))
-            ->groupEnd()
+        $order = $this->scopeOrdersToUser($db->table('service_orders')->where('id', $orderId), $user)
             ->get()
             ->getRowArray();
 
@@ -504,8 +548,25 @@ class DashboardController extends BaseController
         $message   = '';
         $error     = '';
         $activeTab = 'profile';
+        $newRecoveryCodes = [];
 
         if ($this->request->getMethod() === 'POST') {
+            $twoFactorAction = trim((string) $this->request->getPost('two_factor_action'));
+            if ($twoFactorAction !== '') {
+                $activeTab        = 'security';
+                $tfResult         = two_factor_handle_profile_action($twoFactorAction, $user, $this->request);
+                $message          = $tfResult['message'];
+                $error            = $tfResult['error'];
+                $newRecoveryCodes = $tfResult['new_recovery_codes'];
+                $freshUser        = $db->table('users')->where('id', (int) $user['id'])->get()->getRowArray();
+                if ($freshUser) {
+                    $user = $freshUser;
+                }
+                if (in_array($twoFactorAction, ['two_factor_disable', 'two_factor_revoke_all'], true) || str_starts_with($twoFactorAction, 'two_factor_revoke_device:')) {
+                    $this->response->deleteCookie(TWO_FACTOR_COOKIE_NAME);
+                    unset($_COOKIE[TWO_FACTOR_COOKIE_NAME]);
+                }
+            } else {
             $fields = [
                 'full_name'           => trim((string) $this->request->getPost('full_name')),
                 'username'            => trim((string) $this->request->getPost('username')),
@@ -527,6 +588,7 @@ class DashboardController extends BaseController
             $currentPassword = (string) $this->request->getPost('current_password');
             $newPassword     = (string) $this->request->getPost('new_password');
             $confirmPassword = (string) $this->request->getPost('confirm_password');
+            $emailChanged    = strcasecmp($fields['email'], (string) ($user['email'] ?? '')) !== 0;
 
             if ($fields['full_name'] === '' || $fields['username'] === '' || $fields['email'] === '') {
                 $error = 'Name, username and email are required.';
@@ -547,11 +609,17 @@ class DashboardController extends BaseController
                 }
             }
 
+            if ($error === '' && $emailChanged) {
+                if ($currentPassword === '' || ! password_verify($currentPassword, (string) $user['password'])) {
+                    $error = 'Current password is required to change your email address.';
+                }
+            }
+
             if ($error === '' && ($currentPassword !== '' || $newPassword !== '' || $confirmPassword !== '')) {
                 if (! password_verify($currentPassword, (string) $user['password'])) {
                     $error = 'Current password is incorrect.';
-                } elseif (strlen($newPassword) < 6) {
-                    $error = 'New password must be at least 6 characters.';
+                } elseif (! security_password_strong($newPassword)) {
+                    $error = 'New password must be at least 8 characters and include letters and numbers.';
                 } elseif ($newPassword !== $confirmPassword) {
                     $error = 'New passwords do not match.';
                 }
@@ -582,7 +650,21 @@ class DashboardController extends BaseController
                     $update['avatar'] = $avatarResult['path'];
                 }
 
+                $newVerifyCode = null;
+                if ($emailChanged) {
+                    $newVerifyCode = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+                    $update['email_verified']                = 0;
+                    $update['email_verification_code']       = $newVerifyCode;
+                    $update['email_verification_expires_at'] = date('Y-m-d H:i:s', time() + 15 * 60);
+                }
+
                 $db->table('users')->where('id', (int) $user['id'])->update($update);
+
+                if ($newPassword !== '') {
+                    two_factor_revoke_all_devices((int) $user['id']);
+                    $this->response->deleteCookie(TWO_FACTOR_COOKIE_NAME);
+                    unset($_COOKIE[TWO_FACTOR_COOKIE_NAME]);
+                }
 
                 session()->set([
                     'username'  => $fields['username'],
@@ -590,12 +672,27 @@ class DashboardController extends BaseController
                     'email'     => $fields['email'],
                 ]);
 
-                $user    = array_merge($user, $update);
-                $message = 'Profile updated successfully.';
+                $user = array_merge($user, $update);
+
+                if ($emailChanged && $newVerifyCode !== null) {
+                    try {
+                        require_once APPPATH . 'Libraries/legacy/bootstrap.php';
+                        require_once APPPATH . 'Libraries/legacy/utils/Mailer.php';
+                        \Mailer::getInstance()->sendVerificationCode($fields['email'], $newVerifyCode, $fields['full_name']);
+                    } catch (\Throwable $e) {
+                        log_message('error', 'Email change verification mail failed: ' . $e->getMessage());
+                    }
+                    $message = 'Profile updated. Please verify your new email address at your next sign-in.';
+                } else {
+                    $message = 'Profile updated successfully.';
+                }
             } else {
                 $user = array_merge($user, $fields);
             }
+            }
         }
+
+        $twoFactorData = two_factor_profile_data($user);
 
         return view('layouts/user', [
             'panelTitle'    => 'Profile Settings',
@@ -603,13 +700,15 @@ class DashboardController extends BaseController
             'activeMenu'    => 'profile',
             'user'          => $user,
             'content'       => view('shared/profile_settings', [
-                'profile'    => $user,
-                'formAction' => site_url('user/profile'),
-                'isAdmin'    => false,
-                'message'    => $message,
-                'error'      => $error,
-                'activeTab'  => $activeTab,
-                'heading'    => 'Profile Settings',
+                'profile'          => $user,
+                'formAction'       => site_url('user/profile'),
+                'isAdmin'          => false,
+                'message'          => $message,
+                'error'            => $error,
+                'activeTab'        => $activeTab,
+                'twoFactor'        => $twoFactorData,
+                'newRecoveryCodes' => $newRecoveryCodes,
+                'heading'          => 'Profile Settings',
                 'subtitle'   => 'Manage your profile, billing address and account security.',
                 'backUrl'    => site_url('user/dashboard'),
                 'backLabel'  => 'Back to Dashboard',
@@ -735,7 +834,12 @@ class DashboardController extends BaseController
                 $referenceLinks = trim((string) $this->request->getPost('reference_links'));
                 $orderDetails   = trim((string) $this->request->getPost('order_details'));
 
-                if ($customerName === '' || $customerEmail === '' || $customerPhone === '') {
+                $requestedPackage = trim((string) $this->request->getPost('package_name'));
+                $resolvedPackage  = security_resolve_service_package($service, $requestedPackage);
+
+                if (! $resolvedPackage) {
+                    $errorMsg = 'Please select a valid package.';
+                } elseif ($customerName === '' || $customerEmail === '' || $customerPhone === '') {
                     $errorMsg = 'Please provide your full name, email address and phone number.';
                 } elseif ($orderDetails === '') {
                     $errorMsg = 'Please describe your project requirements in the Project Details field.';
@@ -746,8 +850,8 @@ class DashboardController extends BaseController
                         'service_name'     => $service['title'],
                         'project_title'    => $projectTitle !== '' ? $projectTitle : null,
                         'project_deadline' => $projectDeadline !== '' ? $projectDeadline : null,
-                        'package_name'     => $this->request->getPost('package_name'),
-                        'package_price'    => $this->request->getPost('package_price'),
+                        'package_name'     => $resolvedPackage['name'],
+                        'package_price'    => $resolvedPackage['price'],
                         'customer_name'    => $customerName,
                         'customer_email'   => $customerEmail,
                         'customer_phone'   => $customerPhone,
@@ -778,7 +882,7 @@ class DashboardController extends BaseController
                                 'updated_at'     => date('Y-m-d H:i:s'),
                             ]);
 
-                            order_workspace_log((int) $newOrderId, 'user', (int) $user['id'], $profile['name'] ?: (string) ($user['username'] ?? 'Customer'), 'order_placed', 'Order placed for ' . $service['title'] . ' (' . (string) $this->request->getPost('package_name') . ')');
+                            order_workspace_log((int) $newOrderId, 'user', (int) $user['id'], $profile['name'] ?: (string) ($user['username'] ?? 'Customer'), 'order_placed', 'Order placed for ' . $service['title'] . ' (' . $resolvedPackage['name'] . ')');
 
                             return redirect()->to((string) $ppRes['data']['pp_url']);
                         }
@@ -808,6 +912,105 @@ class DashboardController extends BaseController
                 'order_success' => $orderSuccess,
                 'error_msg'     => $errorMsg,
                 'profile'       => $profile,
+            ]),
+        ]);
+    }
+
+    public function resources()
+    {
+        $user = $this->currentUser();
+        helper('resource');
+        resource_ensure_schema();
+
+        $all     = resource_all(true, 500);
+        $grouped = [];
+        foreach ($all as $resource) {
+            $cat = trim((string) ($resource['category'] ?? '')) ?: 'General';
+            $grouped[$cat][] = $resource;
+        }
+
+        return view('layouts/user', [
+            'panelTitle'    => 'Resources',
+            'panelSubtitle' => 'Premium digital resources with optional license keys',
+            'activeMenu'    => 'resources',
+            'user'          => $user,
+            'content'       => view('user/resources', [
+                'user'             => $user,
+                'groupedResources' => $grouped,
+            ]),
+        ]);
+    }
+
+    public function resourceOrders()
+    {
+        $user = $this->currentUser();
+        helper('resource');
+        resource_ensure_schema();
+
+        $orders = resource_user_orders((int) ($user['id'] ?? 0));
+
+        return view('layouts/user', [
+            'panelTitle'    => 'My Resource Orders',
+            'panelSubtitle' => 'Your purchased resources and license keys',
+            'activeMenu'    => 'resource-orders',
+            'user'          => $user,
+            'content'       => view('user/resource_orders', [
+                'user'   => $user,
+                'orders' => $orders,
+            ]),
+        ]);
+    }
+
+    public function resource(string $slugOrId)
+    {
+        $user = $this->currentUser();
+        helper('resource');
+        resource_ensure_schema();
+
+        $resource = resource_find_by_slug_or_id($slugOrId, true);
+        if (! $resource) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        $errorMsg = '';
+        $profile  = $this->profileStatus($user);
+
+        $purchased   = resource_user_has_paid_order((int) ($user['id'] ?? 0), (int) ($resource['id'] ?? 0));
+        $downloadUrl = $purchased ? resource_download_url((string) ($resource['resource_url'] ?? '')) : '';
+
+        if ($this->request->getMethod() === 'POST' && $this->request->getPost('place_order')) {
+            $post = [
+                'customer_name'  => $this->request->getPost('customer_name'),
+                'customer_email' => $this->request->getPost('customer_email'),
+                'customer_phone' => $this->request->getPost('customer_phone'),
+                'order_details'  => $this->request->getPost('order_details'),
+            ];
+
+            $result = resource_place_order($resource, $user, $post, $profile);
+            if (! empty($result['ok']) && ! empty($result['redirect'])) {
+                return redirect()->to((string) $result['redirect']);
+            }
+            $errorMsg = (string) ($result['error'] ?? 'Could not place the order. Please try again.');
+
+            $freshUser = db_connect()->table('users')->where('id', (int) $user['id'])->get()->getRowArray();
+            if ($freshUser) {
+                $user    = $freshUser;
+                $profile = $this->profileStatus($user);
+            }
+        }
+
+        return view('layouts/user', [
+            'panelTitle'    => (string) $resource['title'],
+            'panelSubtitle' => 'Resource details & checkout',
+            'activeMenu'    => 'resources',
+            'user'          => $user,
+            'content'       => view('user/resource_detail', [
+                'user'         => $user,
+                'resource'     => $resource,
+                'error_msg'    => $errorMsg,
+                'profile'      => $profile,
+                'purchased'    => $purchased,
+                'download_url' => $downloadUrl,
             ]),
         ]);
     }
@@ -892,6 +1095,58 @@ class DashboardController extends BaseController
                 'user'      => $user,
                 'tool'      => $tool,
                 'geminiKey' => (string) setting('gemini_api_key', ''),
+            ]),
+        ]);
+    }
+
+    public function passwords()
+    {
+        $user = $this->currentUser();
+
+        require_once APPPATH . 'Libraries/legacy/password_manager.php';
+        $conn = pm_pdo();
+        pm_ensure_tables($conn);
+
+        $filters = [
+            'q'           => trim((string) ($this->request->getGet('q') ?? '')),
+            'category_id' => (int) ($this->request->getGet('category') ?? 0),
+        ];
+
+        $categories = pm_all_categories($conn);
+        $entries    = pm_visible_passwords($user, $filters, $conn);
+
+        return view('layouts/user', [
+            'panelTitle'    => 'Password Manager',
+            'panelSubtitle' => 'Credentials assigned to your account or role',
+            'activeMenu'    => 'passwords',
+            'user'          => $user,
+            'content'       => view('user/passwords', [
+                'user'       => $user,
+                'categories' => $categories,
+                'entries'    => $entries,
+                'filters'    => $filters,
+            ]),
+        ]);
+    }
+
+    public function meetings()
+    {
+        $user = $this->currentUser();
+
+        require_once APPPATH . 'Libraries/legacy/google_meet.php';
+        $conn = gmeet_pdo();
+        gmeet_ensure_tables($conn);
+
+        $meetings = gmeet_user_meetings($user, $conn);
+
+        return view('layouts/user', [
+            'panelTitle'    => 'Live Meetings',
+            'panelSubtitle' => 'Your scheduled Google Meet sessions',
+            'activeMenu'    => 'meetings',
+            'user'          => $user,
+            'content'       => view('user/meetings', [
+                'user'     => $user,
+                'meetings' => $meetings,
             ]),
         ]);
     }

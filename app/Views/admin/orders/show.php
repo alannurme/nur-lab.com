@@ -142,8 +142,8 @@ $basePrice = (float) ($order['package_price'] ?? 0);
         'feedback'   => $feedback ?? [],
         'timesheets' => $timesheets ?? [],
         'payments'   => $payments ?? [],
-        'expenses'   => $expenses ?? [],
-        'contracts'  => $contracts ?? [],
-        'progress'   => $progress,
+        'expenses'          => $expenses ?? [],
+        'contracts'         => $contracts ?? [],
+        'progress'          => $progress,
     ]) ?>
 </div>

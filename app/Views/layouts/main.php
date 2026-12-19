@@ -7,12 +7,31 @@ if (! preg_match('/^#[0-9a-fA-F]{6}$/', $primaryHex)) {
 $opacity = (int) setting('theme_glass_opacity', '10') / 100;
 $radius  = (int) setting('theme_border_radius', '12');
 $font    = (string) setting('theme_font_family', "'Inter', 'Tiro Bangla', sans-serif");
+
+require_once APPPATH . 'Libraries/legacy/adsense.php';
+$adsensePageKey      = adsense_current_page_key((string) ($page ?? ''));
+$adsenseBelowHeader  = adsense_render_position('below_header', $adsensePageKey);
+$adsenseMiddle       = adsense_render_position('middle_content', $adsensePageKey);
+$adsenseBeforeFooter = adsense_render_position('before_footer', $adsensePageKey);
+$adsenseAfterFooter  = adsense_render_position('after_footer', $adsensePageKey);
+if ($adsenseMiddle !== '') {
+    $content = adsense_inject_middle((string) $content, $adsenseMiddle);
+}
+$baseUrlPath = (string) (parse_url(base_url(), PHP_URL_PATH) ?? '/');
+if ($baseUrlPath === '') {
+    $baseUrlPath = '/';
+}
+if (! str_ends_with($baseUrlPath, '/')) {
+    $baseUrlPath .= '/';
+}
+$publicUrlPath = rtrim($baseUrlPath, '/') . '/public/';
 ?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= esc(csrf_hash(), 'attr') ?>">
     <script>
     (function() {
         try {
@@ -22,8 +41,8 @@ $font    = (string) setting('theme_font_family', "'Inter', 'Tiro Bangla', sans-s
             document.documentElement.setAttribute('data-theme', 'dark');
         }
     })();
-    if (window.location.pathname.indexOf('/nur-lab.com/public/') === 0) {
-        var cleanPath = window.location.pathname.replace('/nur-lab.com/public/index.php', '/nur-lab.com/').replace('/nur-lab.com/public/', '/nur-lab.com/');
+    if (window.location.pathname.indexOf(<?= json_encode($publicUrlPath) ?>) === 0) {
+        var cleanPath = window.location.pathname.replace(<?= json_encode(rtrim($baseUrlPath, '/') . '/public/index.php') ?>, <?= json_encode($baseUrlPath) ?>).replace(<?= json_encode($publicUrlPath) ?>, <?= json_encode($baseUrlPath) ?>);
         window.history.replaceState(null, '', cleanPath + window.location.search + window.location.hash);
     }
     </script>
@@ -40,11 +59,19 @@ $font    = (string) setting('theme_font_family', "'Inter', 'Tiro Bangla', sans-s
 
     <link rel="stylesheet" href="<?= asset_url('assets/css/style.css') ?>">
     <link rel="stylesheet" href="<?= asset_url('assets/css/layout.css') ?>">
-    <?php if (! empty($pageCss)): ?>
-        <link rel="stylesheet" href="<?= asset_url('assets/css/' . ltrim((string) $pageCss, '/')) ?>">
-    <?php endif ?>
+    <?php
+    $pageCssFiles = is_array($pageCss ?? null) ? $pageCss : (! empty($pageCss) ? [$pageCss] : []);
+    foreach ($pageCssFiles as $cssFile):
+        if (empty($cssFile)) {
+            continue;
+        }
+    ?>
+        <link rel="stylesheet" href="<?= asset_url('assets/css/' . ltrim((string) $cssFile, '/')) ?>">
+    <?php endforeach ?>
     <link rel="stylesheet" href="<?= asset_url('assets/css/theme.css') ?>">
+    <link rel="stylesheet" href="<?= asset_url('assets/css/toast.css') ?>">
 
+    <script src="<?= asset_url('assets/js/csrf.js') ?>"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" async></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" async></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js" async></script>
@@ -64,12 +91,21 @@ $font    = (string) setting('theme_font_family', "'Inter', 'Tiro Bangla', sans-s
 <body class="<?= esc($bodyClass ?? '', 'attr') ?>">
     <?= $this->include('partials/header') ?>
 
+    <?= $adsenseBelowHeader ?>
+
     <?= $content ?>
 
+    <?= $adsenseBeforeFooter ?>
+
     <?= $this->include('partials/footer') ?>
+
+    <?= $adsenseAfterFooter ?>
 
     <script src="<?= asset_url('assets/js/three-setup.js') ?>" defer></script>
     <script src="<?= asset_url('assets/js/animations.js') ?>" defer></script>
     <script src="<?= asset_url('assets/js/main.js') ?>" defer></script>
+    <?php $this->setData(['chatArea' => 'frontend']); ?>
+    <?= $this->include('partials/chat_widget') ?>
+    <script src="<?= asset_url('assets/js/toast.js') ?>"></script>
 </body>
 </html>

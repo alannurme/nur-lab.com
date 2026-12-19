@@ -18,7 +18,7 @@ class LegacyApiController extends BaseController
 
         require_once APPPATH . 'Libraries/legacy/bootstrap.php';
 
-        if (! isLoggedIn() && $api !== 'save_tool_record') {
+        if (! isLoggedIn()) {
             return $this->response->setStatusCode(401)->setJSON(['success' => false, 'message' => 'Unauthorized']);
         }
 

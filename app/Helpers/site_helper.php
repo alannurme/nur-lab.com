@@ -119,6 +119,15 @@ if (! function_exists('profile_ensure_columns')) {
                 'verification_token'  => 'VARCHAR(255) NULL',
                 'email_verification_code'       => 'VARCHAR(10) NULL',
                 'email_verification_expires_at' => 'DATETIME NULL',
+                'two_factor_enabled'            => 'TINYINT(1) NOT NULL DEFAULT 0',
+                'two_factor_totp_enabled'       => 'TINYINT(1) NOT NULL DEFAULT 0',
+                'two_factor_email_enabled'      => 'TINYINT(1) NOT NULL DEFAULT 0',
+                'two_factor_secret'             => 'VARCHAR(255) NULL',
+                'two_factor_recovery_codes'     => 'TEXT NULL',
+                'two_factor_confirmed_at'       => 'DATETIME NULL',
+                'two_factor_email_code'         => 'VARCHAR(255) NULL',
+                'two_factor_email_expires_at'   => 'DATETIME NULL',
+                'two_factor_last_totp_step'     => 'BIGINT NULL',
             ];
 
             foreach ($add as $col => $definition) {
@@ -126,6 +135,23 @@ if (! function_exists('profile_ensure_columns')) {
                     $db->query('ALTER TABLE users ADD COLUMN `' . $col . '` ' . $definition);
                 }
             }
+
+            $db->query(
+                'CREATE TABLE IF NOT EXISTS user_trusted_devices ('
+                . 'id INT NOT NULL AUTO_INCREMENT, '
+                . 'user_id INT NOT NULL, '
+                . 'selector VARCHAR(32) NOT NULL, '
+                . 'token_hash VARCHAR(255) NOT NULL, '
+                . 'user_agent VARCHAR(255) NULL, '
+                . 'ip_address VARCHAR(45) NULL, '
+                . 'expires_at DATETIME NOT NULL, '
+                . 'created_at DATETIME NOT NULL, '
+                . 'last_used_at DATETIME NULL, '
+                . 'PRIMARY KEY (id), '
+                . 'UNIQUE KEY uniq_selector (selector), '
+                . 'KEY idx_user_id (user_id)'
+                . ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+            );
         } catch (\Throwable $e) {
             log_message('error', 'Profile column check failed: ' . $e->getMessage());
         }
@@ -144,14 +170,10 @@ if (! function_exists('profile_handle_avatar')) {
 
         $hasUpload = $file && method_exists($file, 'isValid') && $file->isValid() && $file->getError() !== UPLOAD_ERR_NO_FILE;
         if ($hasUpload) {
-            if ($file->getSize() > 2 * 1024 * 1024) {
-                $err = 'Profile photo must be 2MB or smaller.';
-                return $result;
-            }
-
-            $ext = strtolower((string) ($file->getClientExtension() ?: pathinfo((string) $file->getName(), PATHINFO_EXTENSION)));
-            if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
-                $err = 'Only JPG, PNG, WEBP or GIF images are allowed.';
+            $valErr = null;
+            $ext = security_validate_image_upload((string) $file->getTempName(), (string) $file->getName(), 2 * 1024 * 1024, $valErr);
+            if ($ext === null) {
+                $err = $valErr ?: 'Only JPG, PNG, WEBP or GIF images are allowed.';
                 return $result;
             }
 
@@ -235,14 +257,10 @@ if (! function_exists('profile_handle_avatar_upload')) {
                 $err = 'Could not upload the profile photo. Please try again.';
                 return $result;
             }
-            if ((int) ($file['size'] ?? 0) > 2 * 1024 * 1024) {
-                $err = 'Profile photo must be 2MB or smaller.';
-                return $result;
-            }
-
-            $ext = strtolower((string) pathinfo((string) ($file['name'] ?? ''), PATHINFO_EXTENSION));
-            if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
-                $err = 'Only JPG, PNG, WEBP or GIF images are allowed.';
+            $valErr = null;
+            $ext = security_validate_image_upload((string) ($file['tmp_name'] ?? ''), (string) ($file['name'] ?? ''), 2 * 1024 * 1024, $valErr);
+            if ($ext === null) {
+                $err = $valErr ?: 'Only JPG, PNG, WEBP or GIF images are allowed.';
                 return $result;
             }
 

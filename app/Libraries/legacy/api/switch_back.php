@@ -1,20 +1,23 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) { session_start(); }
 require_once dirname(__DIR__) . '/bootstrap.php';
 require_once dirname(__DIR__) . '/models/User.php';
 
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    exit('Method not allowed');
+}
+
 // Check if impersonation session exists
 if (!isset($_SESSION['admin_impersonator_id'])) {
-    // If not impersonating, just redirect to admin dashboard if possible, or login
     if (isset($_SESSION['role']) && $_SESSION['role'] === 'admin') {
-        header("Location: ../pages/users.php");
+        header('Location: ' . SITE_URL . '/admin/pages/users.php');
     } else {
-        header("Location: ../login.php");
+        header('Location: ' . SITE_URL . '/admin/login.php');
     }
     exit;
 }
 
-$admin_id = $_SESSION['admin_impersonator_id'];
+$admin_id = (int) $_SESSION['admin_impersonator_id'];
 $userModel = new User();
 $admin = $userModel->getUserById($admin_id);
 
@@ -24,17 +27,17 @@ if ($admin && $admin['role'] === 'admin') {
     $_SESSION['username'] = $admin['username'];
     $_SESSION['full_name'] = $admin['full_name'];
     $_SESSION['role'] = $admin['role'];
-    
+
     // Clear impersonation flag
     unset($_SESSION['admin_impersonator_id']);
-    
+
     // Redirect back to user list
-    header("Location: ../pages/users.php");
+    header('Location: ' . SITE_URL . '/admin/pages/users.php');
     exit;
 } else {
     // Safety fallback
     session_destroy();
-    header("Location: ../login.php");
+    header('Location: ' . SITE_URL . '/admin/login.php');
     exit;
 }
 ?>

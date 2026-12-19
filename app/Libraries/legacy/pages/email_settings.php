@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 
 $db = new Database();
 $conn = $db->getConnection();
@@ -49,10 +49,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_test_email'])) {
     $saveSmtpSettings($conn, $smtpKeys);
 
     require_once dirname(__DIR__) . '/utils/Mailer.php';
+    require_once dirname(__DIR__) . '/utils/email_template.php';
     $to = trim((string) ($_POST['test_email_address'] ?? '')) ?: getSetting('site_email');
     $mailer = Mailer::getInstance();
-    $subject = "SMTP Test Email - " . getSetting('site_name');
-    $body = "<h2>SMTP Configuration Test</h2><p>If you are seeing this email, your SMTP settings are configured correctly.</p><p>Sent at: " . date('Y-m-d H:i:s') . "</p>";
+    $siteName = getSetting('site_name', 'NUR LAB') ?: 'NUR LAB';
+    $subject = "SMTP Test Email - " . $siteName;
+    $body = email_template_render([
+        'preheader'     => 'SMTP configuration test for ' . $siteName,
+        'badge'         => 'SMTP Test',
+        'title'         => 'SMTP Configuration Test',
+        'subtitle'      => 'Your email delivery configuration is working correctly.',
+        'greeting'      => 'Hello,',
+        'intro'         => '<p style="margin:0 0 12px 0;">If you are seeing this email, your SMTP settings for <strong>' . email_template_escape($siteName) . '</strong> are configured correctly.</p>',
+        'details_block' => email_template_details_block([
+            'Sent At'   => email_template_escape(date('Y-m-d H:i:s')),
+            'SMTP Host' => email_template_escape((string) ($_POST['smtp_host'] ?? '')),
+        ], 'Test Details'),
+        'note_block'    => email_template_note_block('This is a test email sent from Email Settings. No action is required.'),
+    ]);
     if ($mailer->send($to, $subject, $body)) {
         $message = "Test email sent successfully to $to!";
     } else {

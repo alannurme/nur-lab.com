@@ -75,12 +75,23 @@ class Filters extends BaseFilters
     public array $globals = [
         'before' => [
             // 'honeypot',
-            // 'csrf',
+            'csrf' => [
+                // Endpoints consumed by external clients / third-party callbacks
+                // that cannot obtain a CSRF cookie.
+                'except' => [
+                    'api/chat/*',
+                    'api/license/*',
+                    'pages/payment_webhook',
+                    'pages/payment_webhook.php',
+                    'payment_webhook',
+                    'payment_webhook.php',
+                ],
+            ],
             // 'invalidchars',
         ],
         'after' => [
             // 'honeypot',
-            // 'secureheaders',
+            'secureheaders',
         ],
     ];
 

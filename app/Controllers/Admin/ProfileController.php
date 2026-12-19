@@ -30,8 +30,25 @@ class ProfileController extends BaseController
         $message   = '';
         $error     = '';
         $activeTab = 'profile';
+        $newRecoveryCodes = [];
 
         if ($this->request->getMethod() === 'POST') {
+            $twoFactorAction = trim((string) $this->request->getPost('two_factor_action'));
+            if ($twoFactorAction !== '') {
+                $activeTab        = 'security';
+                $tfResult         = two_factor_handle_profile_action($twoFactorAction, $admin, $this->request);
+                $message          = $tfResult['message'];
+                $error            = $tfResult['error'];
+                $newRecoveryCodes = $tfResult['new_recovery_codes'];
+                $freshAdmin       = $db->table('users')->where('id', (int) $admin['id'])->get()->getRowArray();
+                if ($freshAdmin) {
+                    $admin = $freshAdmin;
+                }
+                if (in_array($twoFactorAction, ['two_factor_disable', 'two_factor_revoke_all'], true) || str_starts_with($twoFactorAction, 'two_factor_revoke_device:')) {
+                    $this->response->deleteCookie(TWO_FACTOR_COOKIE_NAME);
+                    unset($_COOKIE[TWO_FACTOR_COOKIE_NAME]);
+                }
+            } else {
             $fields = [
                 'full_name'           => trim((string) $this->request->getPost('full_name')),
                 'username'            => trim((string) $this->request->getPost('username')),
@@ -53,6 +70,7 @@ class ProfileController extends BaseController
             $currentPassword = (string) $this->request->getPost('current_password');
             $newPassword     = (string) $this->request->getPost('new_password');
             $confirmPassword = (string) $this->request->getPost('confirm_password');
+            $emailChanged    = strcasecmp($fields['email'], (string) ($admin['email'] ?? '')) !== 0;
 
             if ($fields['full_name'] === '' || $fields['username'] === '' || $fields['email'] === '') {
                 $error = 'Name, username and email are required.';
@@ -73,11 +91,17 @@ class ProfileController extends BaseController
                 }
             }
 
+            if ($error === '' && $emailChanged) {
+                if ($currentPassword === '' || ! password_verify($currentPassword, (string) $admin['password'])) {
+                    $error = 'Current password is required to change the email address.';
+                }
+            }
+
             if ($error === '' && ($currentPassword !== '' || $newPassword !== '' || $confirmPassword !== '')) {
                 if (! password_verify($currentPassword, (string) $admin['password'])) {
                     $error = 'Current password is incorrect.';
-                } elseif (strlen($newPassword) < 6) {
-                    $error = 'New password must be at least 6 characters.';
+                } elseif (! security_password_strong($newPassword)) {
+                    $error = 'New password must be at least 8 characters and include letters and numbers.';
                 } elseif ($newPassword !== $confirmPassword) {
                     $error = 'New passwords do not match.';
                 }
@@ -110,6 +134,12 @@ class ProfileController extends BaseController
 
                 $db->table('users')->where('id', (int) $admin['id'])->update($update);
 
+                if ($newPassword !== '') {
+                    two_factor_revoke_all_devices((int) $admin['id']);
+                    $this->response->deleteCookie(TWO_FACTOR_COOKIE_NAME);
+                    unset($_COOKIE[TWO_FACTOR_COOKIE_NAME]);
+                }
+
                 session()->set([
                     'username'  => $fields['username'],
                     'full_name' => $fields['full_name'],
@@ -121,23 +151,30 @@ class ProfileController extends BaseController
             } else {
                 $admin = array_merge($admin, $fields);
             }
+            }
         }
+
+        $twoFactorData = two_factor_profile_data($admin);
+
+        $content = '<div class="main-content">' . view('shared/profile_settings', [
+            'profile'          => $admin,
+            'formAction'       => site_url('admin/profile'),
+            'isAdmin'          => true,
+            'message'          => $message,
+            'error'            => $error,
+            'activeTab'        => $activeTab,
+            'twoFactor'        => $twoFactorData,
+            'newRecoveryCodes' => $newRecoveryCodes,
+            'heading'          => 'Profile Settings',
+            'subtitle'   => 'Manage your admin profile, billing address and account security.',
+            'backUrl'    => site_url('admin/dashboard'),
+            'backLabel'  => 'Back to Console',
+        ]) . '</div>';
 
         return view('layouts/admin', [
             'pageTitle'      => 'Profile Settings',
             'currentSection' => 'profile',
-            'content'        => view('shared/profile_settings', [
-                'profile'    => $admin,
-                'formAction' => site_url('admin/profile'),
-                'isAdmin'    => true,
-                'message'    => $message,
-                'error'      => $error,
-                'activeTab'  => $activeTab,
-                'heading'    => 'Profile Settings',
-                'subtitle'   => 'Manage your admin profile, billing address and account security.',
-                'backUrl'    => site_url('admin/dashboard'),
-                'backLabel'  => 'Back to Console',
-            ]),
+            'content'        => $content,
         ]);
     }
 }

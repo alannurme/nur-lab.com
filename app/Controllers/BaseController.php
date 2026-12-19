@@ -43,6 +43,15 @@ abstract class BaseController extends Controller
         // Caution: Do not edit this line.
         parent::initController($request, $response, $logger);
 
+        // Visitor tracking & IP ban enforcement for frontend requests
+        $visitorLib = APPPATH . 'Libraries/legacy/visitor_tracking.php';
+        if (is_file($visitorLib)) {
+            require_once $visitorLib;
+            if (function_exists('visitor_handle_request')) {
+                visitor_handle_request($response);
+            }
+        }
+
         // If the browser hit /public/index.php (e.g. from a stale cached 301),
         // instruct it to purge cached redirects on localhost without looping.
         if (str_contains((string) ($_SERVER['REQUEST_URI'] ?? ''), '/public/')) {

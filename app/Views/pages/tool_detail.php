@@ -35,14 +35,15 @@ $geminiKey = $geminiKey ?? (string) setting('gemini_api_key', '');
                 <div class="tool-container glass" style="border-radius: 30px; min-height: 400px; border: 1px solid rgba(255,255,255,0.1); overflow: hidden;">
                     <?php 
                     if (!empty($tool['component_name'])) {
-                        $component_path = APPPATH . 'Views/tools/' . $tool['component_name'] . '.php';
-                        if (file_exists($component_path)) {
+                        $component_name = preg_replace('/[^a-zA-Z0-9_\-]/', '', (string) $tool['component_name']);
+                        $component_path = APPPATH . 'Views/tools/' . $component_name . '.php';
+                        if ($component_name !== '' && file_exists($component_path)) {
                             include $component_path;
                         } else {
                             echo '<div class="alert alert-warning">Tool component not found.</div>';
                         }
                     } else {
-                        echo $tool['content'];
+                        echo security_clean_html((string) ($tool['content'] ?? ''));
                     }
                     ?>
                 </div>

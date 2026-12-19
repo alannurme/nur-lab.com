@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?php echo htmlspecialchars((string) (function_exists('csrf_hash') ? csrf_hash() : ''), ENT_QUOTES, 'UTF-8'); ?>">
     <title><?php echo $page_title ?? 'Admin Panel'; ?></title>
     
     <?php 
@@ -27,6 +28,9 @@
     })();
     </script>
     <link rel="stylesheet" href="<?php echo ADMIN_URL; ?>/css/admin-style.css?v=<?php echo time(); ?>">
+    <?php $toastCssV = @filemtime(LEGACY_PUBLIC . 'assets/css/toast.css') ?: time(); ?>
+    <link rel="stylesheet" href="<?php echo SITE_URL; ?>/assets/css/toast.css?v=<?php echo $toastCssV; ?>">
+    <script src="<?php echo SITE_URL; ?>/assets/js/csrf.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>
         .admin-header {

@@ -24,7 +24,7 @@ class Role {
         return [
             'Dashboard', 'Users', 'Administration', 'Roles', 'Permissions',
             'Services', 'Tools', 'Orders', 'Payments', 'Blogs', 'Pages',
-            'Agreements', 'Team', 'Testimonials', 'File Manager', 'Settings',
+            'Team', 'Testimonials', 'File Manager', 'Settings',
         ];
     }
 

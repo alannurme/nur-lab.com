@@ -17,6 +17,7 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= esc(csrf_hash(), 'attr') ?>">
     <title><?= $h($panelTitle) ?> - <?= $h($siteName) ?></title>
     <?php if ($favicon = setting('site_favicon')): ?>
     <link rel="icon" type="image/x-icon" href="<?= $h(media_url($favicon)) ?>">
@@ -25,7 +26,20 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="<?= asset_url('assets/css/user-panel.css') ?>">
+    <script>
+    (function() {
+        try {
+            var t = localStorage.getItem('nur_user_theme');
+            document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
+        } catch (e) {
+            document.documentElement.setAttribute('data-theme', 'dark');
+        }
+    })();
+    </script>
+    <?php $upCssVer = @filemtime(FCPATH . 'assets/css/user-panel.css') ?: time(); ?>
+    <link rel="stylesheet" href="<?= asset_url('assets/css/user-panel.css') ?>?v=<?= $upCssVer ?>">
+    <link rel="stylesheet" href="<?= asset_url('assets/css/toast.css') ?>">
+    <script src="<?= asset_url('assets/js/csrf.js') ?>"></script>
 </head>
 <body class="up-body">
 <div class="mobile-topbar" id="mobileTopbar">
@@ -36,6 +50,10 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         <span class="mobile-brand"><?= $h($siteName) ?></span>
     </div>
     <div class="mobile-topbar-right">
+        <button type="button" class="panel-theme-btn" id="userThemeToggleMobile" title="Toggle light or dark mode" aria-label="Toggle light or dark mode">
+            <i class="fas fa-sun theme-icon-sun"></i>
+            <i class="fas fa-moon theme-icon-moon"></i>
+        </button>
         <a href="<?= $h(site_url('/')) ?>" style="color: #8b8f98; font-size: 1rem; padding: 6px;" title="Visit Website">
             <i class="fas fa-globe"></i>
         </a>
@@ -60,23 +78,39 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
             <a href="<?= $h(site_url('user/services')) ?>" class="rail-item <?= $activeMenu === 'services' ? 'active' : '' ?>" title="Services">
                 <i class="fas fa-concierge-bell"></i>
             </a>
+            <a href="<?= $h(site_url('user/resources')) ?>" class="rail-item <?= $activeMenu === 'resources' ? 'active' : '' ?>" title="Resources">
+                <i class="fas fa-cubes"></i>
+            </a>
             <a href="<?= $h(site_url('user/tools')) ?>" class="rail-item <?= $activeMenu === 'tools' ? 'active' : '' ?>" title="Tools">
                 <i class="fas fa-tools"></i>
             </a>
             <a href="<?= $h(site_url('user/saas-service')) ?>" class="rail-item <?= $activeMenu === 'saas-service' ? 'active' : '' ?>" title="SaaS Service">
                 <i class="fas fa-rocket"></i>
             </a>
+            <a href="<?= $h(site_url('user/passwords')) ?>" class="rail-item <?= $activeMenu === 'passwords' ? 'active' : '' ?>" title="Password Manager">
+                <i class="fas fa-key"></i>
+            </a>
+            <a href="<?= $h(site_url('user/meetings')) ?>" class="rail-item <?= $activeMenu === 'meetings' ? 'active' : '' ?>" title="Live Meetings">
+                <i class="fas fa-video"></i>
+            </a>
             <a href="<?= $h(site_url('user/profile')) ?>" class="rail-item <?= $activeMenu === 'profile' ? 'active' : '' ?>" title="Profile Settings">
                 <i class="fas fa-user"></i>
             </a>
         </nav>
         <div class="rail-bottom">
+            <button type="button" class="rail-item" id="userThemeToggleRail" title="Toggle light or dark mode" aria-label="Toggle light or dark mode">
+                <i class="fas fa-sun theme-icon-sun"></i>
+                <i class="fas fa-moon theme-icon-moon"></i>
+            </button>
             <a href="<?= $h(site_url('/')) ?>" target="_blank" class="rail-item" title="Visit Website">
                 <i class="fas fa-globe"></i>
             </a>
-            <a href="<?= $h(site_url('user/logout')) ?>" class="rail-item rail-logout" title="Sign Out">
-                <i class="fas fa-right-from-bracket"></i>
-            </a>
+            <form method="post" action="<?= $h(site_url('user/logout')) ?>" class="logout-form">
+                <?= csrf_field() ?>
+                <button type="submit" class="rail-item rail-logout" title="Sign Out" aria-label="Sign Out">
+                    <i class="fas fa-right-from-bracket"></i>
+                </button>
+            </form>
             <a href="<?= $h(site_url('user/profile')) ?>" class="rail-avatar" title="<?= $h($displayName) ?>">
                 <span class="avatar-circle"><?= $h($initial) ?></span>
                 <span class="status-dot"></span>
@@ -88,6 +122,10 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         <div class="panel-header">
             <span class="panel-title">User Panel</span>
             <div class="panel-header-actions">
+                <button type="button" class="panel-theme-btn" id="userThemeToggle" title="Toggle light or dark mode" aria-label="Toggle light or dark mode">
+                    <i class="fas fa-sun theme-icon-sun"></i>
+                    <i class="fas fa-moon theme-icon-moon"></i>
+                </button>
                 <button type="button" class="panel-collapse-btn" id="sidebarCollapseBtn" title="Collapse sidebar" aria-label="Collapse sidebar">
                     <i class="fas fa-angles-left"></i>
                 </button>
@@ -110,6 +148,16 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
                 </a>
             </div>
             <div class="nav-group">
+                <a href="<?= $h(site_url('user/resources')) ?>" class="nav-item <?= $activeMenu === 'resources' ? 'active' : '' ?>">
+                    <i class="fas fa-cubes"></i><span>Resources</span>
+                </a>
+            </div>
+            <div class="nav-group">
+                <a href="<?= $h(site_url('user/resource-orders')) ?>" class="nav-item <?= $activeMenu === 'resource-orders' ? 'active' : '' ?>">
+                    <i class="fas fa-key"></i><span>My Resource Orders</span>
+                </a>
+            </div>
+            <div class="nav-group">
                 <a href="<?= $h(site_url('user/tools')) ?>" class="nav-item <?= $activeMenu === 'tools' ? 'active' : '' ?>">
                     <i class="fas fa-tools"></i><span>Free Tools</span>
                 </a>
@@ -117,6 +165,16 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
             <div class="nav-group">
                 <a href="<?= $h(site_url('user/saas-service')) ?>" class="nav-item <?= $activeMenu === 'saas-service' ? 'active' : '' ?>">
                     <i class="fas fa-rocket"></i><span>SaaS Service</span>
+                </a>
+            </div>
+            <div class="nav-group">
+                <a href="<?= $h(site_url('user/passwords')) ?>" class="nav-item <?= $activeMenu === 'passwords' ? 'active' : '' ?>">
+                    <i class="fas fa-key"></i><span>Password Manager</span>
+                </a>
+            </div>
+            <div class="nav-group">
+                <a href="<?= $h(site_url('user/meetings')) ?>" class="nav-item <?= $activeMenu === 'meetings' ? 'active' : '' ?>">
+                    <i class="fas fa-video"></i><span>Live Meetings</span>
                 </a>
             </div>
             <div class="nav-group sidebar-settings has-submenu <?= $activeMenu === 'profile' ? 'open' : '' ?>">
@@ -154,9 +212,12 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
                     <a href="<?= $h(site_url('user/profile')) ?>" class="profile-menu-item" role="menuitem">
                         <i class="fas fa-user"></i><span>Profile</span>
                     </a>
-                    <a href="<?= $h(site_url('user/logout')) ?>" class="profile-menu-item profile-menu-logout" role="menuitem">
-                        <i class="fas fa-right-from-bracket"></i><span>Logout</span>
-                    </a>
+                    <form method="post" action="<?= $h(site_url('user/logout')) ?>" class="logout-form">
+                        <?= csrf_field() ?>
+                        <button type="submit" class="profile-menu-item profile-menu-logout" role="menuitem">
+                            <i class="fas fa-right-from-bracket"></i><span>Logout</span>
+                        </button>
+                    </form>
                 </div>
             </div>
         </div>
@@ -249,6 +310,46 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         });
     });
 })();
+
+// User Panel light / dark theme toggle (persisted in localStorage)
+(function() {
+    var KEY = 'nur_user_theme';
+    function getTheme() {
+        try { return localStorage.getItem(KEY) === 'light' ? 'light' : 'dark'; } catch (e) { return 'dark'; }
+    }
+    function applyTheme(theme) {
+        theme = theme === 'light' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', theme);
+        try { localStorage.setItem(KEY, theme); } catch (e) {}
+        var next = theme === 'dark' ? 'light' : 'dark';
+        ['userThemeToggle', 'userThemeToggleRail', 'userThemeToggleMobile'].forEach(function(id) {
+            var btn = document.getElementById(id);
+            if (!btn) return;
+            btn.setAttribute('title', 'Switch to ' + next + ' mode');
+            btn.setAttribute('aria-label', 'Switch to ' + next + ' mode');
+        });
+    }
+    window.nurApplyUserTheme = applyTheme;
+    applyTheme(getTheme());
+    function bind(id) {
+        var btn = document.getElementById(id);
+        if (btn) btn.addEventListener('click', function() { applyTheme(getTheme() === 'dark' ? 'light' : 'dark'); });
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function() {
+            bind('userThemeToggle');
+            bind('userThemeToggleRail');
+            bind('userThemeToggleMobile');
+        });
+    } else {
+        bind('userThemeToggle');
+        bind('userThemeToggleRail');
+        bind('userThemeToggleMobile');
+    }
+})();
 </script>
+<?php $this->setData(['chatArea' => 'user']); ?>
+<?= $this->include('partials/chat_widget') ?>
+<script src="<?= asset_url('assets/js/toast.js') ?>"></script>
 </body>
 </html>

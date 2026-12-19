@@ -10,6 +10,11 @@ if (! defined('LEGACY_BASE')) {
     define('LEGACY_BASE', __DIR__);
     define('LEGACY_PUBLIC', rtrim(FCPATH, '/\\') . DIRECTORY_SEPARATOR);
 
+    // Ensure shared security helpers are available in legacy pages/APIs.
+    if (! function_exists('security_rate_limit') && is_file(APPPATH . 'Helpers/security_helper.php')) {
+        require_once APPPATH . 'Helpers/security_helper.php';
+    }
+
     $siteUrl = rtrim(base_url(), '/');
     define('SITE_URL', $siteUrl);
     define('FRONTEND_URL', $siteUrl);

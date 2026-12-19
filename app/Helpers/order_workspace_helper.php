@@ -312,7 +312,7 @@ if (! function_exists('order_workspace_allowed_file_exts')) {
     {
         return [
             'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'rtf',
-            'zip', 'rar', '7z', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'psd', 'ai', 'fig',
+            'zip', 'rar', '7z', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'psd', 'ai', 'fig',
             'mp3', 'mp4', 'mov', 'wav', 'json', 'xml',
         ];
     }
@@ -1417,6 +1417,36 @@ if (! function_exists('order_workspace_upload_file')) {
             return ['ok' => false, 'error' => 'This file type is not allowed.'];
         }
 
+        $tmpPath = method_exists($file, 'getTempName') ? (string) $file->getTempName() : '';
+        $detectedMime = '';
+        $imageExts = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+        if (in_array($ext, $imageExts, true)) {
+            $valErr = null;
+            $validExt = security_validate_image_upload($tmpPath, $original, $maxSize, $valErr);
+            if ($validExt === null) {
+                return ['ok' => false, 'error' => $valErr ?: 'Invalid image file.'];
+            }
+            $detectedMime = (string) @mime_content_type($tmpPath);
+        } else {
+            if (function_exists('finfo_open') && $tmpPath !== '' && is_file($tmpPath)) {
+                $fi = @finfo_open(FILEINFO_MIME_TYPE);
+                if ($fi) {
+                    $detectedMime = (string) @finfo_file($fi, $tmpPath);
+                    @finfo_close($fi);
+                }
+            }
+            $mimeLower = strtolower($detectedMime);
+            if ($mimeLower !== '' && (
+                str_contains($mimeLower, 'php')
+                || str_contains($mimeLower, 'html')
+                || str_contains($mimeLower, 'svg')
+                || str_contains($mimeLower, 'javascript')
+                || str_contains($mimeLower, 'x-sh')
+            )) {
+                return ['ok' => false, 'error' => 'This file type is not allowed.'];
+            }
+        }
+
         $dir = FCPATH . 'uploads/orders/' . $orderId . '/';
         if (! is_dir($dir) && ! @mkdir($dir, 0755, true)) {
             return ['ok' => false, 'error' => 'Could not create the upload directory.'];
@@ -1432,7 +1462,7 @@ if (! function_exists('order_workspace_upload_file')) {
 
         $displayTitle = trim($title) !== '' ? trim($title) : $original;
         $relPath      = 'uploads/orders/' . $orderId . '/' . $newName;
-        $mime         = method_exists($file, 'getClientMimeType') ? (string) $file->getClientMimeType() : null;
+        $mime         = $detectedMime !== '' ? $detectedMime : (method_exists($file, 'getClientMimeType') ? (string) $file->getClientMimeType() : null);
 
         $db  = db_connect();
         $now = date('Y-m-d H:i:s');

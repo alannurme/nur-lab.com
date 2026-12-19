@@ -163,7 +163,7 @@ $serviceAction  = site_url('user/service/' . ($service['slug'] ?: $service['id']
         <div class="up-detail-hero">
             <div>
                 <span class="up-item-cat"><?= $h($service['category'] ?: 'Solutions') ?></span>
-                <h2 style="font-size: 22px; color: #fff; margin: 8px 0 12px;"><?= $h($service['title']) ?></h2>
+                <h2 style="font-size: 22px; color: var(--up-text); margin: 8px 0 12px;"><?= $h($service['title']) ?></h2>
                 <p style="font-size: 13px; color: var(--up-muted); line-height: 1.7; margin-bottom: 18px;">
                     <?= nl2br($h($service['description'] ?? '')) ?>
                 </p>
@@ -382,7 +382,7 @@ $serviceAction  = site_url('user/service/' . ($service['slug'] ?: $service['id']
             <?php if (! empty($serviceExtras)): ?>
                 <div class="up-pkg-box">
                     <div style="padding: 14px 16px; border-bottom: 1px solid var(--up-border);">
-                        <strong style="font-size: 13px; color: #fff;">Gig Extras</strong>
+                        <strong style="font-size: 13px; color: var(--up-text);">Gig Extras</strong>
                     </div>
                     <div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 10px;">
                         <?php foreach ($serviceExtras as $extra): ?>

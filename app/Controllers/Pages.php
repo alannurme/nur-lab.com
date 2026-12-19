@@ -9,6 +9,8 @@ use App\Models\SaasServiceModel;
 use App\Models\TeamModel;
 use App\Models\ToolModel;
 
+require_once APPPATH . 'Libraries/legacy/site_pages.php';
+
 class Pages extends BaseController
 {
     private function profileStatus(?array $user): array
@@ -141,7 +143,12 @@ class Pages extends BaseController
                 $referenceLinks = trim((string) $this->request->getPost('reference_links'));
                 $orderDetails   = trim((string) $this->request->getPost('order_details'));
 
-                if ($customerName === '' || $customerEmail === '' || $customerPhone === '') {
+                $requestedPackage = trim((string) $this->request->getPost('package_name'));
+                $resolvedPackage  = security_resolve_service_package($service, $requestedPackage);
+
+                if (! $resolvedPackage) {
+                    $errorMsg = 'Please select a valid package.';
+                } elseif ($customerName === '' || $customerEmail === '' || $customerPhone === '') {
                     $errorMsg = 'Please provide your full name, email address and phone number.';
                 } elseif ($orderDetails === '') {
                     $errorMsg = 'Please describe your project requirements in the Project Details field.';
@@ -152,8 +159,8 @@ class Pages extends BaseController
                         'service_name'     => $service['title'],
                         'project_title'    => $projectTitle !== '' ? $projectTitle : null,
                         'project_deadline' => $projectDeadline !== '' ? $projectDeadline : null,
-                        'package_name'     => $this->request->getPost('package_name'),
-                        'package_price'    => $this->request->getPost('package_price'),
+                        'package_name'     => $resolvedPackage['name'],
+                        'package_price'    => $resolvedPackage['price'],
                         'customer_name'    => $customerName,
                         'customer_email'   => $customerEmail,
                         'customer_phone'   => $customerPhone,
@@ -186,7 +193,7 @@ class Pages extends BaseController
                             ]);
 
                             if (function_exists('order_workspace_log')) {
-                                order_workspace_log((int) $newOrderId, 'user', $userId, $profile['name'] ?: (string) ($currentUser['username'] ?? 'Customer'), 'order_placed', 'Order placed for ' . $service['title'] . ' (' . (string) $this->request->getPost('package_name') . ')');
+                                order_workspace_log((int) $newOrderId, 'user', $userId, $profile['name'] ?: (string) ($currentUser['username'] ?? 'Customer'), 'order_placed', 'Order placed for ' . $service['title'] . ' (' . $resolvedPackage['name'] . ')');
                             }
 
                             return redirect()->to((string) $ppRes['data']['pp_url']);
@@ -280,6 +287,85 @@ class Pages extends BaseController
             'profile'       => $profile,
             'is_logged_in'  => $currentUser !== null,
         ]), 'services.css', $seo);
+    }
+
+    public function resources(): string
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $all       = resource_all(true, 500);
+        $grouped   = [];
+        foreach ($all as $resource) {
+            $cat = trim((string) ($resource['category'] ?? '')) ?: 'General';
+            $grouped[$cat][] = $resource;
+        }
+
+        return $this->render('resources', 'Resources', view('pages/resources', [
+            'groupedResources' => $grouped,
+        ]), 'services.css');
+    }
+
+    public function resource(string $slugOrId)
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $resource = resource_find_by_slug_or_id($slugOrId, true);
+        if (! $resource) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        $errorMsg      = '';
+        $currentUser   = null;
+        $sessionUserId = (int) (session('user_id') ?? 0);
+        if ($sessionUserId > 0) {
+            $currentUser = db_connect()->table('users')->where('id', $sessionUserId)->get()->getRowArray();
+        }
+        $profile = $this->profileStatus($currentUser);
+
+        $purchased   = false;
+        $downloadUrl = '';
+        if ($currentUser) {
+            $purchased = resource_user_has_paid_order((int) ($currentUser['id'] ?? 0), (int) ($resource['id'] ?? 0));
+            if ($purchased) {
+                $downloadUrl = resource_download_url((string) ($resource['resource_url'] ?? ''));
+            }
+        }
+
+        if ($this->request->getMethod() === 'POST' && $this->request->getPost('place_order')) {
+            if (! $currentUser) {
+                return redirect()->to(site_url('user/login') . '?redirect=' . rawurlencode('resource/' . ($resource['slug'] ?: $resource['id'])) . '&login_required=1');
+            }
+
+            $post = [
+                'customer_name'  => $this->request->getPost('customer_name'),
+                'customer_email' => $this->request->getPost('customer_email'),
+                'customer_phone' => $this->request->getPost('customer_phone'),
+                'order_details'  => $this->request->getPost('order_details'),
+            ];
+
+            $result = resource_place_order($resource, $currentUser, $post, $profile);
+            if (! empty($result['ok']) && ! empty($result['redirect'])) {
+                return redirect()->to((string) $result['redirect']);
+            }
+            $errorMsg = (string) ($result['error'] ?? 'Could not place the order. Please try again.');
+
+            $freshUser = db_connect()->table('users')->where('id', (int) $currentUser['id'])->get()->getRowArray();
+            if ($freshUser) {
+                $currentUser = $freshUser;
+                $profile     = $this->profileStatus($currentUser);
+            }
+        }
+
+        return $this->render('resources', (string) $resource['title'], view('pages/resource_detail', [
+            'resource'     => $resource,
+            'error_msg'    => $errorMsg,
+            'profile'      => $profile,
+            'is_logged_in' => $currentUser !== null,
+            'purchased'    => $purchased,
+            'download_url' => $downloadUrl,
+        ]), 'services.css');
     }
 
     public function tools(): string
@@ -377,7 +463,116 @@ class Pages extends BaseController
 
     public function about(): string
     {
-        return $this->render('about', 'About Us', view('pages/about'));
+        $page = site_pages_get('about');
+        if (! $page || ($page['status'] ?? '') !== 'enabled') {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        return $this->render('about', (string) $page['title'], view('pages/about', [
+            'page'           => $page,
+            'contentHtml'    => site_pages_render_content((string) ($page['content'] ?? '')),
+            'contactEnabled' => site_pages_enabled('contact'),
+        ]), 'site-pages.css', $this->sitePageSeo($page));
+    }
+
+    public function contact(): string
+    {
+        $page = site_pages_get('contact');
+        if (! $page || ($page['status'] ?? '') !== 'enabled') {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        return $this->render('contact', (string) $page['title'], view('pages/contact', [
+            'page'        => $page,
+            'contentHtml' => site_pages_render_content((string) ($page['content'] ?? '')),
+        ]), 'site-pages.css', $this->sitePageSeo($page));
+    }
+
+    public function sitePage(string $slug): string
+    {
+        $allowed = ['privacy-policy', 'terms-conditions', 'refund-policy', 'cookie-policy', 'disclaimer', 'acceptable-use-policy'];
+        if (! in_array($slug, $allowed, true)) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        $page = site_pages_get($slug);
+        if (! $page || ($page['status'] ?? '') !== 'enabled') {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        $content = (string) ($page['content'] ?? '');
+        $otherPolicies = [];
+        foreach (site_pages_all() as $sp) {
+            $spSlug = (string) ($sp['slug'] ?? '');
+            if (in_array($spSlug, $allowed, true) && $spSlug !== $slug && ($sp['status'] ?? '') === 'enabled') {
+                $otherPolicies[] = $sp;
+            }
+        }
+
+        return $this->render($slug, (string) $page['title'], view('pages/policy', [
+            'page'           => $page,
+            'contentHtml'    => site_pages_render_content($content),
+            'toc'            => site_pages_toc($content),
+            'contactEnabled' => site_pages_enabled('contact'),
+            'otherPolicies'  => $otherPolicies,
+        ]), 'site-pages.css', $this->sitePageSeo($page));
+    }
+
+    public function faq(): string
+    {
+        $page = site_pages_get('faq');
+        if (! $page || ($page['status'] ?? '') !== 'enabled') {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        $content = (string) ($page['content'] ?? '');
+        $parsed  = site_pages_sections($content);
+
+        return $this->render('faq', (string) $page['title'], view('pages/faq', [
+            'page'           => $page,
+            'introHtml'      => $parsed['introHtml'],
+            'sections'       => $parsed['sections'],
+            'contactEnabled' => site_pages_enabled('contact'),
+        ]), 'site-pages.css', $this->sitePageSeo($page));
+    }
+
+    public function careers(): string
+    {
+        $page = site_pages_get('careers');
+        if (! $page || ($page['status'] ?? '') !== 'enabled') {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        return $this->render('careers', (string) $page['title'], view('pages/careers', [
+            'page'           => $page,
+            'contentHtml'    => site_pages_render_content((string) ($page['content'] ?? '')),
+            'contactEnabled' => site_pages_enabled('contact'),
+        ]), 'site-pages.css', $this->sitePageSeo($page));
+    }
+
+    private function sitePageSeo(array $page): array
+    {
+        $title = trim((string) ($page['title'] ?? ''));
+        $desc  = trim((string) ($page['meta_description'] ?? ''));
+        if ($desc === '') {
+            $desc = trim((string) ($page['subtitle'] ?? ''));
+        }
+        if ($desc === '') {
+            $desc = trim((string) preg_replace('/\s+/', ' ', strip_tags((string) ($page['content'] ?? ''))));
+        }
+        $desc = mb_substr($desc, 0, 160);
+
+        $seo = [
+            'title'       => $title,
+            'description' => $desc,
+            'keywords'    => trim((string) ($page['meta_keywords'] ?? '')),
+        ];
+        $slug = trim((string) ($page['slug'] ?? ''));
+        if ($slug !== '') {
+            $seo['canonical'] = site_url('pages/' . $slug);
+        }
+
+        return $seo;
     }
 
     public function pricing(): string
@@ -395,12 +590,14 @@ class Pages extends BaseController
         $tools        = (new ToolModel())->active(200);
         $blogs        = (new BlogModel())->allWithCategory();
         $dynamicPages = db_connect()->table('dynamic_pages')->where('status', 'Published')->get()->getResultArray();
+        $sitePages    = array_values(array_filter(site_pages_all(), static fn ($p) => ($p['status'] ?? '') === 'enabled'));
 
         return $this->render('sitemap', 'Sitemap', view('pages/sitemap', [
             'services'     => $services,
             'tools'        => $tools,
             'blogs'        => $blogs,
             'dynamicPages' => $dynamicPages,
+            'sitePages'    => $sitePages,
         ]));
     }
 
@@ -466,34 +663,42 @@ class Pages extends BaseController
         $error   = '';
 
         if ($this->request->getMethod() === 'POST') {
-            $email = $this->request->getPost('email') ?? '';
-            if (! empty($email)) {
-                $db   = new \Database();
-                $conn = $db->getConnection();
+            $email = trim((string) ($this->request->getPost('email') ?? ''));
+            if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $error = 'Please enter a valid email address.';
+            } else {
+                $ipKey    = 'forgot_pw_ip_' . security_client_ip();
+                $emailKey = 'forgot_pw_email_' . strtolower($email);
+                if (! security_rate_limit($ipKey, 10, 900) || ! security_rate_limit($emailKey, 3, 900)) {
+                    $error = 'Too many password reset requests. Please wait 15 minutes and try again.';
+                } else {
+                    $db   = new \Database();
+                    $conn = $db->getConnection();
 
-                $stmt = $conn->prepare('SELECT id, full_name FROM users WHERE email = ?');
-                $stmt->execute([$email]);
-                $user = $stmt->fetch(\PDO::FETCH_ASSOC);
+                    $stmt = $conn->prepare('SELECT id, full_name FROM users WHERE email = ?');
+                    $stmt->execute([$email]);
+                    $user = $stmt->fetch(\PDO::FETCH_ASSOC);
 
-                if ($user) {
-                    $token   = bin2hex(random_bytes(32));
-                    $expires = date('Y-m-d H:i:s', strtotime('+1 hour'));
+                    if ($user) {
+                        $token   = bin2hex(random_bytes(32));
+                        $tokenHash = hash('sha256', $token);
+                        $expires = date('Y-m-d H:i:s', strtotime('+1 hour'));
 
-                    $stmt = $conn->prepare('UPDATE users SET reset_token = ?, reset_expires = ? WHERE id = ?');
-                    if ($stmt->execute([$token, $expires, $user['id']])) {
-                        $resetLink = SITE_URL . '/pages/reset_password.php?token=' . $token;
-                        $mailer    = \Mailer::getInstance();
-                        if ($mailer->sendPasswordReset($email, $resetLink)) {
-                            $message = 'A password reset link has been sent to your email.';
-                        } else {
-                            $error = 'Failed to send email. Please try again later.';
+                        $stmt = $conn->prepare('UPDATE users SET reset_token = ?, reset_expires = ? WHERE id = ?');
+                        if ($stmt->execute([$tokenHash, $expires, $user['id']])) {
+                            $resetLink = SITE_URL . '/pages/reset_password.php?token=' . $token;
+                            try {
+                                $mailer = \Mailer::getInstance();
+                                $mailer->sendPasswordReset($email, $resetLink);
+                            } catch (\Throwable $e) {
+                                log_message('error', 'Password reset mail failed: ' . $e->getMessage());
+                            }
                         }
                     }
-                } else {
+
+                    // Always show the same message to prevent account enumeration.
                     $message = 'If that email exists in our system, a reset link has been sent.';
                 }
-            } else {
-                $error = 'Please enter your email address.';
             }
         }
 
@@ -519,8 +724,9 @@ class Pages extends BaseController
         $db   = new \Database();
         $conn = $db->getConnection();
 
+        $tokenHash = hash('sha256', $token);
         $stmt = $conn->prepare('SELECT id FROM users WHERE reset_token = ? AND reset_expires > CURRENT_TIMESTAMP');
-        $stmt->execute([$token]);
+        $stmt->execute([$tokenHash]);
         $user = $stmt->fetch(\PDO::FETCH_ASSOC);
 
         if (! $user) {
@@ -531,7 +737,14 @@ class Pages extends BaseController
             $password         = $this->request->getPost('password') ?? '';
             $confirm_password = $this->request->getPost('confirm_password') ?? '';
 
-            if (! empty($password) && $password === $confirm_password) {
+            $rlKey = 'reset_pw_' . security_client_ip();
+            if (! security_rate_limit($rlKey, 10, 900)) {
+                $error = 'Too many attempts. Please wait 15 minutes and try again.';
+            } elseif (! security_password_strong($password)) {
+                $error = 'Password must be at least 8 characters and include letters and numbers.';
+            } elseif ($password !== $confirm_password) {
+                $error = 'Passwords do not match.';
+            } else {
                 $password_hash = password_hash($password, PASSWORD_BCRYPT);
 
                 $stmt = $conn->prepare('UPDATE users SET password = ?, reset_token = NULL, reset_expires = NULL WHERE id = ?');
@@ -540,8 +753,6 @@ class Pages extends BaseController
                 } else {
                     $error = 'Failed to update password. Please try again.';
                 }
-            } else {
-                $error = 'Passwords do not match or are empty.';
             }
         }
 

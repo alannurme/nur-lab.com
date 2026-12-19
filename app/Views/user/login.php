@@ -7,6 +7,7 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="<?= esc(csrf_hash(), 'attr') ?>">
     <title>User Login - <?= $h($siteName) ?></title>
     <?php if ($favicon = setting('site_favicon')): ?>
     <link rel="icon" type="image/x-icon" href="<?= $h(media_url($favicon)) ?>">
@@ -16,6 +17,8 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="<?= asset_url('assets/css/user-panel.css') ?>">
+<link rel="stylesheet" href="<?= asset_url('assets/css/toast.css') ?>">
+    <script src="<?= asset_url('assets/js/csrf.js') ?>"></script>
 </head>
 <body class="up-auth-body">
 <div class="up-auth-card">
@@ -66,5 +69,6 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         <a href="<?= $h(site_url('/')) ?>"><i class="fas fa-arrow-left"></i> Back to website</a>
     </div>
 </div>
+<script src="<?= asset_url('assets/js/toast.js') ?>"></script>
 </body>
 </html>

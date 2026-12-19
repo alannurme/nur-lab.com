@@ -1,6 +1,6 @@
 <?php
 require_once dirname(__DIR__) . '/bootstrap.php';
-requireLogin();
+requireAdmin();
 
 header('Content-Type: application/json');
 
@@ -12,38 +12,37 @@ if (!isset($_FILES['photo']) || $_FILES['photo']['error'] !== UPLOAD_ERR_OK) {
 
 $file = $_FILES['photo'];
 
-// Allowed extensions
-$allowedExtensions = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
-$fileExtension = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+$uploadError = null;
+$fileExtension = security_validate_image_upload(
+    (string) $file['tmp_name'],
+    (string) $file['name'],
+    5 * 1024 * 1024,
+    $uploadError
+);
 
-if (!in_array($fileExtension, $allowedExtensions)) {
-    echo json_encode(['success' => false, 'message' => 'Invalid file type. Allowed: jpg, jpeg, png, gif, webp']);
-    exit;
-}
-
-// Check file size (max 5MB)
-if ($file['size'] > 5 * 1024 * 1024) {
-    echo json_encode(['success' => false, 'message' => 'File too large. Max 5MB']);
+if ($fileExtension === null) {
+    echo json_encode(['success' => false, 'message' => $uploadError ?: 'Invalid file type. Allowed: jpg, jpeg, png, gif, webp']);
     exit;
 }
 
 // Create uploads directory if not exists
-$uploadDir = LEGACY_PUBLIC . '/uploads/team/';
+$uploadDir = LEGACY_PUBLIC . 'uploads/team/';
 if (!file_exists($uploadDir)) {
-    mkdir($uploadDir, 0777, true);
+    mkdir($uploadDir, 0755, true);
 }
 
 // Generate unique filename
-$newFilename = uniqid('team_') . '_' . time() . '.' . $fileExtension;
+$newFilename = security_random_filename('team', $fileExtension);
 $uploadPath = $uploadDir . $newFilename;
 $relativePath = 'uploads/team/' . $newFilename;
 
 if (move_uploaded_file($file['tmp_name'], $uploadPath)) {
     echo json_encode([
-        'success' => true, 
+        'success' => true,
         'path' => $relativePath,
         'message' => 'Photo uploaded successfully'
     ]);
 } else {
     echo json_encode(['success' => false, 'message' => 'Failed to move uploaded file']);
 }
+?>

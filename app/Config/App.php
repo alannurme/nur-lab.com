@@ -16,7 +16,75 @@ class App extends BaseConfig
      *
      * E.g., http://example.com/
      */
-    public string $baseURL = 'http://localhost/nur-lab.com/';
+    public string $baseURL = '/';
+
+    public function __construct()
+    {
+        parent::__construct();
+
+        $configured = trim($this->baseURL);
+        if ($configured === '' || str_starts_with($configured, '/')) {
+            $this->baseURL = $this->detectDynamicBaseURL($configured);
+        }
+    }
+
+    /**
+     * Resolve a relative baseURL ("/") to the current request origin and base path.
+     * Keeps every generated URL dynamic across local subfolders and live domains.
+     */
+    private function detectDynamicBaseURL(string $configured): string
+    {
+        if (PHP_SAPI === 'cli' || PHP_SAPI === 'phpdbg') {
+            $root   = defined('ROOTPATH') ? rtrim((string) ROOTPATH, '/\\') : dirname(__DIR__, 2);
+            $folder = basename($root);
+            $path   = ($folder !== '' && ! in_array(strtolower($folder), ['public', 'www', 'html', 'public_html', 'htdocs'], true))
+                ? '/' . rawurlencode($folder) . '/'
+                : '/';
+
+            return 'http://localhost' . $path;
+        }
+
+        $scheme = 'http';
+        if (! empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off') {
+            $scheme = 'https';
+        } elseif ((int) ($_SERVER['SERVER_PORT'] ?? 0) === 443) {
+            $scheme = 'https';
+        } elseif (! empty($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
+            $proto = strtolower(trim(explode(',', (string) $_SERVER['HTTP_X_FORWARDED_PROTO'])[0]));
+            if ($proto === 'https') {
+                $scheme = 'https';
+            }
+        } elseif (! empty($_SERVER['HTTP_X_FORWARDED_SSL']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_SSL']) === 'on') {
+            $scheme = 'https';
+        }
+
+        $host = trim((string) ($_SERVER['HTTP_HOST'] ?? ''));
+        if ($host === '') {
+            $host = trim((string) ($_SERVER['SERVER_NAME'] ?? 'localhost'));
+            $port = (int) ($_SERVER['SERVER_PORT'] ?? 0);
+            if ($port > 0 && ! (($scheme === 'http' && $port === 80) || ($scheme === 'https' && $port === 443))) {
+                $host .= ':' . $port;
+            }
+        }
+        $host = (string) preg_replace('/[^A-Za-z0-9.\-:\[\]]/', '', $host);
+        if ($host === '') {
+            $host = 'localhost';
+        }
+
+        $basePath   = '/';
+        $scriptName = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
+        if ($scriptName !== '') {
+            $dir = rtrim(str_replace('\\', '/', dirname($scriptName)), '/');
+            if ($dir !== '' && $dir !== '.' && $dir !== '/') {
+                $dir      = (string) preg_replace('#/public$#i', '', $dir);
+                $basePath = '/' . trim($dir, '/') . '/';
+            }
+        } elseif ($configured !== '' && $configured !== '/') {
+            $basePath = '/' . trim($configured, '/') . '/';
+        }
+
+        return $scheme . '://' . $host . $basePath;
+    }
 
     /**
      * Allowed Hostnames in the Site URL other than the hostname in the baseURL.

@@ -79,8 +79,8 @@ class PipraPay
                 'Accept: application/json',
                 'MHS-PIPRAPAY-API-KEY: ' . $this->apiKey,
             ],
-            CURLOPT_SSL_VERIFYPEER => false,
-            CURLOPT_SSL_VERIFYHOST => 0,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_SSL_VERIFYHOST => 2,
         ]);
 
         $raw  = curl_exec($ch);

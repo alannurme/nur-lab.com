@@ -6,8 +6,14 @@
  * @var array $tools
  * @var array $blogs
  * @var array $dynamicPages
+ * @var array $sitePages
  */
 $linkStyle = "color: var(--text-muted); text-decoration: none; transition: color 0.3s;";
+$sitePages = $sitePages ?? [];
+$sitePageMap = [];
+foreach ($sitePages as $sp) {
+    $sitePageMap[(string) ($sp['slug'] ?? '')] = $sp;
+}
 ?>
 <main class="container" style="padding: 160px 0 100px;">
     <div class="text-center mb-5">
@@ -23,13 +29,21 @@ $linkStyle = "color: var(--text-muted); text-decoration: none; transition: color
                 <h3 style="font-size: 1.3rem; font-weight: 700; color: #fff; margin-bottom: 1.5rem;"><i class="fas fa-link me-2 text-primary"></i> Main Directory</h3>
                 <ul class="list-unstyled" style="line-height: 2.4; font-size: 0.95rem;">
                     <li><a href="<?= site_url('/') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Home</a></li>
-                    <li><a href="<?= site_url('pages/about') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> About Us</a></li>
+                    <?php if (isset($sitePageMap['about'])): ?>
+                    <li><a href="<?= site_url('pages/about') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> <?= esc((string) $sitePageMap['about']['title']) ?></a></li>
+                    <?php endif; ?>
                     <li><a href="<?= site_url('services') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Services</a></li>
                     <li><a href="<?= site_url('pages/blogs') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Blogs &amp; Insights</a></li>
                     <li><a href="<?= site_url('pages/pricing') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Pricing Plans</a></li>
                     <li><a href="<?= site_url('pages/team') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Our Team</a></li>
                     <li><a href="<?= site_url('pages/tools') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Tools</a></li>
-                    <li><a href="<?= site_url('pages/contact') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Contact</a></li>
+                    <?php if (isset($sitePageMap['contact'])): ?>
+                    <li><a href="<?= site_url('pages/contact') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> <?= esc((string) $sitePageMap['contact']['title']) ?></a></li>
+                    <?php endif; ?>
+                    <?php foreach ($sitePages as $sp): ?>
+                        <?php $spSlug = (string) ($sp['slug'] ?? ''); if ($spSlug === '' || in_array($spSlug, ['about', 'contact'], true)) { continue; } ?>
+                        <li><a href="<?= site_url('pages/' . $spSlug) ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> <?= esc((string) $sp['title']) ?></a></li>
+                    <?php endforeach; ?>
                     <?php foreach ($dynamicPages as $dp): ?>
                     <li><a href="<?= site_url('pages/page/' . $dp['slug']) ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> <?= esc($dp['title']) ?></a></li>
                     <?php endforeach; ?>
