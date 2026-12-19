@@ -5,6 +5,7 @@ require_once __DIR__ . '/email_template.php';
 class Mailer {
     private static $instance = null;
     private $settings = [];
+    private $lastError = '';
 
     private function __construct() {
         $this->loadSettings();
@@ -31,9 +32,35 @@ class Mailer {
             'smtp_encryption', 'mail_from_address', 'mail_from_name'
         ];
 
-        foreach ($keys as $key) {
-            $this->settings[$key] = getSetting($key);
+        $values = [];
+        try {
+            $rows = db_connect()->table('settings')
+                ->select('setting_key, setting_value')
+                ->whereIn('setting_key', $keys)
+                ->get()
+                ->getResultArray();
+            foreach ($rows as $row) {
+                $values[$row['setting_key']] = $row['setting_value'];
+            }
+        } catch (\Throwable $e) {
+            // Fall back to getSetting() below.
         }
+
+        foreach ($keys as $key) {
+            $this->settings[$key] = array_key_exists($key, $values) ? $values[$key] : getSetting($key);
+        }
+    }
+
+    /**
+     * Reload SMTP settings from the database (used after saving settings
+     * in the same request, where getSetting() may hold stale cached data).
+     */
+    public function reloadSettings(): void {
+        $this->loadSettings();
+    }
+
+    public function getLastError(): string {
+        return trim((string) $this->lastError);
     }
 
     private function smtpConfigured() {
@@ -45,15 +72,21 @@ class Mailer {
     }
 
     private function sendViaSmtp($to, $subject, $message, $from_email, $from_name) {
+        $this->lastError = '';
+
         if (!class_exists('\\CodeIgniter\\Email\\Email') || !function_exists('config')) {
+            $this->lastError = 'CodeIgniter Email library is not available.';
             return false;
         }
+
+        $host = trim((string) ($this->settings['smtp_host'] ?? ''));
+        $port = (int) (!empty($this->settings['smtp_port']) ? $this->settings['smtp_port'] : 587);
 
         try {
             $cfg = config('Email');
             $cfg->protocol = 'smtp';
-            $cfg->SMTPHost = trim((string) ($this->settings['smtp_host'] ?? ''));
-            $cfg->SMTPPort = (int) (!empty($this->settings['smtp_port']) ? $this->settings['smtp_port'] : 587);
+            $cfg->SMTPHost = $host;
+            $cfg->SMTPPort = $port;
             $cfg->SMTPUser = trim((string) ($this->settings['smtp_user'] ?? ''));
             $cfg->SMTPPass = (string) ($this->settings['smtp_pass'] ?? '');
             $encryption = strtolower(trim((string) ($this->settings['smtp_encryption'] ?? '')));
@@ -72,11 +105,14 @@ class Mailer {
             $email->setMessage($message);
             $sent = $email->send(false);
             if (!$sent) {
-                log_message('error', 'SMTP send failed: ' . strip_tags((string) $email->printDebugger(['headers'])));
+                $debug = trim(preg_replace('/\s+/', ' ', html_entity_decode(strip_tags((string) $email->printDebugger([])), ENT_QUOTES, 'UTF-8')));
+                $this->lastError = $debug !== '' ? $debug : 'SMTP server rejected the connection.';
+                log_message('error', 'SMTP send failed (' . $host . ':' . $port . '): ' . $this->lastError);
             }
             return (bool) $sent;
         } catch (\Throwable $e) {
-            log_message('error', 'SMTP send exception: ' . $e->getMessage());
+            $this->lastError = $e->getMessage();
+            log_message('error', 'SMTP send exception (' . $host . ':' . $port . '): ' . $this->lastError);
             return false;
         }
     }
@@ -102,7 +138,13 @@ class Mailer {
             $header_string .= "$key: $value\r\n";
         }
 
-        return @mail($to, $subject, $message, $header_string);
+        $this->lastError = '';
+        $sent = @mail($to, $subject, $message, $header_string);
+        if (!$sent) {
+            $this->lastError = 'PHP mail() returned false. Configure SMTP settings for reliable delivery.';
+        }
+
+        return $sent;
     }
 
     /**

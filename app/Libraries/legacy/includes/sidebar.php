@@ -24,7 +24,6 @@ $railActive = [
     'team'         => $current_page === 'team.php',
     'testimonials' => $current_page === 'testimonials.php',
     'orders'       => $current_page === 'orders.php' || str_contains($reqPath, '/admin/orders'),
-    'pages'        => in_array($current_page, ['pages.php', 'page_editor.php'], true),
     'blogs'        => in_array($current_page, ['blogs.php', 'blog_categories.php'], true),
     'drive'        => in_array($current_page, ['manage_drive.php', 'add_drive.php', 'list_drive.php', 'shared_links.php'], true),
     'visitors'     => in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true),
@@ -120,9 +119,6 @@ $logoIconPath = 'assets/images/logo-icon.png';
             </a>
             <a href="<?php echo ADMIN_URL; ?>/orders" class="rail-item <?php echo $railActive['orders'] ? 'active' : ''; ?>" title="Service Orders">
                 <i class="fas fa-shopping-cart"></i>
-            </a>
-            <a href="<?php echo ADMIN_URL; ?>/pages/pages.php" class="rail-item <?php echo $railActive['pages'] ? 'active' : ''; ?>" title="Pages Manage">
-                <i class="fas fa-layer-group"></i>
             </a>
             <a href="<?php echo ADMIN_URL; ?>/pages/blogs.php" class="rail-item <?php echo $railActive['blogs'] ? 'active' : ''; ?>" title="Blogs">
                 <i class="fas fa-feather-pointed"></i>
@@ -308,17 +304,6 @@ $logoIconPath = 'assets/images/logo-icon.png';
                 <a href="<?php echo ADMIN_URL; ?>/orders" class="nav-item <?php echo ($current_page == 'orders.php' || str_contains($reqPath, '/admin/orders')) ? 'active' : ''; ?>">
                     <i class="fas fa-shopping-cart"></i><span>Service Orders</span>
                 </a>
-            </div>
-
-            <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['pages.php', 'page_editor.php']) ? 'active' : ''; ?>">
-                    <i class="fas fa-layer-group"></i><span>Pages Manage</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
-                </div>
-                <div class="dropdown-content" <?php echo in_array($current_page, ['pages.php', 'page_editor.php']) ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/pages.php" class="<?php echo $current_page == 'pages.php' ? 'active-sub' : ''; ?>">All Pages</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/page_editor.php" class="<?php echo $current_page == 'page_editor.php' ? 'active-sub' : ''; ?>">Add New Page</a>
-                </div>
             </div>
 
             <div class="nav-group">

@@ -48,29 +48,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['save_email'])) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_test_email'])) {
     $saveSmtpSettings($conn, $smtpKeys);
 
-    require_once dirname(__DIR__) . '/utils/Mailer.php';
-    require_once dirname(__DIR__) . '/utils/email_template.php';
-    $to = trim((string) ($_POST['test_email_address'] ?? '')) ?: getSetting('site_email');
-    $mailer = Mailer::getInstance();
-    $siteName = getSetting('site_name', 'NUR LAB') ?: 'NUR LAB';
-    $subject = "SMTP Test Email - " . $siteName;
-    $body = email_template_render([
-        'preheader'     => 'SMTP configuration test for ' . $siteName,
-        'badge'         => 'SMTP Test',
-        'title'         => 'SMTP Configuration Test',
-        'subtitle'      => 'Your email delivery configuration is working correctly.',
-        'greeting'      => 'Hello,',
-        'intro'         => '<p style="margin:0 0 12px 0;">If you are seeing this email, your SMTP settings for <strong>' . email_template_escape($siteName) . '</strong> are configured correctly.</p>',
-        'details_block' => email_template_details_block([
-            'Sent At'   => email_template_escape(date('Y-m-d H:i:s')),
-            'SMTP Host' => email_template_escape((string) ($_POST['smtp_host'] ?? '')),
-        ], 'Test Details'),
-        'note_block'    => email_template_note_block('This is a test email sent from Email Settings. No action is required.'),
-    ]);
-    if ($mailer->send($to, $subject, $body)) {
-        $message = "Test email sent successfully to $to!";
+    $smtpHostInput = trim((string) ($_POST['smtp_host'] ?? ''));
+    if ($smtpHostInput === '' || str_contains($smtpHostInput, '@') || preg_match('/\s/', $smtpHostInput)) {
+        $error = 'SMTP Host is invalid. Enter the mail server hostname (e.g. mail.nur-lab.com), not an email address.';
     } else {
-        $error = "Failed to send test email. Please check your PHP mail() configuration or server logs.";
+        require_once dirname(__DIR__) . '/utils/Mailer.php';
+        require_once dirname(__DIR__) . '/utils/email_template.php';
+        $to = trim((string) ($_POST['test_email_address'] ?? '')) ?: getSetting('site_email');
+        $mailer = Mailer::getInstance();
+        $mailer->reloadSettings();
+        $siteName = getSetting('site_name', 'NUR LAB') ?: 'NUR LAB';
+        $subject = "SMTP Test Email - " . $siteName;
+        $body = email_template_render([
+            'preheader'     => 'SMTP configuration test for ' . $siteName,
+            'badge'         => 'SMTP Test',
+            'title'         => 'SMTP Configuration Test',
+            'subtitle'      => 'Your email delivery configuration is working correctly.',
+            'greeting'      => 'Hello,',
+            'intro'         => '<p style="margin:0 0 12px 0;">If you are seeing this email, your SMTP settings for <strong>' . email_template_escape($siteName) . '</strong> are configured correctly.</p>',
+            'details_block' => email_template_details_block([
+                'Sent At'   => email_template_escape(date('Y-m-d H:i:s')),
+                'SMTP Host' => email_template_escape($smtpHostInput),
+            ], 'Test Details'),
+            'note_block'    => email_template_note_block('This is a test email sent from Email Settings. No action is required.'),
+        ]);
+        if ($mailer->send($to, $subject, $body)) {
+            $message = "Test email sent successfully to $to!";
+        } else {
+            $reason = $mailer->getLastError();
+            $error = $reason !== ''
+                ? 'Failed to send test email. Reason: ' . $reason
+                : 'Failed to send test email. Please check your SMTP settings or server logs.';
+        }
     }
 }
 
@@ -189,7 +198,8 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
                 <div class="form-group">
                     <label>SMTP Host</label>
-                    <input type="text" name="smtp_host" value="<?php echo htmlspecialchars($emailSettings['smtp_host'] ?? ''); ?>" class="master-input" placeholder="e.g. smtp.gmail.com">
+                    <input type="text" name="smtp_host" value="<?php echo htmlspecialchars($emailSettings['smtp_host'] ?? ''); ?>" class="master-input" placeholder="e.g. mail.nur-lab.com">
+                    <small style="display: block; margin-top: 6px; color: var(--text-muted); font-size: 0.78rem;">Mail server hostname only, not an email address (e.g. mail.nur-lab.com).</small>
                 </div>
                 <div class="form-group">
                     <label>SMTP Port</label>
