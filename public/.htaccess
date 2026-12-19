@@ -1,6 +1,11 @@
 # Disable directory browsing
 Options -Indexes
 
+# Do not auto-redirect directories to a trailing slash; the rewrite rules
+# below route non-file requests (including directories like /admin) to the
+# front controller so application routes always win over folders in public/.
+DirectorySlash Off
+
 # ----------------------------------------------------------------------
 # Rewrite engine
 # ----------------------------------------------------------------------
@@ -29,9 +34,13 @@ Options -Indexes
 	# Checks to see if the user is attempting to access a valid file,
 	# such as an image or css document, if this isn't true it sends the
 	# request to the front controller, index.php
+	# Directories are also sent to index.php (not served as folders), so
+	# routes like /admin still work even though public/admin exists for assets.
 	RewriteCond %{REQUEST_FILENAME} !-f
-	RewriteCond %{REQUEST_FILENAME} !-d
-	RewriteRule ^([\s\S]*)$ index.php/$1 [L,NC,QSA]
+	RewriteRule ^$ index.php [L,NC,QSA]
+
+	RewriteCond %{REQUEST_FILENAME} !-f
+	RewriteRule ^(.+?)/?$ index.php/$1 [L,NC,QSA]
 
 	# Ensure Authorization header is passed along
 	RewriteCond %{HTTP:Authorization} .
