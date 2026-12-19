@@ -70,6 +70,8 @@ $RECYCLE.BIN/
 !/writable/debugbar/index.html
 
 /writable/ratelimit/*
+/writable/drive_sync/*
+/writable/backups/*
 
 php_errors.log
 
