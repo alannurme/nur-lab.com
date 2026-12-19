@@ -212,8 +212,8 @@
 
                 <div class="svc-gig-body">
                     <div class="svc-gig-seller">
-                        <span class="svc-gig-avatar">NL</span>
-                        <span class="svc-gig-seller-name">NUR LAB</span>
+                        <span class="svc-gig-avatar"><img src="<?= esc(media_url(setting('site_favicon', 'assets/images/favicon.png')), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>" loading="lazy"></span>
+                        <span class="svc-gig-seller-name"><?= esc(setting('site_name', 'NUR LAB')) ?></span>
                         <span class="svc-gig-level">Pro</span>
                     </div>
 
@@ -278,8 +278,8 @@
 
                 <div class="svc-gig-body">
                     <div class="svc-gig-seller">
-                        <span class="svc-gig-avatar">NL</span>
-                        <span class="svc-gig-seller-name">NUR LAB</span>
+                        <span class="svc-gig-avatar"><img src="<?= esc(media_url(setting('site_favicon', 'assets/images/favicon.png')), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>" loading="lazy"></span>
+                        <span class="svc-gig-seller-name"><?= esc(setting('site_name', 'NUR LAB')) ?></span>
                         <span class="svc-gig-level">Pro</span>
                     </div>
 

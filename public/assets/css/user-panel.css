@@ -1390,7 +1390,7 @@ body.up-auth-body {
     width: 24px;
     height: 24px;
     border-radius: 50%;
-    background: linear-gradient(135deg, #1dbf73, #0f766e);
+    background: #ffffff;
     color: #fff;
     font-size: 9px;
     font-weight: 800;
@@ -1399,6 +1399,15 @@ body.up-auth-body {
     justify-content: center;
     flex-shrink: 0;
     letter-spacing: 0.02em;
+    overflow: hidden;
+    padding: 0;
+}
+
+.up-gig-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
 }
 .up-gig-seller-name {
     font-size: 11px;

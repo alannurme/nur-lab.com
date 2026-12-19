@@ -5,6 +5,7 @@
  * @var array $groupedResources
  */
 $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+$siteName = (string) setting('site_name', 'NUR LAB');
 $placeholder = 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&q=80&w=800';
 
 $allResources = [];
@@ -76,8 +77,8 @@ $totalCount = count($allResources);
 
                 <div class="up-gig-body">
                     <div class="up-gig-seller">
-                        <span class="up-gig-avatar">NL</span>
-                        <span class="up-gig-seller-name">NUR LAB</span>
+                        <span class="up-gig-avatar"><img src="<?= $h(media_url(setting('site_favicon', 'assets/images/favicon.png'))) ?>" alt="<?= $h($siteName) ?>" loading="lazy"></span>
+                        <span class="up-gig-seller-name"><?= $h($siteName) ?></span>
                         <span class="up-gig-level">Pro</span>
                     </div>
 

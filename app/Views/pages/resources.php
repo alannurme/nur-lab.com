@@ -5,6 +5,7 @@
  * @var array $groupedResources
  */
 $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+$siteName = (string) setting('site_name', 'NUR LAB');
 $placeholder = 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?auto=format&fit=crop&q=80&w=800';
 
 $allResources = [];
@@ -26,7 +27,7 @@ $totalCount = count($allResources);
     <section class="svc-hero">
         <div class="container">
             <span class="svc-hero-pill"><i class="fas fa-cubes"></i> NUR LAB Resource Marketplace</span>
-            <h1 class="svc-hero-title">Download premium resources <span>for creators &amp; developers</span></h1>
+            <h1 class="svc-hero-title"><?= $h($siteName) ?> <span>Resources</span></h1>
             <p class="svc-hero-subtitle">Browse our ready-to-use digital resources, compare licenses and order securely online.</p>
         </div>
     </section>
@@ -83,8 +84,8 @@ $totalCount = count($allResources);
 
                         <div class="svc-gig-body">
                             <div class="svc-gig-seller">
-                                <span class="svc-gig-avatar">NL</span>
-                                <span class="svc-gig-seller-name">NUR LAB</span>
+                                <span class="svc-gig-avatar"><img src="<?= $h(media_url(setting('site_favicon', 'assets/images/favicon.png'))) ?>" alt="<?= $h($siteName) ?>" loading="lazy"></span>
+                                <span class="svc-gig-seller-name"><?= $h($siteName) ?></span>
                                 <span class="svc-gig-level">Pro</span>
                             </div>
 

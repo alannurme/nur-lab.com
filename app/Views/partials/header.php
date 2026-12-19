@@ -20,6 +20,16 @@ foreach ($allSaasServices as $saasService) {
     $saasCategories[$saasCategory][] = $saasService;
 }
 
+$allResources       = function_exists('resource_all') ? resource_all(true, 500) : [];
+$resourceCategories = [];
+foreach ($allResources as $resourceItem) {
+    $resourceCategory = trim((string) ($resourceItem['category'] ?? ''));
+    if ($resourceCategory === '') {
+        $resourceCategory = 'General';
+    }
+    $resourceCategories[$resourceCategory][] = $resourceItem;
+}
+
 $db       = db_connect();
 $mainMenu = $db->table('menus')->where('location', 'main_menu')->get()->getRowArray();
 $menuTree = [];
@@ -114,6 +124,54 @@ $saasIconFor = static function (array $s): string {
     }
     return $icon;
 };
+
+$searchIndex = [];
+foreach ($allServices as $s) {
+    $lnk = $serviceLink($s);
+    $searchIndex[] = [
+        'title'  => (string) ($s['title'] ?? ''),
+        'url'    => $lnk['url'],
+        'type'   => 'Service',
+        'icon'   => 'fas fa-briefcase',
+        'meta'   => trim((string) ($s['category'] ?? '')) . (trim((string) ($s['short_description'] ?? '')) !== '' ? ' · ' . trim((string) $s['short_description']) : ''),
+        'target' => ! empty($s['external_url']) ? '_blank' : '',
+    ];
+}
+foreach ($allTools as $t) {
+    $lnk = $toolLink($t);
+    $searchIndex[] = [
+        'title'  => (string) ($t['title'] ?? ''),
+        'url'    => $lnk['url'],
+        'type'   => 'Tool',
+        'icon'   => 'fas fa-tools',
+        'meta'   => trim((string) ($t['category'] ?? '')) . (trim((string) ($t['short_description'] ?? '')) !== '' ? ' · ' . trim((string) $t['short_description']) : ''),
+        'target' => ! empty($t['external_url']) ? '_blank' : '',
+    ];
+}
+foreach ($allSaasServices as $saas) {
+    $saasUrl = trim((string) ($saas['website_url'] ?? ''));
+    if ($saasUrl === '') {
+        continue;
+    }
+    $searchIndex[] = [
+        'title'  => (string) ($saas['title'] ?? ''),
+        'url'    => $saasUrl,
+        'type'   => 'SaaS',
+        'icon'   => $saasIconFor($saas),
+        'meta'   => trim((string) ($saas['category'] ?? '')) . (trim((string) ($saas['short_description'] ?? '')) !== '' ? ' · ' . trim((string) $saas['short_description']) : ''),
+        'target' => '_blank',
+    ];
+}
+foreach ($allResources as $res) {
+    $searchIndex[] = [
+        'title'  => (string) ($res['title'] ?? ''),
+        'url'    => site_url('resource/' . ($res['slug'] ?: $res['id'])),
+        'type'   => 'Resource',
+        'icon'   => 'fas fa-cube',
+        'meta'   => trim((string) ($res['category'] ?? '')) . (trim((string) ($res['short_description'] ?? '')) !== '' ? ' · ' . trim((string) $res['short_description']) : ''),
+        'target' => '',
+    ];
+}
 
 $loggedIn   = session('user_id') && session('username');
 $isAdmin    = $loggedIn && session('role') === 'admin';
@@ -373,6 +431,41 @@ $impersonId = session('admin_impersonator_id');
                                 </div>
                             </div>
                         </div>
+                    <?php elseif ($titleLower === 'resources' && ! empty($resourceCategories)): ?>
+                        <div class="mega-menu-trigger">
+                            <a href="<?= $h($url) ?>" class="<?= $isActive ?>">
+                                <?= $h($item['title']) ?> <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i>
+                            </a>
+                            <div class="mega-menu-content">
+                                <div class="mega-sidebar">
+                                    <?php $resCatIndex = 0; foreach ($resourceCategories as $resCatName => $resCatItems): ?>
+                                        <div class="mega-cat-item <?= $resCatIndex === 0 ? 'active' : '' ?>" data-target="res-<?= md5((string) $resCatName) ?>">
+                                            <i class="fas fa-cubes"></i>
+                                            <?= $h($resCatName) ?>
+                                        </div>
+                                    <?php $resCatIndex++; endforeach ?>
+                                </div>
+                                <div class="mega-main-container" style="flex: 1;">
+                                    <?php $resCatIndex = 0; foreach ($resourceCategories as $resCatName => $resCatItems): ?>
+                                        <div class="mega-main <?= $resCatIndex === 0 ? 'active' : '' ?>" id="res-<?= md5((string) $resCatName) ?>">
+                                            <h4 style="color: var(--primary); margin-bottom: 2rem; border-bottom: 2px solid rgba(var(--primary-rgb), 0.2); padding-bottom: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px;">
+                                                <i class="fas fa-cubes me-2"></i> <?= $h($resCatName) ?>
+                                            </h4>
+                                            <div class="mega-links" style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px;">
+                                                <?php foreach ($resCatItems as $resItem):
+                                                    $resItemUrl = site_url('resource/' . ($resItem['slug'] ?: $resItem['id']));
+                                                ?>
+                                                    <a href="<?= $h($resItemUrl) ?>" style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 12px 5px; border-radius: 12px; background: rgba(255,255,255,0.03); transition: all 0.3s; border: 1px solid rgba(255,255,255,0.05); height: 100%;">
+                                                        <i class="fas fa-cube" style="font-size: 1.2rem; color: var(--primary);"></i>
+                                                        <span style="font-size: 0.75rem; font-weight: 600; line-height: 1.2;"><?= $h($resItem['title'] ?? '') ?></span>
+                                                    </a>
+                                                <?php endforeach ?>
+                                            </div>
+                                        </div>
+                                    <?php $resCatIndex++; endforeach ?>
+                                </div>
+                            </div>
+                        </div>
                     <?php elseif (! empty($item['children'])): ?>
                         <div class="dropdown-trigger" style="position: relative; display: flex; align-items: center;">
                             <a href="<?= $h($url) ?>" class="<?= $isActive ?>"><?= $h($item['title']) ?> <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i></a>
@@ -405,6 +498,19 @@ $impersonId = session('admin_impersonator_id');
         </nav>
 
         <div class="header-actions">
+            <div class="header-search" id="headerSearch">
+                <button type="button" class="header-search-btn" id="headerSearchToggle" aria-label="Search" aria-expanded="false" aria-controls="headerSearchPanel" title="Search">
+                    <i class="fas fa-search"></i>
+                </button>
+                <div class="header-search-panel" id="headerSearchPanel" role="search">
+                    <div class="header-search-form">
+                        <i class="fas fa-search header-search-icon"></i>
+                        <input type="text" id="headerSearchInput" placeholder="Search services, tools, SaaS, resources..." aria-label="Search" autocomplete="off">
+                        <button type="button" class="header-search-close" id="headerSearchClose" aria-label="Close search"><i class="fas fa-times"></i></button>
+                    </div>
+                    <div class="header-search-results" id="headerSearchResults" aria-live="polite"></div>
+                </div>
+            </div>
             <button class="mobile-toggle" id="mobileMenuToggle" aria-label="Toggle navigation">
                 <span></span>
                 <span></span>
@@ -412,6 +518,7 @@ $impersonId = session('admin_impersonator_id');
         </div>
     </div>
 </header>
+<script type="application/json" id="headerSearchData"><?= json_encode($searchIndex, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?></script>
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
@@ -454,6 +561,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 $isServices = ($lowTitle === 'services') && ! empty($serviceCategories);
                 $isTools = ($lowTitle === 'tools');
                 $isSaas = ($lowTitle === 'saas service') && ! empty($saasCategories);
+                $isResources = ($lowTitle === 'resources') && ! empty($resourceCategories);
                 $hasChildren = ! empty($item['children']);
 
                 $p_icon = 'fas fa-link';
@@ -468,7 +576,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 elseif ($lowTitle === 'faq') $p_icon = 'fas fa-circle-question';
                 elseif ($lowTitle === 'careers') $p_icon = 'fas fa-briefcase';
 
-                if ($isServices || $isTools || $isSaas || $hasChildren): ?>
+                if ($isServices || $isTools || $isSaas || $isResources || $hasChildren): ?>
                     <div class="mobile-dropdown">
                         <button class="mobile-dropdown-toggle">
                             <span><i class="<?= $h($p_icon) ?>" style="margin-right: 12px; width: 20px; color: var(--primary);"></i><?= $h($item['title']) ?></span> <i class="fas fa-chevron-down"></i>
@@ -511,6 +619,15 @@ document.addEventListener('DOMContentLoaded', () => {
                                             }
                                         ?>
                                             <a href="<?= $h($saasItemUrl) ?>" target="_blank" rel="noopener" class="mobile-sub-link"><i class="<?= $h($saasIconFor($saasItem)) ?>"></i> <?= $h($saasItem['title'] ?? '') ?></a>
+                                        <?php endforeach ?>
+                                    </div>
+                                <?php endforeach ?>
+                            <?php elseif ($isResources): ?>
+                                <?php foreach ($resourceCategories as $resCatName => $resCatItems): ?>
+                                    <div class="mobile-sub-cat-group">
+                                        <span class="mobile-sub-cat-title"><i class="fas fa-cubes"></i> <?= $h($resCatName) ?></span>
+                                        <?php foreach ($resCatItems as $resItem): ?>
+                                            <a href="<?= $h(site_url('resource/' . ($resItem['slug'] ?: $resItem['id']))) ?>" class="mobile-sub-link"><i class="fas fa-cube"></i> <?= $h($resItem['title'] ?? '') ?></a>
                                         <?php endforeach ?>
                                     </div>
                                 <?php endforeach ?>
@@ -663,6 +780,122 @@ document.addEventListener('DOMContentLoaded', () => {
                     trigger.setAttribute('aria-expanded', 'false');
                 }
             });
+        }
+    });
+})();
+</script>
+
+<script>
+(function () {
+    var wrap = document.getElementById('headerSearch');
+    var toggle = document.getElementById('headerSearchToggle');
+    var input = document.getElementById('headerSearchInput');
+    var closeBtn = document.getElementById('headerSearchClose');
+    var resultsEl = document.getElementById('headerSearchResults');
+    var dataEl = document.getElementById('headerSearchData');
+    if (!wrap || !toggle || !input || !resultsEl) return;
+
+    var items = [];
+    try {
+        items = JSON.parse(dataEl ? dataEl.textContent : '[]') || [];
+    } catch (e) {
+        items = [];
+    }
+
+    function esc(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function renderResults(query) {
+        var q = String(query || '').trim().toLowerCase();
+        if (!q) {
+            resultsEl.innerHTML = '<div class="header-search-hint">Type to search services, tools, SaaS and resources...</div>';
+            return;
+        }
+        var matches = items.filter(function (it) {
+            var hay = ((it.title || '') + ' ' + (it.meta || '') + ' ' + (it.type || '')).toLowerCase();
+            return hay.indexOf(q) !== -1;
+        }).slice(0, 8);
+
+        if (!matches.length) {
+            resultsEl.innerHTML = '<div class="header-search-empty">No results found for "' + esc(q) + '"</div>';
+            return;
+        }
+
+        resultsEl.innerHTML = matches.map(function (it) {
+            var target = it.target ? ' target="_blank" rel="noopener"' : '';
+            return '<a class="header-search-item" href="' + esc(it.url) + '"' + target + '>' +
+                '<span class="header-search-item-icon"><i class="' + esc(it.icon || 'fas fa-link') + '"></i></span>' +
+                '<span class="header-search-item-body">' +
+                    '<span class="header-search-item-title">' + esc(it.title) + '</span>' +
+                    '<span class="header-search-item-meta">' + esc(it.meta || '') + '</span>' +
+                '</span>' +
+                '<span class="header-search-item-type">' + esc(it.type || '') + '</span>' +
+            '</a>';
+        }).join('');
+    }
+
+    function openSearch() {
+        wrap.classList.add('open');
+        toggle.setAttribute('aria-expanded', 'true');
+        renderResults(input.value);
+        input.focus();
+        input.select();
+    }
+
+    function closeSearch() {
+        wrap.classList.remove('open');
+        toggle.setAttribute('aria-expanded', 'false');
+    }
+
+    toggle.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (wrap.classList.contains('open')) {
+            closeSearch();
+        } else {
+            openSearch();
+        }
+    });
+
+    if (closeBtn) {
+        closeBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            closeSearch();
+        });
+    }
+
+    input.addEventListener('input', function () {
+        renderResults(this.value);
+    });
+
+    input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+            var first = resultsEl.querySelector('a.header-search-item');
+            if (first) {
+                e.preventDefault();
+                if (first.getAttribute('target') === '_blank') {
+                    window.open(first.href, '_blank', 'noopener');
+                } else {
+                    window.location.href = first.href;
+                }
+            }
+        }
+    });
+
+    document.addEventListener('click', function (e) {
+        if (wrap.classList.contains('open') && !wrap.contains(e.target)) {
+            closeSearch();
+        }
+    });
+
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && wrap.classList.contains('open')) {
+            closeSearch();
         }
     });
 })();

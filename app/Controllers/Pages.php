@@ -388,7 +388,7 @@ class Pages extends BaseController
         return $this->render('tools', 'Free Tools', view('pages/tools', [
             'groupedTools' => $grouped,
             'catIcons'     => $catIcons,
-        ]));
+        ]), 'services.css');
     }
 
     public function tool(string $slugOrId): string
@@ -419,7 +419,7 @@ class Pages extends BaseController
         return $this->render('saas-service', 'SaaS Service', view('pages/saas-service', [
             'groupedSaasServices' => $grouped,
             'saasServiceItems'    => $items,
-        ]), 'saas-service.css');
+        ]), 'services.css');
     }
 
     public function blogs(): string
@@ -763,7 +763,7 @@ class Pages extends BaseController
         ]));
     }
 
-    private function render(string $page, string $title, string $content, string $pageCss = '', array $seo = []): string
+    private function render(string $page, string $title, string $content, string|array $pageCss = '', array $seo = []): string
     {
         return view('layouts/main', [
             'page'      => $page,

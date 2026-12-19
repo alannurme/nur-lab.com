@@ -8,6 +8,7 @@
  * @var bool $is_logged_in
  */
 $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+$siteName = (string) setting('site_name', 'NUR LAB');
 
 $error_msg     = $error_msg ?? '';
 $ppEnabled     = \App\Libraries\PipraPay::isEnabled();
@@ -77,8 +78,8 @@ $downloadUrl        = (string) ($download_url ?? '');
                 <h1 class="svc-gig-detail-title"><?= $h($resource['title']) ?></h1>
 
                 <div class="svc-gig-detail-seller">
-                    <span class="svc-gig-avatar">NL</span>
-                    <span class="svc-gig-seller-name">NUR LAB</span>
+                    <span class="svc-gig-avatar"><img src="<?= $h(media_url(setting('site_favicon', 'assets/images/favicon.png'))) ?>" alt="<?= $h($siteName) ?>" loading="lazy"></span>
+                    <span class="svc-gig-seller-name"><?= $h($siteName) ?></span>
                     <span class="svc-gig-level">Pro</span>
                     <?php if (! empty($resource['version'])): ?>
                         <span class="svc-gig-detail-subcat">&bull; v<?= $h($resource['version']) ?></span>

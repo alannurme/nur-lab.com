@@ -15,6 +15,18 @@ $normalizeIcon = static function (string $icon): string {
     }
     return $icon;
 };
+$totalSaas = 0;
+$saasCatCounts = [];
+foreach ($groupedSaasServices as $catName => $catItems) {
+    $c = 0;
+    foreach ($catItems as $it) {
+        if (trim((string) ($it['website_url'] ?? '')) !== '') {
+            $c++;
+        }
+    }
+    $saasCatCounts[$catName] = $c;
+    $totalSaas += $c;
+}
 ?>
 <?php if (empty($groupedSaasServices)): ?>
     <div class="up-card" style="margin-top: 0;">
@@ -25,8 +37,28 @@ $normalizeIcon = static function (string $icon): string {
         </div>
     </div>
 <?php else: ?>
+    <div class="up-gig-toolbar">
+        <div class="up-gig-search">
+            <i class="fas fa-search"></i>
+            <input type="text" id="upSaasSearch" placeholder="What SaaS service are you looking for today?" autocomplete="off">
+        </div>
+        <div class="up-gig-filters" id="upSaasFilters">
+            <button type="button" class="up-gig-pill active" data-filter="all">All <span><?= $totalSaas ?></span></button>
+            <?php foreach ($groupedSaasServices as $category => $category_items): ?>
+                <button type="button" class="up-gig-pill" data-filter="<?= $h($category) ?>">
+                    <?= $h($category) ?> <span><?= (int) ($saasCatCounts[$category] ?? 0) ?></span>
+                </button>
+            <?php endforeach ?>
+        </div>
+    </div>
+
+    <div class="up-gig-results-bar">
+        <span id="upSaasCount"><?= $totalSaas ?> SaaS <?= $totalSaas === 1 ? 'service' : 'services' ?> available</span>
+        <span class="up-gig-sort-note"><i class="fas fa-globe"></i> Click any service to open its website</span>
+    </div>
+
     <?php foreach ($groupedSaasServices as $category => $category_items): ?>
-        <div class="up-card">
+        <div class="up-card up-saas-block" data-category="<?= $h($category) ?>">
             <div class="up-card-head">
                 <h2 style="display:flex;align-items:center;gap:10px;">
                     <span class="up-cat-icon"><i class="fas fa-layer-group"></i></span>
@@ -49,7 +81,7 @@ $normalizeIcon = static function (string $icon): string {
                         $desc = 'External SaaS service. Click to open the website.';
                     }
                 ?>
-                <div class="up-item-card">
+                <div class="up-item-card" data-category="<?= $h($category) ?>" data-search="<?= $h(strtolower(trim(($item['title'] ?? '') . ' ' . $category . ' ' . $desc . ' ' . $plan . ' ' . $url))) ?>">
                     <div class="up-item-thumb">
                         <span class="up-item-badge" style="max-width:calc(100% - 20px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><?= $h($plan !== '' ? $plan : 'SaaS Service') ?></span>
                         <?php if ($image !== ''): ?>
@@ -80,4 +112,64 @@ $normalizeIcon = static function (string $icon): string {
             </div>
         </div>
     <?php endforeach; ?>
+    <div class="up-card" id="upSaasNoResults" style="display: none;">
+        <div class="up-empty">
+            <i class="fas fa-search"></i>
+            No SaaS services match your search.<br>
+            Try a different keyword or category.
+        </div>
+    </div>
+    <script>
+    (function() {
+        var searchInput = document.getElementById('upSaasSearch');
+        if (!searchInput) return;
+
+        var items = Array.prototype.slice.call(document.querySelectorAll('.up-saas-block .up-item-card'));
+        var blocks = Array.prototype.slice.call(document.querySelectorAll('.up-saas-block'));
+        var pills = Array.prototype.slice.call(document.querySelectorAll('#upSaasFilters .up-gig-pill'));
+        var countEl = document.getElementById('upSaasCount');
+        var noResults = document.getElementById('upSaasNoResults');
+        var activeFilter = 'all';
+
+        function applyFilters() {
+            var q = (searchInput.value || '').trim().toLowerCase();
+            var visible = 0;
+
+            items.forEach(function(item) {
+                var cat = (item.getAttribute('data-category') || '').toLowerCase();
+                var hay = item.getAttribute('data-search') || '';
+                var catOk = activeFilter === 'all' || cat === activeFilter.toLowerCase();
+                var qOk = q === '' || hay.indexOf(q) !== -1;
+                var show = catOk && qOk;
+                item.style.display = show ? '' : 'none';
+                if (show) visible++;
+            });
+
+            blocks.forEach(function(block) {
+                var any = Array.prototype.slice.call(block.querySelectorAll('.up-item-card')).some(function(it) {
+                    return it.style.display !== 'none';
+                });
+                block.style.display = any ? '' : 'none';
+            });
+
+            if (countEl) {
+                countEl.textContent = visible + (visible === 1 ? ' SaaS service available' : ' SaaS services available');
+            }
+            if (noResults) {
+                noResults.style.display = visible === 0 ? '' : 'none';
+            }
+        }
+
+        pills.forEach(function(pill) {
+            pill.addEventListener('click', function() {
+                pills.forEach(function(p) { p.classList.remove('active'); });
+                pill.classList.add('active');
+                activeFilter = pill.getAttribute('data-filter') || 'all';
+                applyFilters();
+            });
+        });
+
+        searchInput.addEventListener('input', applyFilters);
+    })();
+    </script>
 <?php endif; ?>
