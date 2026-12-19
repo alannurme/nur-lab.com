@@ -75,6 +75,8 @@ $routes->get('ads.txt', 'AdsTxt::index');
 $routes->match(['GET', 'POST'], 'share.php', 'LegacyShareController::index');
 $routes->match(['GET', 'POST'], 'backend/api/(:segment)', 'LegacyBackendApiController::handle/$1');
 $routes->match(['GET', 'POST'], 'api/gemini_proxy', 'Api\\GeminiProxyController::index');
+$routes->get('api/currency', 'Api\\CurrencyController::index');
+$routes->get('api/currency.php', 'Api\\CurrencyController::index');
 
 $routes->group('api/license', static function (RouteCollection $routes) {
     $routes->match(['GET', 'POST'], 'verify', 'Api\\LicenseController::verify');

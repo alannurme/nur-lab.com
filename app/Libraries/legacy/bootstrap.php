@@ -6,6 +6,8 @@
  * legacy admin pages expect, backed by the CodeIgniter 4 application.
  */
 
+require_once __DIR__ . '/currency.php';
+
 if (! defined('LEGACY_BASE')) {
     define('LEGACY_BASE', __DIR__);
     define('LEGACY_PUBLIC', rtrim(FCPATH, '/\\') . DIRECTORY_SEPARATOR);

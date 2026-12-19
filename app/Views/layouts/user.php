@@ -38,6 +38,7 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
     </script>
     <?php $upCssVer = @filemtime(FCPATH . 'assets/css/user-panel.css') ?: time(); ?>
     <link rel="stylesheet" href="<?= asset_url('assets/css/user-panel.css') ?>?v=<?= $upCssVer ?>">
+    <link rel="stylesheet" href="<?= asset_url('assets/css/currency-switcher.css') ?>">
     <link rel="stylesheet" href="<?= asset_url('assets/css/toast.css') ?>">
     <script src="<?= asset_url('assets/js/csrf.js') ?>"></script>
 </head>
@@ -230,6 +231,9 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
             <h1><?= $h($panelTitle) ?></h1>
             <?php if ($panelSubtitle !== ''): ?><p><?= $h($panelSubtitle) ?></p><?php endif ?>
         </div>
+        <div class="up-header-actions">
+            <?= $this->include('partials/currency_switcher') ?>
+        </div>
     </div>
 
     <?= $content ?>
@@ -350,6 +354,13 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 </script>
 <?php $this->setData(['chatArea' => 'user']); ?>
 <?= $this->include('partials/chat_widget') ?>
+<script>
+window.NUR_CURRENCY = <?= json_encode([
+    'apiUrl' => site_url('api/currency'),
+    'page'   => 'user_panel',
+], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+</script>
+<script src="<?= asset_url('assets/js/currency.js') ?>" defer></script>
 <script src="<?= asset_url('assets/js/toast.js') ?>"></script>
 </body>
 </html>

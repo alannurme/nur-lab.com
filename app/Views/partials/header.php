@@ -244,6 +244,7 @@ $impersonId = session('admin_impersonator_id');
                     <?php endif ?>
                 </div>
                 <div class="top-actions d-flex align-items-center gap-2">
+                    <?= $this->include('partials/currency_switcher') ?>
                     <button type="button" class="header-theme-btn" id="headerThemeBtn" aria-label="Toggle dark or light mode" title="Toggle theme">
                         <i class="fas fa-sun theme-icon-sun"></i>
                         <i class="fas fa-moon theme-icon-moon"></i>

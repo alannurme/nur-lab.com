@@ -69,6 +69,7 @@ $publicUrlPath = rtrim($baseUrlPath, '/') . '/public/';
         <link rel="stylesheet" href="<?= asset_url('assets/css/' . ltrim((string) $cssFile, '/')) ?>">
     <?php endforeach ?>
     <link rel="stylesheet" href="<?= asset_url('assets/css/theme.css') ?>">
+    <link rel="stylesheet" href="<?= asset_url('assets/css/currency-switcher.css') ?>">
     <link rel="stylesheet" href="<?= asset_url('assets/css/toast.css') ?>">
 
     <script src="<?= asset_url('assets/js/csrf.js') ?>"></script>
@@ -102,6 +103,13 @@ $publicUrlPath = rtrim($baseUrlPath, '/') . '/public/';
 
     <script src="<?= asset_url('assets/js/animations.js') ?>" defer></script>
     <script src="<?= asset_url('assets/js/main.js') ?>" defer></script>
+    <script>
+    window.NUR_CURRENCY = <?= json_encode([
+        'apiUrl' => site_url('api/currency'),
+        'page'   => (string) ($page ?? ''),
+    ], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+    </script>
+    <script src="<?= asset_url('assets/js/currency.js') ?>" defer></script>
     <?php $this->setData(['chatArea' => 'frontend']); ?>
     <?= $this->include('partials/chat_widget') ?>
     <script src="<?= asset_url('assets/js/toast.js') ?>"></script>
