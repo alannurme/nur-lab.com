@@ -99,6 +99,7 @@
             open: false,
             sending: false,
             messages: [],
+            lastRenderSig: '',
             lastSeenAdminId: 0,
             unread: 0,
             pollTimer: null,
@@ -267,6 +268,15 @@
             messagesEl.scrollTop = messagesEl.scrollHeight;
         }
 
+        function isNearBottom() {
+            return (messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight) < 48;
+        }
+
+        function messagesSignature() {
+            var last = state.messages.length ? state.messages[state.messages.length - 1] : null;
+            return state.messages.length + '|' + (last ? (last.id || 0) + '|' + (last.sender || '') + '|' + (last.message || '') : '');
+        }
+
         function appendLinkified(el, text) {
             text = String(text == null ? '' : text);
             if (!text) {
@@ -326,7 +336,10 @@
             return el;
         }
 
-        function render() {
+        function render(forceBottom) {
+            var keepScroll = !forceBottom && !isNearBottom();
+            var prevScrollTop = messagesEl.scrollTop;
+
             messagesEl.innerHTML = '';
 
             if (settings.welcome_message) {
@@ -346,7 +359,12 @@
                 messagesEl.appendChild(typing);
             }
 
-            scrollToBottom();
+            state.lastRenderSig = messagesSignature();
+            if (keepScroll) {
+                messagesEl.scrollTop = prevScrollTop;
+            } else {
+                scrollToBottom();
+            }
         }
 
         function updateBadge() {
@@ -410,8 +428,8 @@
                         }
                         state.lastSeenAdminId = maxId;
                         state.unread = 0;
-                        if (!isAdminInbox) {
-                            render();
+                        if (!isAdminInbox && messagesSignature() !== state.lastRenderSig) {
+                            render(false);
                         }
                     } else {
                         var count = 0;
@@ -448,7 +466,7 @@
 
             // Optimistic bubble
             state.messages.push({ id: 0, sender: 'visitor', message: text });
-            render();
+            render(true);
 
             var url, payload;
             if (mode === 'external') {
@@ -496,10 +514,10 @@
                             if (id > maxId) { maxId = id; }
                         }
                         state.lastSeenAdminId = maxId;
-                        render();
+                        render(true);
                     } else {
                         state.messages.pop();
-                        render();
+                        render(true);
                         messagesEl.appendChild(makeBubble((data && data.error) ? data.error : 'মেসেজ পাঠানো যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।', 'is-error'));
                         scrollToBottom();
                     }
@@ -509,7 +527,7 @@
                     state.sending = false;
                     sendBtn.disabled = false;
                     state.messages.pop();
-                    render();
+                    render(true);
                     messagesEl.appendChild(makeBubble('মেসেজ পাঠানো যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।', 'is-error'));
                     scrollToBottom();
                 });
@@ -763,7 +781,10 @@
                 .catch(function () {});
         }
 
-        function renderAdminThread() {
+        function renderAdminThread(forceBottom) {
+            var keepScroll = !forceBottom && !isNearBottom();
+            var prevScrollTop = messagesEl.scrollTop;
+
             messagesEl.innerHTML = '';
             if (!state.adminMessages.length) {
                 var empty = document.createElement('div');
@@ -777,7 +798,11 @@
                 var cls = m.sender === 'admin' ? 'is-user' : 'is-assistant';
                 messagesEl.appendChild(makeBubble(m.message || '', cls));
             }
-            scrollToBottom();
+            if (keepScroll) {
+                messagesEl.scrollTop = prevScrollTop;
+            } else {
+                scrollToBottom();
+            }
         }
 
         function fetchAdminThread(reset) {
@@ -815,7 +840,11 @@
                         }
                     }
                     if (state.adminView === 'thread') {
-                        renderAdminThread();
+                        if (reset) {
+                            renderAdminThread(true);
+                        } else if (msgs.length > 0) {
+                            renderAdminThread(false);
+                        }
                         updateHeader();
                     }
                 })
@@ -838,7 +867,7 @@
             messagesEl.hidden = false;
             form.hidden = false;
             input.placeholder = 'Type your reply...';
-            renderAdminThread();
+            renderAdminThread(true);
             updateHeader();
             setPolling();
             fetchAdminThread(true);
@@ -879,7 +908,7 @@
                             state.adminConv.ai_paused = 1;
                             state.adminConv.needs_human = 0;
                         }
-                        renderAdminThread();
+                        renderAdminThread(true);
                         updateHeader();
                         fetchAdminConversations();
                     } else {
@@ -1042,7 +1071,7 @@
                 messagesEl.hidden = false;
                 form.hidden = false;
                 input.placeholder = 'Type your reply...';
-                renderAdminThread();
+                renderAdminThread(true);
             } else if (view === 'ai') {
                 inboxEl.hidden = true;
                 messagesEl.hidden = false;
@@ -1097,7 +1126,7 @@
                 setTimeout(function () { input.focus(); }, 60);
                 return;
             }
-            render();
+            render(true);
             fetchMessages();
             setPolling();
             setTimeout(function () { input.focus(); }, 60);
@@ -1166,7 +1195,7 @@
             fetchAdminConversations();
             setPolling();
         } else {
-            render();
+            render(true);
             fetchMessages();
             setPolling();
         }

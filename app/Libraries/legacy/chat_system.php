@@ -1108,7 +1108,7 @@ if (! function_exists('chat_ai_safe_settings')) {
     {
         $keys = [
             'site_name', 'site_tagline', 'site_description', 'site_address',
-            'site_email', 'site_phone', 'currency', 'timezone',
+            'site_email', 'site_phone', 'site_currency', 'currency_symbol', 'timezone',
             'top_bar_email', 'top_bar_phone', 'top_bar_wa', 'top_bar_fb',
             'facebook_url', 'instagram_url', 'linkedin_url', 'twitter_url',
             'seo_meta_title', 'seo_meta_description', 'seo_meta_keywords',
@@ -1280,11 +1280,14 @@ if (! function_exists('chat_ai_mask_phone')) {
 }
 
 if (! function_exists('chat_ai_format_orders')) {
-    function chat_ai_format_orders(array $orders, PDO $conn, string $currency = 'USD', string $orderUrlPrefix = ''): string
+    function chat_ai_format_orders(array $orders, PDO $conn, string $currency = 'BDT', string $orderUrlPrefix = '', string $currencySymbol = '৳'): string
     {
         if ($orders === []) {
             return '';
         }
+        $money = static function ($amount) use ($currency, $currencySymbol): string {
+            return $currencySymbol . $amount . ' ' . $currency;
+        };
 
         $ids = array_values(array_unique(array_map(static fn ($o) => (int) $o['id'], $orders)));
         $in  = implode(',', array_fill(0, count($ids), '?'));
@@ -1330,7 +1333,7 @@ if (! function_exists('chat_ai_format_orders')) {
                 $lines[] = '  Project title: ' . chat_ai_clean_text($o['project_title'], 200);
             }
             if (! empty($o['package_name'])) {
-                $lines[] = '  Package: ' . chat_ai_clean_text($o['package_name'], 120) . ' — ' . ($o['package_price'] ?? 0) . ' ' . $currency;
+                $lines[] = '  Package: ' . chat_ai_clean_text($o['package_name'], 120) . ' — ' . $money($o['package_price'] ?? 0);
             }
             $maskedEmail = chat_ai_mask_email((string) ($o['customer_email'] ?? ''));
             $maskedPhone = chat_ai_mask_phone((string) ($o['customer_phone'] ?? ''));
@@ -1390,7 +1393,7 @@ if (! function_exists('chat_ai_format_orders')) {
             if ($payments !== []) {
                 $lines[] = '  Payments:';
                 foreach (array_slice($payments, 0, 40) as $r) {
-                    $lines[] = '    - ' . ($r['amount'] ?? 0) . ' ' . $currency
+                    $lines[] = '    - ' . $money($r['amount'] ?? 0)
                         . ' via ' . ($r['method'] ?? '')
                         . ' [' . ($r['status'] ?? '') . ']'
                         . (! empty($r['payment_date']) ? ' on ' . $r['payment_date'] : '')
@@ -1404,7 +1407,7 @@ if (! function_exists('chat_ai_format_orders')) {
                 $lines[] = '  Invoices:';
                 foreach (array_slice($invoices, 0, 40) as $r) {
                     $lines[] = '    - ' . ($r['invoice_number'] ?? '') . ': ' . chat_ai_clean_text($r['title'] ?? '', 180)
-                        . ' — ' . ($r['amount'] ?? 0) . ' ' . $currency
+                        . ' — ' . $money($r['amount'] ?? 0)
                         . ' [' . ($r['status'] ?? '') . ']'
                         . (! empty($r['issue_date']) ? ' issued ' . $r['issue_date'] : '')
                         . (! empty($r['due_date']) ? ', due ' . $r['due_date'] : '')
@@ -1436,7 +1439,7 @@ if (! function_exists('chat_ai_format_orders')) {
                 $lines[] = '  Extras:';
                 foreach (array_slice($extras, 0, 30) as $r) {
                     $lines[] = '    - ' . chat_ai_clean_text($r['title'] ?? '', 180)
-                        . ' — ' . ($r['price'] ?? 0) . ' ' . $currency
+                        . ' — ' . $money($r['price'] ?? 0)
                         . ' [' . ($r['status'] ?? '') . ']'
                         . (! empty($r['description']) ? ' — ' . chat_ai_clean_text($r['description'], 300) : '')
                         . (! empty($r['admin_note']) ? ' — admin note: ' . chat_ai_clean_text($r['admin_note'], 300) : '');
@@ -1448,7 +1451,7 @@ if (! function_exists('chat_ai_format_orders')) {
                 $lines[] = '  Contracts:';
                 foreach (array_slice($contracts, 0, 20) as $r) {
                     $lines[] = '    - ' . chat_ai_clean_text($r['title'] ?? '', 180)
-                        . ' — ' . ($r['amount'] ?? 0) . ' ' . $currency
+                        . ' — ' . $money($r['amount'] ?? 0)
                         . ' [' . ($r['status'] ?? '') . ']'
                         . (! empty($r['signed_by']) ? ', signed by ' . chat_ai_clean_text($r['signed_by'], 120) : '')
                         . (! empty($r['signed_at']) ? ' at ' . $r['signed_at'] : '')
@@ -1460,7 +1463,7 @@ if (! function_exists('chat_ai_format_orders')) {
             if ($timesheets !== []) {
                 $lines[] = '  Timesheets:';
                 foreach (array_slice($timesheets, 0, 40) as $r) {
-                    $lines[] = '    - ' . ($r['work_date'] ?? '') . ': ' . ($r['hours'] ?? 0) . ' h @ ' . ($r['hourly_rate'] ?? 0) . ' ' . $currency . '/h'
+                    $lines[] = '    - ' . ($r['work_date'] ?? '') . ': ' . ($r['hours'] ?? 0) . ' h @ ' . $currencySymbol . ($r['hourly_rate'] ?? 0) . ' ' . $currency . '/h'
                         . ((int) ($r['billable'] ?? 1) === 1 ? ' (billable)' : ' (non-billable)')
                         . (! empty($r['description']) ? ' — ' . chat_ai_clean_text($r['description'], 300) : '');
                 }
@@ -1472,7 +1475,7 @@ if (! function_exists('chat_ai_format_orders')) {
                 foreach (array_slice($expenses, 0, 40) as $r) {
                     $lines[] = '    - ' . chat_ai_clean_text($r['title'] ?? '', 180)
                         . (! empty($r['category']) ? ' [' . $r['category'] . ']' : '')
-                        . ' — ' . ($r['amount'] ?? 0) . ' ' . $currency
+                        . ' — ' . $money($r['amount'] ?? 0)
                         . (! empty($r['expense_date']) ? ' on ' . $r['expense_date'] : '')
                         . (! empty($r['notes']) ? ' — ' . chat_ai_clean_text($r['notes'], 300) : '');
                 }
@@ -1605,8 +1608,9 @@ if (! function_exists('chat_ai_knowledge_context')) {
         $role     = strtolower((string) ($user['role'] ?? ''));
         $isAdmin  = in_array($source, ['admin', 'admin_ai'], true) || $role === 'admin';
         $settings = chat_ai_safe_settings($conn);
-        $currency = trim((string) ($settings['currency'] ?? '')) ?: 'USD';
-        $tz       = trim((string) ($settings['timezone'] ?? '')) ?: 'Asia/Dhaka';
+        $currency       = trim((string) ($settings['site_currency'] ?? '')) ?: 'BDT';
+        $currencySymbol = trim((string) ($settings['currency_symbol'] ?? '')) ?: ($currency === 'BDT' ? '৳' : $currency);
+        $tz             = trim((string) ($settings['timezone'] ?? '')) ?: 'Asia/Dhaka';
         $base     = chat_ai_site_base_url();
 
         $lines   = [];
@@ -1620,6 +1624,7 @@ if (! function_exists('chat_ai_knowledge_context')) {
         $lines[] = '- For guest visitors, order details are only loaded after they provide a matching Order ID and the email used on the order. If not loaded, ask for both or ask them to log in to the User Panel.';
         $lines[] = '- Whenever you answer about any service, tool, SaaS product, page, blog post, order, team member, or any topic/feature of this project, include the exact relevant full URL from this knowledge base (starting with http:// or https://) in your reply so the user can open it directly. Never invent or guess URLs; only use URLs listed in this knowledge base. If several items match, include the relevant URL for each. Write URLs as plain full URLs (not markdown links).';
         $lines[] = '- Reply in the same language as the user (Bengali or English), clearly and concisely.';
+        $lines[] = '- All prices and monetary amounts are in ' . $currency . ' (symbol ' . $currencySymbol . '). Always format prices with the ' . $currencySymbol . ' symbol or ' . $currency . ' code (for example ' . $currencySymbol . '5,000). Never convert prices to another currency or use foreign currency symbols.';
         $lines[] = '';
 
         $lines[] = '### CURRENT CHAT USER';
@@ -1651,6 +1656,7 @@ if (! function_exists('chat_ai_knowledge_context')) {
                 $lines[] = '- ' . $k . ': ' . chat_ai_clean_text($v, 500);
             }
         }
+        $lines[] = '- Currency: ' . $currency . ' (symbol: ' . $currencySymbol . ')';
         $lines[] = '';
 
         $sitePages = [];
@@ -1740,7 +1746,7 @@ if (! function_exists('chat_ai_knowledge_context')) {
             $lines[] = 'No orders in scope.';
         } else {
             $orderUrlPrefix = $base . ($isAdmin ? '/admin/orders/' : '/user/orders/');
-            $lines[] = chat_ai_format_orders($scope['orders'], $conn, $currency, $orderUrlPrefix);
+            $lines[] = chat_ai_format_orders($scope['orders'], $conn, $currency, $orderUrlPrefix, $currencySymbol);
         }
         $lines[] = '';
 
@@ -1762,7 +1768,7 @@ if (! function_exists('chat_ai_knowledge_context')) {
                     $meta[] = 'Subcategory: ' . $s['subcategory'];
                 }
                 if (isset($s['price']) && $s['price'] !== '') {
-                    $meta[] = 'Price: ' . $s['price'] . ' ' . $currency;
+                    $meta[] = 'Price: ' . $currencySymbol . $s['price'] . ' (' . $currency . ')';
                 }
                 if (! empty($s['status'])) {
                     $meta[] = 'Status: ' . $s['status'];
@@ -1816,7 +1822,7 @@ if (! function_exists('chat_ai_knowledge_context')) {
                     $meta[] = 'Category: ' . $cat;
                 }
                 if (isset($t['price']) && $t['price'] !== '') {
-                    $meta[] = 'Price: ' . $t['price'];
+                    $meta[] = 'Price: ' . $currencySymbol . $t['price'] . ' (' . $currency . ')';
                 }
                 if (! empty($t['status'])) {
                     $meta[] = 'Status: ' . $t['status'];
@@ -1928,7 +1934,7 @@ if (! function_exists('chat_ai_knowledge_context')) {
                 $lines[] = 'No resources found.';
             }
             foreach ($res as $r) {
-                $lines[] = '- [#' . (int) $r['id'] . '] ' . chat_ai_clean_text($r['title'] ?? '', 180) . ' (slug: ' . ($r['slug'] ?? '') . ') | Category: ' . ($r['category'] ?? '') . ' | Price: ' . ($r['price'] ?? '0') . ' ' . $currency . ' | License: ' . ((int) ($r['license_enabled'] ?? 0) === 1 ? 'included' : 'none') . ' | Version: ' . ($r['version'] ?? '') . ' | Status: ' . ($r['status'] ?? '') . (! empty($r['short_description']) ? ' — ' . chat_ai_clean_text($r['short_description'], 300) : '');
+                $lines[] = '- [#' . (int) $r['id'] . '] ' . chat_ai_clean_text($r['title'] ?? '', 180) . ' (slug: ' . ($r['slug'] ?? '') . ') | Category: ' . ($r['category'] ?? '') . ' | Price: ' . $currencySymbol . ($r['price'] ?? '0') . ' (' . $currency . ') | License: ' . ((int) ($r['license_enabled'] ?? 0) === 1 ? 'included' : 'none') . ' | Version: ' . ($r['version'] ?? '') . ' | Status: ' . ($r['status'] ?? '') . (! empty($r['short_description']) ? ' — ' . chat_ai_clean_text($r['short_description'], 300) : '');
             }
         } catch (Throwable $e) {
             // ignore
