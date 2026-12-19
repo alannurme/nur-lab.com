@@ -124,6 +124,10 @@ $routes->group('admin', static function (RouteCollection $routes) {
         $routes->post('orders/(:num)/delete', 'Admin\\OrderController::delete/$1');
         $routes->get('resources', 'Admin\\ResourceController::index');
         $routes->match(['GET', 'POST'], 'resources/create', 'Admin\\ResourceController::create');
+        $routes->get('resources/orders', 'Admin\\ResourceController::orders');
+        $routes->get('resources/orders/(:num)', 'Admin\\ResourceController::orderShow/$1');
+        $routes->post('resources/orders/(:num)/status', 'Admin\\ResourceController::orderStatus/$1');
+        $routes->post('resources/orders/(:num)/delete', 'Admin\\ResourceController::orderDelete/$1');
         $routes->get('resources/licenses', 'Admin\\ResourceController::licenses');
         $routes->match(['GET', 'POST'], 'resources/licenses/create', 'Admin\\ResourceController::licenseCreate');
         $routes->post('resources/licenses/(:num)/status', 'Admin\\ResourceController::licenseStatus/$1');
@@ -132,6 +136,7 @@ $routes->group('admin', static function (RouteCollection $routes) {
         $routes->match(['GET', 'POST'], 'resources/edit/(:num)', 'Admin\\ResourceController::edit/$1');
         $routes->post('resources/delete/(:num)', 'Admin\\ResourceController::delete/$1');
         $routes->post('resources/toggle/(:num)', 'Admin\\ResourceController::toggle/$1');
+        $routes->post('resources/reorder/(:num)', 'Admin\\ResourceController::updateOrder/$1');
         $routes->get('section/(:segment)', 'Admin\\SectionController::show/$1');
         $routes->match(['GET', 'POST'], 'profile', 'Admin\\ProfileController::index');
         $routes->match(['GET', 'POST'], 'pages/(:segment)', 'Admin\\LegacyPageController::show/$1');

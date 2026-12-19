@@ -97,7 +97,7 @@ class ProfileController extends BaseController
                 }
             }
 
-            if ($error === '' && ($currentPassword !== '' || $newPassword !== '' || $confirmPassword !== '')) {
+            if ($error === '' && ($newPassword !== '' || $confirmPassword !== '')) {
                 if (! password_verify($currentPassword, (string) $admin['password'])) {
                     $error = 'Current password is incorrect.';
                 } elseif (! security_password_strong($newPassword)) {

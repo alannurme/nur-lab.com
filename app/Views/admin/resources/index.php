@@ -15,6 +15,7 @@ $filter = $filter ?? 'all';
 $search = $search ?? '';
 $stats  = is_array($stats ?? null) ? $stats : [];
 $baseUrl = site_url('admin/resources');
+$returnQuery = 'admin/resources?status=' . rawurlencode($filter) . ($search !== '' ? '&q=' . rawurlencode($search) : '');
 
 $tabs = [
     'all'       => ['label' => 'All Resources', 'count' => (int) ($stats['total'] ?? 0)],
@@ -35,6 +36,7 @@ $tabs = [
         </div>
         <div class="ao-actions">
             <a href="<?= $h(site_url('admin/resources/api-docs')) ?>" class="ao-btn ghost"><i class="fas fa-book"></i> API Docs</a>
+            <a href="<?= $h(site_url('admin/resources/orders')) ?>" class="ao-btn ghost"><i class="fas fa-cart-shopping"></i> Resource Orders</a>
             <a href="<?= $h(site_url('admin/resources/licenses')) ?>" class="ao-btn ghost"><i class="fas fa-key"></i> Licenses</a>
             <a href="<?= $h(site_url('admin/resources/create')) ?>" class="ao-btn primary"><i class="fas fa-plus"></i> Add Resource</a>
         </div>
@@ -98,6 +100,7 @@ $tabs = [
                         <th>Price</th>
                         <th>License</th>
                         <th>Orders / Keys</th>
+                        <th>Display Order</th>
                         <th>Status</th>
                         <th style="text-align:right;">Actions</th>
                     </tr>
@@ -105,7 +108,7 @@ $tabs = [
                 <tbody>
                     <?php if ($resources === []): ?>
                     <tr>
-                        <td colspan="7">
+                        <td colspan="8">
                             <div class="ao-empty">
                                 <i class="fas fa-cubes"></i>
                                 <strong>No resources found</strong>
@@ -152,6 +155,14 @@ $tabs = [
                         <td>
                             <div class="ao-muted" style="font-size:12px;"><i class="fas fa-cart-shopping"></i> <?= (int) ($r['order_count'] ?? 0) ?> orders</div>
                             <div class="ao-muted" style="font-size:12px;"><i class="fas fa-key"></i> <?= (int) ($r['license_count'] ?? 0) ?> keys</div>
+                        </td>
+                        <td>
+                            <form method="POST" action="<?= $h(site_url('admin/resources/reorder/' . $rid)) ?>" class="ao-order-form" title="Lower number shows first">
+                                <?= csrf_field() ?>
+                                <input type="hidden" name="return" value="<?= $h($returnQuery) ?>">
+                                <input type="number" name="display_order" value="<?= (int) ($r['display_order'] ?? 0) ?>" step="1" aria-label="Display order for <?= $h($r['title']) ?>">
+                                <button type="submit" class="ao-icon-btn" title="Save display order"><i class="fas fa-check"></i></button>
+                            </form>
                         </td>
                         <td>
                             <span class="ao-badge <?= $isActive ? 'active' : 'pending' ?>"><?= $isActive ? 'Active' : 'Inactive' ?></span>

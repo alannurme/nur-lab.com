@@ -347,8 +347,9 @@ $logoIconPath = 'assets/images/logo-icon.png';
                     <i class="fas fa-chevron-down dropdown-arrow"></i>
                 </div>
                 <div class="dropdown-content" <?php echo $railActive['resources'] ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/resources" class="<?php echo str_contains($reqPath, '/admin/resources') && ! str_contains($reqPath, '/licenses') && ! str_contains($reqPath, '/api-docs') && ! str_contains($reqPath, '/create') && ! str_contains($reqPath, '/edit') ? 'active-sub' : ''; ?>">All Resources</a>
+                    <a href="<?php echo ADMIN_URL; ?>/resources" class="<?php echo str_contains($reqPath, '/admin/resources') && ! str_contains($reqPath, '/licenses') && ! str_contains($reqPath, '/orders') && ! str_contains($reqPath, '/api-docs') && ! str_contains($reqPath, '/create') && ! str_contains($reqPath, '/edit') ? 'active-sub' : ''; ?>">All Resources</a>
                     <a href="<?php echo ADMIN_URL; ?>/resources/create" class="<?php echo str_contains($reqPath, '/admin/resources/create') ? 'active-sub' : ''; ?>">Add Resource</a>
+                    <a href="<?php echo ADMIN_URL; ?>/resources/orders" class="<?php echo str_contains($reqPath, '/admin/resources/orders') ? 'active-sub' : ''; ?>">Resource Orders</a>
                     <a href="<?php echo ADMIN_URL; ?>/resources/licenses" class="<?php echo str_contains($reqPath, '/admin/resources/licenses') ? 'active-sub' : ''; ?>">Licenses</a>
                     <a href="<?php echo ADMIN_URL; ?>/resources/api-docs" class="<?php echo str_contains($reqPath, '/admin/resources/api-docs') ? 'active-sub' : ''; ?>">API Docs</a>
                 </div>

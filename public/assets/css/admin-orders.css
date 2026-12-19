@@ -1500,3 +1500,34 @@ html[data-theme="light"] .ao-page .ao-invoice-btn.toggle {
         border-top: 1px dashed var(--ao-border);
     }
 }
+
+/* ---------- Resource list: inline display order ---------- */
+.ao-page .ao-order-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.ao-page .ao-order-form input[type="number"] {
+    width: 68px;
+    padding: 7px 8px;
+    border-radius: 9px;
+    border: 1px solid var(--ao-border);
+    background: var(--bg-input, #0a1020);
+    color: var(--ao-text);
+    font-size: 0.8rem;
+    font-family: inherit;
+    text-align: center;
+    outline: none;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.ao-page .ao-order-form input[type="number"]:focus {
+    border-color: var(--ao-primary);
+    box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16);
+}
+.ao-page .ao-order-form .ao-icon-btn {
+    width: 32px;
+    height: 32px;
+}
+html[data-theme="light"] .ao-page .ao-order-form input[type="number"] {
+    background: #fff;
+}

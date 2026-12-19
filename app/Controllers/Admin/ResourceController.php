@@ -577,6 +577,280 @@ class ResourceController extends BaseController
         return redirect()->to(site_url('admin/resources'));
     }
 
+    public function updateOrder(int $id)
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $resource = resource_find($id);
+        if (! $resource) {
+            session()->setFlashdata('resource_error', 'Resource not found.');
+
+            return redirect()->to(site_url('admin/resources'));
+        }
+
+        $displayOrder = (int) $this->request->getPost('display_order');
+        db_connect()->table('resources')->where('id', $id)->update([
+            'display_order' => $displayOrder,
+            'updated_at'    => date('Y-m-d H:i:s'),
+        ]);
+        if (function_exists('site_cache_bump')) {
+            site_cache_bump();
+        }
+        session()->setFlashdata('resource_msg', 'Display order for "' . $resource['title'] . '" set to ' . $displayOrder . '.');
+
+        $return = trim((string) $this->request->getPost('return'));
+        if ($return !== '' && preg_match('#^admin/resources(\?[^\r\n]*)?$#', $return)) {
+            return redirect()->to(site_url($return));
+        }
+
+        return redirect()->to(site_url('admin/resources'));
+    }
+
+    public function orders()
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $db     = db_connect();
+        $search = trim((string) ($this->request->getGet('q') ?? ''));
+        $filter = strtolower(trim((string) ($this->request->getGet('status') ?? 'all')));
+
+        $all = [];
+        try {
+            $all = $db->table('resource_orders ro')
+                ->select('ro.*, r.slug AS resource_slug, r.status AS resource_status, r.version AS resource_version, r.resource_url AS resource_url')
+                ->join('resources r', 'r.id = ro.resource_id', 'left')
+                ->orderBy('ro.id', 'DESC')
+                ->limit(1000)
+                ->get()
+                ->getResultArray();
+        } catch (\Throwable $e) {
+            $all = [];
+        }
+
+        $licensesByOrder = [];
+        $orderIds        = array_map(static fn ($o) => (int) $o['id'], $all);
+        if ($orderIds !== []) {
+            try {
+                $licenses = $db->table('resource_licenses')
+                    ->whereIn('order_id', $orderIds)
+                    ->orderBy('id', 'DESC')
+                    ->get()
+                    ->getResultArray();
+                foreach ($licenses as $lic) {
+                    $oid = (int) $lic['order_id'];
+                    if (! isset($licensesByOrder[$oid])) {
+                        $licensesByOrder[$oid] = $lic;
+                    }
+                }
+            } catch (\Throwable $e) {
+                // ignore
+            }
+        }
+
+        $stats = [
+            'total'     => 0,
+            'paid'      => 0,
+            'pending'   => 0,
+            'failed'    => 0,
+            'completed' => 0,
+            'revenue'   => 0.0,
+        ];
+        $orders = [];
+        foreach ($all as $o) {
+            $oid       = (int) $o['id'];
+            $payStatus = strtolower((string) ($o['payment_status'] ?? 'pending'));
+            $ordStatus = strtolower((string) ($o['order_status'] ?? 'pending'));
+            $o['license'] = $licensesByOrder[$oid] ?? null;
+
+            $stats['total']++;
+            if (in_array($payStatus, ['paid', 'pending', 'failed'], true)) {
+                $stats[$payStatus]++;
+            }
+            if ($ordStatus === 'completed') {
+                $stats['completed']++;
+            }
+            if ($payStatus === 'paid') {
+                $stats['revenue'] += (float) ($o['price'] ?? 0);
+            }
+
+            if (in_array($filter, ['paid', 'pending', 'failed'], true) && $payStatus !== $filter) {
+                continue;
+            }
+            if ($filter === 'completed' && $ordStatus !== 'completed') {
+                continue;
+            }
+            if ($search !== '') {
+                $hay = strtolower(implode(' ', [
+                    '#' . $oid,
+                    (string) ($o['resource_name'] ?? ''),
+                    (string) ($o['customer_name'] ?? ''),
+                    (string) ($o['customer_email'] ?? ''),
+                    (string) ($o['customer_phone'] ?? ''),
+                    (string) ($o['transaction_id'] ?? ''),
+                    (string) ($o['payment_method'] ?? ''),
+                    (string) ($o['license']['license_key'] ?? ''),
+                ]));
+                if (! str_contains($hay, strtolower($search))) {
+                    continue;
+                }
+            }
+            $orders[] = $o;
+        }
+
+        return $this->renderAdmin('Resource Orders', 'admin/resources/orders', [
+            'orders'  => $orders,
+            'stats'   => $stats,
+            'filter'  => $filter,
+            'search'  => $search,
+            'message' => (string) session()->getFlashdata('resource_msg'),
+            'error'   => (string) session()->getFlashdata('resource_error'),
+        ]);
+    }
+
+    public function orderShow(int $id)
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $db    = db_connect();
+        $order = $db->table('resource_orders')->where('id', $id)->get()->getRowArray();
+        if (! $order) {
+            session()->setFlashdata('resource_error', 'Resource order not found.');
+
+            return redirect()->to(site_url('admin/resources/orders'));
+        }
+
+        $resource = null;
+        try {
+            $resource = $db->table('resources')->where('id', (int) ($order['resource_id'] ?? 0))->get()->getRowArray() ?: null;
+        } catch (\Throwable $e) {
+            // ignore
+        }
+
+        $license = null;
+        try {
+            $license = $db->table('resource_licenses')->where('order_id', $id)->orderBy('id', 'DESC')->get()->getRowArray() ?: null;
+        } catch (\Throwable $e) {
+            // ignore
+        }
+
+        $user = null;
+        if (! empty($order['user_id'])) {
+            try {
+                $user = $db->table('users')->select('id, username, full_name, email, phone')->where('id', (int) $order['user_id'])->get()->getRowArray() ?: null;
+            } catch (\Throwable $e) {
+                // ignore
+            }
+        }
+
+        return $this->renderAdmin('Resource Order #' . $id, 'admin/resources/order_show', [
+            'order'    => $order,
+            'resource' => $resource,
+            'license'  => $license,
+            'user'     => $user,
+            'message'  => (string) session()->getFlashdata('resource_msg'),
+            'error'    => (string) session()->getFlashdata('resource_error'),
+        ]);
+    }
+
+    public function orderStatus(int $id)
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $db    = db_connect();
+        $order = $db->table('resource_orders')->where('id', $id)->get()->getRowArray();
+        if (! $order) {
+            session()->setFlashdata('resource_error', 'Resource order not found.');
+
+            return redirect()->to(site_url('admin/resources/orders'));
+        }
+
+        $paymentStatus = strtolower(trim((string) $this->request->getPost('payment_status')));
+        $orderStatus   = strtolower(trim((string) $this->request->getPost('order_status')));
+        $allowedPay    = ['pending', 'paid', 'failed', 'refunded'];
+        $allowedOrder  = ['pending', 'confirmed', 'processing', 'completed', 'cancelled'];
+
+        $update = [];
+        if ($paymentStatus !== '') {
+            if (! in_array($paymentStatus, $allowedPay, true)) {
+                session()->setFlashdata('resource_error', 'Invalid payment status.');
+
+                return redirect()->to(site_url('admin/resources/orders/' . $id));
+            }
+            $update['payment_status'] = $paymentStatus;
+        }
+        if ($orderStatus !== '') {
+            if (! in_array($orderStatus, $allowedOrder, true)) {
+                session()->setFlashdata('resource_error', 'Invalid order status.');
+
+                return redirect()->to(site_url('admin/resources/orders/' . $id));
+            }
+            $update['order_status'] = $orderStatus;
+        }
+        if ($update === []) {
+            session()->setFlashdata('resource_error', 'No status changes were submitted.');
+
+            return redirect()->to(site_url('admin/resources/orders/' . $id));
+        }
+
+        $update['updated_at'] = date('Y-m-d H:i:s');
+        $db->table('resource_orders')->where('id', $id)->update($update);
+
+        // If manually marked paid, auto-generate a license when enabled and missing.
+        $newPayment = $update['payment_status'] ?? strtolower((string) ($order['payment_status'] ?? ''));
+        if ($newPayment === 'paid' && (int) ($order['license_enabled'] ?? 0) === 1 && ! resource_order_license($id)) {
+            $resource = resource_find((int) ($order['resource_id'] ?? 0));
+            if ($resource) {
+                $fresh = $db->table('resource_orders')->where('id', $id)->get()->getRowArray();
+                if ($fresh) {
+                    resource_generate_license_for_order($fresh, $resource);
+                }
+            }
+        }
+
+        session()->setFlashdata('resource_msg', 'Order #' . $id . ' status updated.');
+
+        if (trim((string) $this->request->getPost('return')) === 'detail') {
+            return redirect()->to(site_url('admin/resources/orders/' . $id));
+        }
+
+        return redirect()->to(site_url('admin/resources/orders'));
+    }
+
+    public function orderDelete(int $id)
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $db    = db_connect();
+        $order = $db->table('resource_orders')->where('id', $id)->get()->getRowArray();
+        if (! $order) {
+            session()->setFlashdata('resource_error', 'Resource order not found.');
+
+            return redirect()->to(site_url('admin/resources/orders'));
+        }
+
+        try {
+            $licenseIds = array_map(
+                static fn ($r) => (int) $r['id'],
+                $db->table('resource_licenses')->select('id')->where('order_id', $id)->get()->getResultArray()
+            );
+            if ($licenseIds !== []) {
+                $db->table('resource_license_logs')->whereIn('license_id', $licenseIds)->delete();
+                $db->table('resource_licenses')->whereIn('id', $licenseIds)->delete();
+            }
+            $db->table('resource_orders')->where('id', $id)->delete();
+            session()->setFlashdata('resource_msg', 'Resource order #' . $id . ' has been deleted.');
+        } catch (\Throwable $e) {
+            session()->setFlashdata('resource_error', 'Could not delete the order: ' . $e->getMessage());
+        }
+
+        return redirect()->to(site_url('admin/resources/orders'));
+    }
+
     public function licenses()
     {
         helper('resource');
