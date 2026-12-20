@@ -72,6 +72,7 @@ if (! function_exists('sms_ensure_tables')) {
             provider VARCHAR(60) NOT NULL DEFAULT 'custom',
             api_url VARCHAR(255) NOT NULL DEFAULT '',
             auth_type VARCHAR(20) NOT NULL DEFAULT 'bearer',
+            request_format VARCHAR(20) NOT NULL DEFAULT 'json',
             auth_header VARCHAR(64) NOT NULL DEFAULT 'Authorization',
             user_name VARCHAR(160) DEFAULT NULL,
             api_key VARCHAR(255) DEFAULT NULL,
@@ -169,6 +170,7 @@ if (! function_exists('sms_ensure_tables')) {
         $smsAddColumn($conn, 'sms_orders', 'expires_at', '`expires_at` DATETIME NULL DEFAULT NULL AFTER `payment_ref`');
         $smsAddColumn($conn, 'sms_gateways', 'user_name', '`user_name` VARCHAR(160) NULL DEFAULT NULL AFTER `auth_header`');
         $smsAddColumn($conn, 'sms_gateways', 'user_name_field', "`user_name_field` VARCHAR(60) NOT NULL DEFAULT 'userName' AFTER `api_key_field`");
+        $smsAddColumn($conn, 'sms_gateways', 'request_format', "`request_format` VARCHAR(20) NOT NULL DEFAULT 'json' AFTER `auth_type`");
         $ensured = true;
     }
 }
@@ -333,6 +335,10 @@ if (! function_exists('sms_gateway_payload')) {
         $url        = trim((string) ($gateway['api_url'] ?? ''));
         $provider   = strtolower(trim((string) ($gateway['provider'] ?? 'custom')));
         $authType   = (string) ($gateway['auth_type'] ?? 'bearer');
+        $reqFormat  = strtolower(trim((string) ($gateway['request_format'] ?? 'json')));
+        if ($reqFormat !== 'form') {
+            $reqFormat = ($provider === 'nurlab' || str_contains(strtolower($url), '/services/send.php')) ? 'form' : 'json';
+        }
         $authHeader = trim((string) ($gateway['auth_header'] ?? 'Authorization')) ?: 'Authorization';
         $userName   = trim((string) ($gateway['user_name'] ?? ''));
         $apiKey     = (string) ($gateway['api_key'] ?? '');
@@ -341,9 +347,9 @@ if (! function_exists('sms_gateway_payload')) {
 
         $toField       = trim((string) ($gateway['to_field'] ?? 'to')) ?: 'to';
         $messageField  = trim((string) ($gateway['message_field'] ?? 'message')) ?: 'message';
-        $senderField   = trim((string) ($gateway['sender_field'] ?? 'sender_id')) ?: 'sender_id';
+        $senderField   = array_key_exists('sender_field', $gateway) ? trim((string) $gateway['sender_field']) : 'sender_id';
         $keyField      = trim((string) ($gateway['api_key_field'] ?? 'api_key')) ?: 'api_key';
-        $userNameField = trim((string) ($gateway['user_name_field'] ?? 'userName')) ?: 'userName';
+        $userNameField = array_key_exists('user_name_field', $gateway) ? trim((string) $gateway['user_name_field']) : 'userName';
 
         if ($provider === 'mimsms' || str_contains(strtolower($url), 'mimsms.com')) {
             $to = ltrim($to, '+');
@@ -376,7 +382,10 @@ if (! function_exists('sms_gateway_payload')) {
             }
         }
 
-        $headers = ['Content-Type: application/json', 'Accept: application/json'];
+        $headers = [
+            $reqFormat === 'form' ? 'Content-Type: application/x-www-form-urlencoded' : 'Content-Type: application/json',
+            'Accept: application/json',
+        ];
 
         if ($authType === 'bearer') {
             if ($apiKey !== '') {
@@ -411,10 +420,11 @@ if (! function_exists('sms_gateway_payload')) {
         }
 
         return [
-            'url'     => $url,
-            'headers' => $headers,
-            'body'    => $body,
-            'method'  => 'POST',
+            'url'            => $url,
+            'headers'        => $headers,
+            'body'           => $body,
+            'method'         => 'POST',
+            'content_type'   => $reqFormat,
         ];
     }
 }
@@ -434,10 +444,14 @@ if (! function_exists('sms_send_via_gateway')) {
             return ['ok' => false, 'http_code' => 0, 'response' => '', 'error' => 'Gateway API URL is not configured.'];
         }
 
+        $postBody = ($payload['content_type'] ?? 'json') === 'form'
+            ? http_build_query($payload['body'])
+            : json_encode($payload['body'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => json_encode($payload['body'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            CURLOPT_POSTFIELDS     => $postBody,
             CURLOPT_HTTPHEADER     => $payload['headers'],
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT        => 25,

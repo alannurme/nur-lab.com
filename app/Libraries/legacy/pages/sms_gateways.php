@@ -19,6 +19,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $apiUrl   = trim((string) ($_POST['api_url'] ?? ''));
             $authType = (string) ($_POST['auth_type'] ?? 'bearer');
             $authType = in_array($authType, ['bearer', 'header', 'query', 'body'], true) ? $authType : 'bearer';
+            $reqFormat = strtolower(trim((string) ($_POST['request_format'] ?? 'json')));
+            $reqFormat = in_array($reqFormat, ['json', 'form'], true) ? $reqFormat : 'json';
             $authHeader = trim((string) ($_POST['auth_header'] ?? 'Authorization')) ?: 'Authorization';
             $userName   = trim((string) ($_POST['user_name'] ?? ''));
             $apiKey     = trim((string) ($_POST['api_key'] ?? ''));
@@ -26,9 +28,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $senderId   = trim((string) ($_POST['sender_id'] ?? ''));
             $toField    = trim((string) ($_POST['to_field'] ?? 'to')) ?: 'to';
             $msgField   = trim((string) ($_POST['message_field'] ?? 'message')) ?: 'message';
-            $senderField = trim((string) ($_POST['sender_field'] ?? 'sender_id')) ?: 'sender_id';
+            $senderField = trim((string) ($_POST['sender_field'] ?? ''));
             $keyField   = trim((string) ($_POST['api_key_field'] ?? 'api_key')) ?: 'api_key';
-            $userNameField = trim((string) ($_POST['user_name_field'] ?? 'userName')) ?: 'userName';
+            $userNameField = trim((string) ($_POST['user_name_field'] ?? ''));
             $extra      = trim((string) ($_POST['extra_params'] ?? ''));
             $successField = trim((string) ($_POST['success_field'] ?? ''));
             $successValue = trim((string) ($_POST['success_value'] ?? ''));
@@ -57,9 +59,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($apiSecret === '') {
                         $apiSecret = (string) ($existing['api_secret'] ?? '');
                     }
-                    $stmt = $conn->prepare('UPDATE sms_gateways SET name = ?, provider = ?, api_url = ?, auth_type = ?, auth_header = ?, user_name = ?, api_key = ?, api_secret = ?, sender_id = ?, to_field = ?, message_field = ?, sender_field = ?, api_key_field = ?, user_name_field = ?, extra_params = ?, success_field = ?, success_value = ?, priority = ?, status = ? WHERE id = ?');
+                    $stmt = $conn->prepare('UPDATE sms_gateways SET name = ?, provider = ?, api_url = ?, auth_type = ?, request_format = ?, auth_header = ?, user_name = ?, api_key = ?, api_secret = ?, sender_id = ?, to_field = ?, message_field = ?, sender_field = ?, api_key_field = ?, user_name_field = ?, extra_params = ?, success_field = ?, success_value = ?, priority = ?, status = ? WHERE id = ?');
                     $stmt->execute([
-                        $name, $provider, $apiUrl, $authType, $authHeader,
+                        $name, $provider, $apiUrl, $authType, $reqFormat, $authHeader,
                         $userName !== '' ? $userName : null,
                         $apiKey !== '' ? $apiKey : null, $apiSecret !== '' ? $apiSecret : null, $senderId !== '' ? $senderId : null,
                         $toField, $msgField, $senderField, $keyField, $userNameField, $extra !== '' ? $extra : null,
@@ -68,9 +70,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ]);
                     sms_flash_set('success', 'Gateway updated.');
                 } else {
-                    $stmt = $conn->prepare('INSERT INTO sms_gateways (name, provider, api_url, auth_type, auth_header, user_name, api_key, api_secret, sender_id, to_field, message_field, sender_field, api_key_field, user_name_field, extra_params, success_field, success_value, priority, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                    $stmt = $conn->prepare('INSERT INTO sms_gateways (name, provider, api_url, auth_type, request_format, auth_header, user_name, api_key, api_secret, sender_id, to_field, message_field, sender_field, api_key_field, user_name_field, extra_params, success_field, success_value, priority, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
                     $stmt->execute([
-                        $name, $provider, $apiUrl, $authType, $authHeader,
+                        $name, $provider, $apiUrl, $authType, $reqFormat, $authHeader,
                         $userName !== '' ? $userName : null,
                         $apiKey !== '' ? $apiKey : null, $apiSecret !== '' ? $apiSecret : null, $senderId !== '' ? $senderId : null,
                         $toField, $msgField, $senderField, $keyField, $userNameField, $extra !== '' ? $extra : null,
@@ -177,6 +179,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                             <?php
                             $providers = [
                                 'custom'      => 'Custom / Generic',
+                                'nurlab'      => 'NUR LAB SMS (sms.nur-lab.com)',
                                 'bulksmsbd'   => 'BulkSMSBD',
                                 'smsnetbd'    => 'SMS.net.bd',
                                 'sslwireless' => 'SSL Wireless',
@@ -242,9 +245,16 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 <div class="sms-section-head">
                     <i class="fas fa-code"></i>
                     <h4>Payload Mapping</h4>
-                    <span>JSON POST fields sent to the provider</span>
+                    <span>POST body fields sent to the provider</span>
                 </div>
                 <div class="sms-form-grid cols-3">
+                    <div class="sms-field">
+                        <label class="sms-label">Request Format</label>
+                        <select name="request_format" id="smsReqFormat" class="sms-select">
+                            <option value="json" <?php echo (($editGw['request_format'] ?? 'json') === 'json') ? 'selected' : ''; ?>>JSON (application/json)</option>
+                            <option value="form" <?php echo (($editGw['request_format'] ?? 'json') === 'form') ? 'selected' : ''; ?>>Form data (x-www-form-urlencoded)</option>
+                        </select>
+                    </div>
                     <div class="sms-field">
                         <label class="sms-label">Recipient Field</label>
                         <input type="text" name="to_field" id="smsToField" class="sms-input" value="<?php echo sms_h($editGw['to_field'] ?? 'to'); ?>">
@@ -254,8 +264,8 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <input type="text" name="message_field" id="smsMsgField" class="sms-input" value="<?php echo sms_h($editGw['message_field'] ?? 'message'); ?>">
                     </div>
                     <div class="sms-field">
-                        <label class="sms-label">Sender Field</label>
-                        <input type="text" name="sender_field" id="smsSenderField" class="sms-input" value="<?php echo sms_h($editGw['sender_field'] ?? 'sender_id'); ?>">
+                        <label class="sms-label">Sender Field (leave blank to omit)</label>
+                        <input type="text" name="sender_field" id="smsSenderField" class="sms-input" value="<?php echo sms_h($editGw ? (string) ($editGw['sender_field'] ?? '') : 'sender_id'); ?>">
                     </div>
                     <div class="sms-field">
                         <label class="sms-label">API Key Field (body auth)</label>
@@ -372,23 +382,28 @@ require_once dirname(__DIR__) . '/includes/header.php';
 <script>
 (function () {
     var presets = {
+        nurlab: {
+            api_url: 'https://sms.nur-lab.com/services/send.php', auth_type: 'body', request_format: 'form', auth_header: 'key',
+            to_field: 'number', message_field: 'message', sender_field: '', api_key_field: 'key', user_name_field: '',
+            extra_params: '{"devices":0,"type":"sms","prioritize":0}'
+        },
         bulksmsbd: {
-            api_url: 'https://bulksmsbd.net/api/smsapi', auth_type: 'query', auth_header: 'api_key',
-            to_field: 'number', message_field: 'message', sender_field: 'senderid', api_key_field: 'api_key',
+            api_url: 'https://bulksmsbd.net/api/smsapi', auth_type: 'query', request_format: 'json', auth_header: 'api_key',
+            to_field: 'number', message_field: 'message', sender_field: 'senderid', api_key_field: 'api_key', user_name_field: '',
             extra_params: '{"type":"text"}'
         },
         smsnetbd: {
-            api_url: 'https://api.sms.net.bd/sendsms', auth_type: 'body', auth_header: 'api_key',
-            to_field: 'to', message_field: 'msg', sender_field: 'sender_id', api_key_field: 'api_key',
+            api_url: 'https://api.sms.net.bd/sendsms', auth_type: 'body', request_format: 'json', auth_header: 'api_key',
+            to_field: 'to', message_field: 'msg', sender_field: 'sender_id', api_key_field: 'api_key', user_name_field: '',
             extra_params: ''
         },
         sslwireless: {
-            api_url: 'https://smsplus.sslwireless.com/api/v3/send-sms', auth_type: 'body', auth_header: 'api_token',
-            to_field: 'msisdn', message_field: 'sms', sender_field: 'sid', api_key_field: 'api_token',
+            api_url: 'https://smsplus.sslwireless.com/api/v3/send-sms', auth_type: 'body', request_format: 'json', auth_header: 'api_token',
+            to_field: 'msisdn', message_field: 'sms', sender_field: 'sid', api_key_field: 'api_token', user_name_field: '',
             extra_params: '{"csms_id":"{unique}"}'
         },
         mimsms: {
-            api_url: 'https://api.mimsms.com/api/V2/SMS', auth_type: 'body', auth_header: 'apiKey',
+            api_url: 'https://api.mimsms.com/api/V2/SMS', auth_type: 'body', request_format: 'json', auth_header: 'apiKey',
             to_field: 'mobileNumber', message_field: 'message', sender_field: 'senderName', api_key_field: 'apiKey', user_name_field: 'userName',
             extra_params: '{"transactionType":"T","campaignName":"null"}'
         }
@@ -398,7 +413,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
     sel.addEventListener('change', function () {
         var p = presets[this.value];
         if (!p) return;
-        var map = { smsApiUrl: 'api_url', smsAuthType: 'auth_type', smsAuthHeader: 'auth_header', smsToField: 'to_field', smsMsgField: 'message_field', smsSenderField: 'sender_field', smsKeyField: 'api_key_field', smsUserNameField: 'user_name_field', smsExtraParams: 'extra_params' };
+        var map = { smsApiUrl: 'api_url', smsAuthType: 'auth_type', smsReqFormat: 'request_format', smsAuthHeader: 'auth_header', smsToField: 'to_field', smsMsgField: 'message_field', smsSenderField: 'sender_field', smsKeyField: 'api_key_field', smsUserNameField: 'user_name_field', smsExtraParams: 'extra_params' };
         Object.keys(map).forEach(function (id) {
             var el = document.getElementById(id);
             if (el && typeof p[map[id]] !== 'undefined') el.value = p[map[id]];
