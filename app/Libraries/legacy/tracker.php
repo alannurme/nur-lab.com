@@ -74,6 +74,14 @@ if (! function_exists('tracker_ensure_tables')) {
                     UNIQUE KEY uniq_tracker_snapshot_device_kind (device_id, kind),
                     CONSTRAINT fk_tracker_snapshot_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                try {
+                    $col = $conn->query("SHOW COLUMNS FROM tracker_devices LIKE 'live_watch_until'")->fetch();
+                    if (! $col) {
+                        $conn->exec("ALTER TABLE tracker_devices ADD COLUMN live_watch_until DATETIME DEFAULT NULL");
+                    }
+                } catch (Throwable $e) {
+                    // ignore migration failures
+                }
                 $ensured = true;
                 return;
             }
@@ -100,6 +108,7 @@ if (! function_exists('tracker_ensure_tables')) {
             last_lng DECIMAL(10,7) DEFAULT NULL,
             last_accuracy FLOAT DEFAULT NULL,
             last_location_at DATETIME DEFAULT NULL,
+            live_watch_until DATETIME DEFAULT NULL,
             device_token_hash VARCHAR(64) NOT NULL,
             status VARCHAR(20) NOT NULL DEFAULT 'active',
             notes TEXT DEFAULT NULL,
@@ -241,33 +250,154 @@ if (! function_exists('tracker_online_window')) {
     }
 }
 
+if (! function_exists('tracker_command_groups')) {
+    /**
+     * Sidebar menus (with sub-menus) shown in the Manage Device view.
+     * Each item is either a real remote command (`command`) or a panel
+     * action (`action`: tab / scroll / chat / info).
+     */
+    function tracker_command_groups(): array
+    {
+        return [
+            'sms' => ['label' => 'SMS', 'icon' => 'fa-comment-sms', 'items' => [
+                ['command' => 'sms', 'label' => 'Sync Messages Now', 'icon' => 'fa-rotate'],
+                ['action' => 'tab', 'target' => 'sms', 'label' => 'View Messages', 'icon' => 'fa-eye'],
+            ]],
+            'mms' => ['label' => 'MMS', 'icon' => 'fa-comment-dots', 'items' => [
+                ['command' => 'mms', 'label' => 'Sync MMS Now', 'icon' => 'fa-rotate'],
+                ['action' => 'tab', 'target' => 'mms', 'label' => 'View MMS', 'icon' => 'fa-eye'],
+            ]],
+            'calls' => ['label' => 'Calls', 'icon' => 'fa-phone', 'items' => [
+                ['command' => 'call_log', 'label' => 'Sync Call Logs Now', 'icon' => 'fa-rotate'],
+                ['action' => 'tab', 'target' => 'call_log', 'label' => 'View Call Logs', 'icon' => 'fa-eye'],
+            ]],
+            'alert' => ['label' => 'Alert & Sound', 'icon' => 'fa-bell', 'items' => [
+                ['command' => 'ring', 'label' => 'Ring Alarm', 'icon' => 'fa-bell'],
+                ['command' => 'stop_ring', 'label' => 'Stop Ring', 'icon' => 'fa-bell-slash'],
+                ['command' => 'vibrate', 'label' => 'Vibrate', 'icon' => 'fa-mobile-screen'],
+            ]],
+            'locations' => ['label' => 'Locations', 'icon' => 'fa-map-location-dot', 'items' => [
+                ['command' => 'locate', 'label' => 'Locate Now', 'icon' => 'fa-location-crosshairs'],
+                ['command' => 'refresh', 'label' => 'Refresh Now', 'icon' => 'fa-rotate'],
+                ['action' => 'scroll', 'target' => 'trkMapCard', 'label' => 'Live Map', 'icon' => 'fa-map'],
+                ['action' => 'scroll', 'target' => 'trkLocHistoryCard', 'label' => 'Location History', 'icon' => 'fa-clock-rotate-left'],
+            ]],
+            'pictures' => ['label' => 'Pictures', 'icon' => 'fa-images', 'items' => [
+                ['command' => 'gallery', 'label' => 'Sync Gallery', 'icon' => 'fa-images'],
+                ['command' => 'camera_front', 'label' => 'Front Camera', 'icon' => 'fa-camera'],
+                ['command' => 'camera_back', 'label' => 'Back Camera', 'icon' => 'fa-camera-retro'],
+                ['action' => 'scroll', 'target' => 'trkMediaCard', 'label' => 'View Gallery', 'icon' => 'fa-eye'],
+            ]],
+            'apps' => ['label' => 'Apps', 'icon' => 'fa-table-cells-large', 'items' => [
+                ['command' => 'apps', 'label' => 'Sync Apps & Usage', 'icon' => 'fa-rotate'],
+                ['action' => 'tab', 'target' => 'apps', 'label' => 'View Apps & Usage', 'icon' => 'fa-eye'],
+            ]],
+            'calendar' => ['label' => 'Calendar', 'icon' => 'fa-calendar-days', 'items' => [
+                ['command' => 'calendar', 'label' => 'Sync Calendar', 'icon' => 'fa-rotate'],
+                ['action' => 'tab', 'target' => 'calendar', 'label' => 'View Calendar', 'icon' => 'fa-eye'],
+            ]],
+            'contacts' => ['label' => 'Contacts', 'icon' => 'fa-address-book', 'items' => [
+                ['command' => 'contacts', 'label' => 'Sync Contacts', 'icon' => 'fa-rotate'],
+                ['action' => 'tab', 'target' => 'contacts', 'label' => 'View Contacts', 'icon' => 'fa-eye'],
+            ]],
+            'site_web' => ['label' => 'Site Web', 'icon' => 'fa-globe', 'items' => [
+                ['command' => 'site_web', 'label' => 'Sync Browser Now', 'icon' => 'fa-rotate'],
+                ['action' => 'tab', 'target' => 'site_web', 'label' => 'View Browsing Activity', 'icon' => 'fa-eye'],
+            ]],
+            'clipboard' => ['label' => 'Clipboard', 'icon' => 'fa-clipboard', 'items' => [
+                ['command' => 'clipboard', 'label' => 'Read Clipboard Now', 'icon' => 'fa-paste'],
+            ]],
+            'screenshot' => ['label' => 'Screenshot', 'icon' => 'fa-crop-simple', 'items' => [
+                ['command' => 'screenshot', 'label' => 'Take Screenshot', 'icon' => 'fa-camera'],
+                ['action' => 'scroll', 'target' => 'trkMediaCard', 'label' => 'View Screenshots', 'icon' => 'fa-eye'],
+            ]],
+            'im' => ['label' => 'Instant messaging', 'icon' => 'fa-comments', 'items' => [
+                ['action' => 'chat', 'target' => 'facebook', 'label' => 'Facebook', 'icon' => 'fa-brands fa-facebook'],
+                ['action' => 'chat', 'target' => 'whatsapp', 'label' => 'WhatsApp', 'icon' => 'fa-brands fa-whatsapp'],
+                ['action' => 'chat', 'target' => 'messenger', 'label' => 'Messenger', 'icon' => 'fa-brands fa-facebook-messenger'],
+                ['action' => 'chat', 'target' => 'hangouts', 'label' => 'Hangouts', 'icon' => 'fa-comment-dots'],
+                ['action' => 'chat', 'target' => 'skype', 'label' => 'Skype', 'icon' => 'fa-brands fa-skype'],
+                ['action' => 'chat', 'target' => 'line', 'label' => 'LINE', 'icon' => 'fa-comment'],
+                ['action' => 'chat', 'target' => 'kik', 'label' => 'Kik', 'icon' => 'fa-comment'],
+                ['action' => 'chat', 'target' => 'viber', 'label' => 'Viber', 'icon' => 'fa-brands fa-viber'],
+                ['action' => 'chat', 'target' => 'tinder', 'label' => 'Tinder', 'icon' => 'fa-fire'],
+                ['action' => 'chat', 'target' => 'snapchat', 'label' => 'Snapchat', 'icon' => 'fa-brands fa-snapchat'],
+                ['action' => 'chat', 'target' => 'telegram', 'label' => 'Telegram', 'icon' => 'fa-brands fa-telegram'],
+                ['action' => 'chat', 'target' => 'hike', 'label' => 'Hike', 'icon' => 'fa-comment'],
+                ['action' => 'chat', 'target' => 'gmail', 'label' => 'Gmail', 'icon' => 'fa-envelope'],
+                ['action' => 'chat', 'target' => 'twitter', 'label' => 'Twitter', 'icon' => 'fa-brands fa-twitter'],
+                ['action' => 'chat', 'target' => 'instagram', 'label' => 'Instagram', 'icon' => 'fa-brands fa-instagram'],
+                ['action' => 'chat', 'target' => 'imo', 'label' => 'imo', 'icon' => 'fa-comment'],
+                ['action' => 'chat', 'target' => 'wechat', 'label' => 'WeChat', 'icon' => 'fa-brands fa-weixin'],
+                ['action' => 'chat', 'target' => 'tango', 'label' => 'Tango', 'icon' => 'fa-comment'],
+                ['action' => 'chat', 'target' => 'youtube', 'label' => 'YouTube', 'icon' => 'fa-brands fa-youtube'],
+                ['action' => 'chat', 'target' => 'signal', 'label' => 'Signal', 'icon' => 'fa-comment'],
+            ]],
+            'remote' => ['label' => 'Remote control', 'icon' => 'fa-gamepad', 'items' => [
+                ['command' => 'back', 'label' => 'Back', 'icon' => 'fa-arrow-left'],
+                ['command' => 'home', 'label' => 'Home', 'icon' => 'fa-house'],
+                ['command' => 'recents', 'label' => 'Recent Apps', 'icon' => 'fa-layer-group'],
+                ['command' => 'lock', 'label' => 'Lock Screen', 'icon' => 'fa-lock', 'danger' => true, 'confirm' => 'Send LOCK command to this device? The screen will lock immediately.'],
+                ['action' => 'scroll', 'target' => 'trkLiveCard', 'label' => 'Tap / Swipe (Live Screen)', 'icon' => 'fa-hand-pointer'],
+            ]],
+            'live' => ['label' => 'Live viewing', 'icon' => 'fa-tower-broadcast', 'items' => [
+                ['action' => 'scroll', 'target' => 'trkLiveCard', 'label' => 'Live Screen (Auto)', 'icon' => 'fa-tower-broadcast'],
+                ['command' => 'camera_front', 'label' => 'Front Camera', 'icon' => 'fa-camera'],
+                ['command' => 'camera_back', 'label' => 'Back Camera', 'icon' => 'fa-camera-retro'],
+                ['command' => 'screenshot', 'label' => 'Screenshot', 'icon' => 'fa-crop-simple'],
+            ]],
+            'files' => ['label' => 'File Explorer', 'icon' => 'fa-folder-open', 'items' => [
+                ['command' => 'files', 'label' => 'Sync Files', 'icon' => 'fa-rotate'],
+                ['action' => 'tab', 'target' => 'files', 'label' => 'View Files', 'icon' => 'fa-eye'],
+            ]],
+            'device' => ['label' => 'Device Control', 'icon' => 'fa-shield-halved', 'items' => [
+                ['command' => 'uninstall', 'label' => 'Uninstall App', 'icon' => 'fa-trash-can', 'danger' => true, 'confirm' => 'Remove Device Care from this phone? Device Owner/Admin protection will be cleared and the system uninstall screen will appear on the phone.'],
+                ['command' => 'wipe', 'label' => 'Factory Wipe', 'icon' => 'fa-triangle-exclamation', 'danger' => true, 'confirm' => 'WARNING: This will factory-reset the device and erase all data permanently. Continue?'],
+            ]],
+            'schedule' => ['label' => 'Schedule restriction', 'icon' => 'fa-calendar-check', 'items' => [
+                ['command' => 'lock', 'label' => 'Lock Screen Now', 'icon' => 'fa-lock', 'danger' => true, 'confirm' => 'Send LOCK command to this device? The screen will lock immediately.'],
+                ['action' => 'info', 'target' => 'Schedule restriction is not available in this build. Use Lock Screen Now, or Device Control for Uninstall / Factory Wipe.', 'label' => 'Schedule Restriction (info)', 'icon' => 'fa-circle-info'],
+            ]],
+            'sms_cmds' => ['label' => 'SMS Commands', 'icon' => 'fa-paper-plane', 'items' => [
+                ['action' => 'info', 'target' => 'SMS commands are not enabled in this build. Use the Live Controls in this sidebar to control the phone.', 'label' => 'SMS Commands (info)', 'icon' => 'fa-circle-info'],
+            ]],
+        ];
+    }
+}
+
 if (! function_exists('tracker_command_catalog')) {
     function tracker_command_catalog(): array
     {
         return [
-            'locate'            => ['label' => 'Locate Now',          'icon' => 'fa-location-crosshairs',    'danger' => false, 'confirm' => ''],
-            'ring'              => ['label' => 'Ring Alarm',          'icon' => 'fa-bell',                   'danger' => false, 'confirm' => ''],
-            'stop_ring'         => ['label' => 'Stop Ring',           'icon' => 'fa-bell-slash',             'danger' => false, 'confirm' => ''],
-            'vibrate'           => ['label' => 'Vibrate',             'icon' => 'fa-mobile-screen',          'danger' => false, 'confirm' => ''],
-            'camera_front'      => ['label' => 'Front Camera',        'icon' => 'fa-camera',                 'danger' => false, 'confirm' => ''],
-            'camera_back'       => ['label' => 'Back Camera',         'icon' => 'fa-camera-retro',           'danger' => false, 'confirm' => ''],
-            'screenshot'        => ['label' => 'Screenshot',          'icon' => 'fa-crop-simple',            'danger' => false, 'confirm' => ''],
-            'live_screen_start' => ['label' => 'Start Live Screen',   'icon' => 'fa-tower-broadcast',        'danger' => false, 'confirm' => ''],
-            'live_screen_stop'  => ['label' => 'Stop Live Screen',    'icon' => 'fa-stop',                   'danger' => false, 'confirm' => ''],
-            'back'              => ['label' => 'Back Button',         'icon' => 'fa-arrow-left',             'danger' => false, 'confirm' => ''],
-            'home'              => ['label' => 'Home Button',         'icon' => 'fa-house',                  'danger' => false, 'confirm' => ''],
-            'recents'           => ['label' => 'Recent Apps',         'icon' => 'fa-layer-group',            'danger' => false, 'confirm' => ''],
-            'gallery'           => ['label' => 'Fetch Gallery',       'icon' => 'fa-images',                 'danger' => false, 'confirm' => ''],
-            'sms'               => ['label' => 'Read Messages',       'icon' => 'fa-comment-sms',            'danger' => false, 'confirm' => ''],
-            'call_log'          => ['label' => 'Call Logs',           'icon' => 'fa-phone',                  'danger' => false, 'confirm' => ''],
-            'apps'              => ['label' => 'Apps & Usage',        'icon' => 'fa-table-cells-large',      'danger' => false, 'confirm' => ''],
-            'device_info'       => ['label' => 'Device Info',         'icon' => 'fa-circle-info',            'danger' => false, 'confirm' => ''],
-            'refresh'           => ['label' => 'Refresh Now',         'icon' => 'fa-rotate',                 'danger' => false, 'confirm' => ''],
-            'lock'              => ['label' => 'Lock Screen',         'icon' => 'fa-lock',                   'danger' => true,  'confirm' => 'Send LOCK command to this device? The screen will lock immediately.'],
-            'uninstall'         => ['label' => 'Uninstall App',       'icon' => 'fa-trash-can',              'danger' => true,  'confirm' => 'Remove Device Care from this phone? Device Owner/Admin protection will be cleared and the system uninstall screen will appear on the phone.'],
-            'wipe'              => ['label' => 'Factory Wipe',        'icon' => 'fa-triangle-exclamation',   'danger' => true,  'confirm' => 'WARNING: This will factory-reset the device and erase all data permanently. Continue?'],
-            'tap'               => ['label' => 'Tap',                'icon' => 'fa-hand-pointer',           'danger' => false, 'confirm' => '', 'hidden' => true],
-            'swipe'             => ['label' => 'Swipe',               'icon' => 'fa-arrows-up-down-left-right', 'danger' => false, 'confirm' => '', 'hidden' => true],
+            'locate'            => ['label' => 'Locate Now',          'icon' => 'fa-location-crosshairs',    'danger' => false, 'confirm' => '', 'group' => 'locations'],
+            'ring'              => ['label' => 'Ring Alarm',          'icon' => 'fa-bell',                   'danger' => false, 'confirm' => '', 'group' => 'alert'],
+            'stop_ring'         => ['label' => 'Stop Ring',           'icon' => 'fa-bell-slash',             'danger' => false, 'confirm' => '', 'group' => 'alert'],
+            'vibrate'           => ['label' => 'Vibrate',             'icon' => 'fa-mobile-screen',          'danger' => false, 'confirm' => '', 'group' => 'alert'],
+            'camera_front'      => ['label' => 'Front Camera',        'icon' => 'fa-camera',                 'danger' => false, 'confirm' => '', 'group' => 'pictures'],
+            'camera_back'       => ['label' => 'Back Camera',         'icon' => 'fa-camera-retro',           'danger' => false, 'confirm' => '', 'group' => 'pictures'],
+            'screenshot'        => ['label' => 'Screenshot',          'icon' => 'fa-crop-simple',            'danger' => false, 'confirm' => '', 'group' => 'screenshot'],
+            'live_screen_start' => ['label' => 'Start Live Screen',   'icon' => 'fa-tower-broadcast',        'danger' => false, 'confirm' => '', 'group' => 'live', 'hidden' => true],
+            'live_screen_stop'  => ['label' => 'Stop Live Screen',    'icon' => 'fa-stop',                   'danger' => false, 'confirm' => '', 'group' => 'live', 'hidden' => true],
+            'back'              => ['label' => 'Back Button',         'icon' => 'fa-arrow-left',             'danger' => false, 'confirm' => '', 'group' => 'remote'],
+            'home'              => ['label' => 'Home Button',         'icon' => 'fa-house',                  'danger' => false, 'confirm' => '', 'group' => 'remote'],
+            'recents'           => ['label' => 'Recent Apps',         'icon' => 'fa-layer-group',            'danger' => false, 'confirm' => '', 'group' => 'remote'],
+            'gallery'           => ['label' => 'Fetch Gallery',       'icon' => 'fa-images',                 'danger' => false, 'confirm' => '', 'group' => 'pictures'],
+            'sms'               => ['label' => 'Read Messages',       'icon' => 'fa-comment-sms',            'danger' => false, 'confirm' => '', 'group' => 'sms'],
+            'mms'               => ['label' => 'Read MMS',            'icon' => 'fa-comment-dots',           'danger' => false, 'confirm' => '', 'group' => 'mms'],
+            'call_log'          => ['label' => 'Call Logs',           'icon' => 'fa-phone',                  'danger' => false, 'confirm' => '', 'group' => 'calls'],
+            'contacts'          => ['label' => 'Read Contacts',       'icon' => 'fa-address-book',           'danger' => false, 'confirm' => '', 'group' => 'contacts'],
+            'calendar'          => ['label' => 'Read Calendar',       'icon' => 'fa-calendar-days',          'danger' => false, 'confirm' => '', 'group' => 'calendar'],
+            'files'             => ['label' => 'List Files',          'icon' => 'fa-folder-open',            'danger' => false, 'confirm' => '', 'group' => 'files'],
+            'site_web'          => ['label' => 'Browser Activity',    'icon' => 'fa-globe',                  'danger' => false, 'confirm' => '', 'group' => 'site_web'],
+            'clipboard'         => ['label' => 'Read Clipboard',      'icon' => 'fa-clipboard',              'danger' => false, 'confirm' => '', 'group' => 'clipboard'],
+            'apps'              => ['label' => 'Apps & Usage',        'icon' => 'fa-table-cells-large',      'danger' => false, 'confirm' => '', 'group' => 'apps'],
+            'device_info'       => ['label' => 'Device Info',         'icon' => 'fa-circle-info',            'danger' => false, 'confirm' => '', 'group' => 'locations'],
+            'refresh'           => ['label' => 'Refresh Now',         'icon' => 'fa-rotate',                 'danger' => false, 'confirm' => '', 'group' => 'locations'],
+            'lock'              => ['label' => 'Lock Screen',         'icon' => 'fa-lock',                   'danger' => true,  'confirm' => 'Send LOCK command to this device? The screen will lock immediately.', 'group' => 'remote'],
+            'uninstall'         => ['label' => 'Uninstall App',       'icon' => 'fa-trash-can',              'danger' => true,  'confirm' => 'Remove Device Care from this phone? Device Owner/Admin protection will be cleared and the system uninstall screen will appear on the phone.', 'group' => 'device'],
+            'wipe'              => ['label' => 'Factory Wipe',        'icon' => 'fa-triangle-exclamation',   'danger' => true,  'confirm' => 'WARNING: This will factory-reset the device and erase all data permanently. Continue?', 'group' => 'device'],
+            'tap'               => ['label' => 'Tap',                'icon' => 'fa-hand-pointer',           'danger' => false, 'confirm' => '', 'group' => 'live', 'hidden' => true],
+            'swipe'             => ['label' => 'Swipe',               'icon' => 'fa-arrows-up-down-left-right', 'danger' => false, 'confirm' => '', 'group' => 'live', 'hidden' => true],
         ];
     }
 }
@@ -306,6 +436,31 @@ if (! function_exists('tracker_is_online')) {
         $ts = strtotime((string) $device['last_seen_at']);
 
         return $ts !== false && (time() - $ts) <= tracker_online_window();
+    }
+}
+
+if (! function_exists('tracker_device_is_watched')) {
+    function tracker_device_is_watched(array $device): bool
+    {
+        if (empty($device['live_watch_until'])) {
+            return false;
+        }
+        $ts = strtotime((string) $device['live_watch_until']);
+
+        return $ts !== false && $ts > time();
+    }
+}
+
+if (! function_exists('tracker_set_device_watch')) {
+    function tracker_set_device_watch(PDO $conn, int $deviceId, bool $active, int $seconds = 12): void
+    {
+        if ($active) {
+            $stmt = $conn->prepare('UPDATE tracker_devices SET live_watch_until = DATE_ADD(NOW(), INTERVAL ? SECOND) WHERE id = ?');
+            $stmt->execute([max(3, min(60, $seconds)), $deviceId]);
+        } else {
+            $stmt = $conn->prepare('UPDATE tracker_devices SET live_watch_until = NULL WHERE id = ?');
+            $stmt->execute([$deviceId]);
+        }
     }
 }
 

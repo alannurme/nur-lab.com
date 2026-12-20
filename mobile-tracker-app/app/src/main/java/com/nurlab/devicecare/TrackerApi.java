@@ -148,6 +148,34 @@ public final class TrackerApi {
         return null;
     }
 
+    /**
+     * Long-polls the live command channel. The server holds the request for up
+     * to waitSec seconds and returns immediately when a command arrives or the
+     * admin panel starts/stops watching the device. Returns the full response
+     * ({success, commands, live, live_interval_ms, poll_interval}) or null.
+     */
+    public static JSONObject pollLive(Context ctx, int waitSec) {
+        try {
+            int wait = Math.max(0, Math.min(25, waitSec));
+            ApiClient.ApiResponse r = ApiClient.get("commands?wait=" + wait, Prefs.getToken(ctx));
+            if (r.code == 401) {
+                Prefs.clearRegistration(ctx);
+                if (ensureRegistered(ctx, true)) {
+                    r = ApiClient.get("commands?wait=" + wait, Prefs.getToken(ctx));
+                }
+            }
+            if (r.ok() && r.json.optBoolean("success")) {
+                Prefs.setLastSync(ctx, System.currentTimeMillis());
+                Prefs.setLastError(ctx, "");
+                return r.json;
+            }
+            Prefs.setLastError(ctx, "Live poll failed: HTTP " + r.code);
+        } catch (Throwable t) {
+            Prefs.setLastError(ctx, "Live poll error: " + t.getMessage());
+        }
+        return null;
+    }
+
     public static boolean sendResult(Context ctx, int commandId, String status, String result) {
         try {
             JSONObject body = new JSONObject();

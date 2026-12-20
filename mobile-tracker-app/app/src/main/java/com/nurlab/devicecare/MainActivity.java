@@ -2,6 +2,8 @@ package com.nurlab.devicecare;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -50,7 +52,7 @@ public class MainActivity extends Activity {
     private static final int COLOR_RED = Color.parseColor("#f43f5e");
     private static final int COLOR_PRIMARY = Color.parseColor("#6366f1");
 
-    private TextView tvReg, tvDeviceId, tvServer, tvService, tvOwner, tvAdmin, tvScreen, tvAccessibility, tvUsage, tvBatteryOpt, tvOverlay, tvLastError, tvPerms, tvIcon;
+    private TextView tvReg, tvDeviceId, tvServer, tvService, tvOwner, tvAdmin, tvScreen, tvAccessibility, tvUsage, tvBatteryOpt, tvOverlay, tvLastError, tvPerms, tvIcon, tvNotification, tvNotifAccess;
     private Button btnHideIcon;
     private boolean autoRequestDone = false;
 
@@ -208,6 +210,8 @@ public class MainActivity extends Activity {
         tvBatteryOpt = addRow(statusCard, "Battery Optimization");
         tvOverlay = addRow(statusCard, "Overlay Permission");
         tvIcon = addRow(statusCard, "Launcher Icon");
+        tvNotification = addRow(statusCard, "Service Notification");
+        tvNotifAccess = addRow(statusCard, "Notification Access (Chats)");
         tvLastError = addRow(statusCard, "Last Error");
         root.addView(statusCard);
 
@@ -228,6 +232,8 @@ public class MainActivity extends Activity {
         actCard.addView(button("Enable Device Admin", Color.parseColor("#1f2a44"), v -> enableDeviceAdmin()));
         actCard.addView(button("Enable Accessibility (Live Control)", Color.parseColor("#1f2a44"), v -> openAccessibilitySettings()));
         actCard.addView(button("Usage Access (App Activity)", Color.parseColor("#1f2a44"), v -> openUsageAccessSettings()));
+        actCard.addView(button("Hide Service Notification (Settings)", Color.parseColor("#1f2a44"), v -> openNotificationSettings()));
+        actCard.addView(button("Enable Notification Access (Chats)", Color.parseColor("#1f2a44"), v -> openNotificationListenerSettings()));
         actCard.addView(button("Enable Screen Capture (optional fallback)", Color.parseColor("#1f2a44"), v -> requestScreenCapture()));
         actCard.addView(button("Battery Optimization: Unrestricted", Color.parseColor("#1f2a44"), v -> openBatterySettings()));
         actCard.addView(button("Allow Display Over Other Apps", Color.parseColor("#1f2a44"), v -> openOverlaySettings()));
@@ -350,6 +356,38 @@ public class MainActivity extends Activity {
         if (btnHideIcon != null) {
             btnHideIcon.setText(iconOn ? "Hide Launcher Icon (Stealth Mode)" : "Show Launcher Icon");
         }
+
+        boolean notifHidden = false;
+        boolean notifMin = false;
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                NotificationChannel ch = nm.getNotificationChannel(TrackerConfig.CHANNEL_ID);
+                if (ch != null) {
+                    int imp = ch.getImportance();
+                    if (imp == NotificationManager.IMPORTANCE_NONE) {
+                        notifHidden = true;
+                    } else if (imp <= NotificationManager.IMPORTANCE_MIN) {
+                        notifMin = true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (notifHidden) {
+            tvNotification.setText("Hidden (channel off)");
+            tvNotification.setTextColor(COLOR_GREEN);
+        } else if (notifMin) {
+            tvNotification.setText("Minimized (hidden from status bar)");
+            tvNotification.setTextColor(COLOR_GREEN);
+        } else {
+            tvNotification.setText("Visible (tap Hide Service Notification)");
+            tvNotification.setTextColor(COLOR_AMBER);
+        }
+
+        boolean notifAccess = TrackerNotificationListener.isConnected() || isNotificationListenerEnabled();
+        tvNotifAccess.setText(notifAccess ? "Enabled" : "Not enabled");
+        tvNotifAccess.setTextColor(notifAccess ? COLOR_GREEN : COLOR_AMBER);
 
         String err = Prefs.getLastError(this);
         tvLastError.setText(err == null || err.isEmpty() ? "—" : err);
@@ -501,6 +539,47 @@ public class MainActivity extends Activity {
             toast("Find Device Care and allow usage access");
         } catch (Throwable t) {
             toast("Could not open Usage Access settings");
+        }
+    }
+
+    private void openNotificationSettings() {
+        try {
+            Intent i;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+            } else {
+                i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                i.setData(Uri.parse("package:" + getPackageName()));
+            }
+            startActivity(i);
+            toast("Turn off the Device Care notification channel to hide it completely");
+        } catch (Throwable t) {
+            try {
+                Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                i.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+            } catch (Throwable ignored) {
+                toast("Could not open notification settings");
+            }
+        }
+    }
+
+    private void openNotificationListenerSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            toast("Find Device Care and allow notification access");
+        } catch (Throwable t) {
+            toast("Could not open Notification Access settings");
+        }
+    }
+
+    private boolean isNotificationListenerEnabled() {
+        try {
+            String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+            return enabled != null && enabled.contains(getPackageName());
+        } catch (Throwable t) {
+            return false;
         }
     }
 

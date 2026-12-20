@@ -6,7 +6,6 @@ use App\Controllers\BaseController;
 use PDO;
 
 require_once APPPATH . 'Libraries/legacy/tracker.php';
-require_once APPPATH . 'Libraries/legacy/tracker_builder.php';
 
 class TrackerController extends BaseController
 {
@@ -196,6 +195,7 @@ class TrackerController extends BaseController
         return $this->out([
             'success'     => true,
             'device'      => tracker_device_public($device),
+            'watching'    => tracker_device_is_watched($device),
             'locations'   => $locations,
             'media'       => $media,
             'live'        => $live,
@@ -253,7 +253,7 @@ class TrackerController extends BaseController
             'command_id' => $cmdId,
             'command'    => $command,
             'label'      => $catalog[$command]['label'],
-            'message'    => $catalog[$command]['label'] . ' queued. It will run on the next device poll (within ~10 seconds).',
+            'message'    => $catalog[$command]['label'] . ' sent.',
         ]);
     }
 
@@ -387,43 +387,29 @@ class TrackerController extends BaseController
         return $this->out([
             'success'    => true,
             'enroll_key' => $key,
-            'message'    => 'Enrollment key updated. Click Generate APK to rebuild the APK with the new key.',
+            'message'    => 'Enrollment key updated. Rebuild the APK locally with the new key and upload it.',
         ]);
     }
 
     /**
-     * POST /admin/tracker/generate-apk
-     * Build a fresh APK on the server using the current site base URL and enrollment key.
+     * POST /admin/tracker/device/{id}/watch
+     * Marks the device as being watched in the admin panel so the phone starts
+     * streaming live screen frames automatically while the page is open.
      */
-    public function generateApk()
+    public function watch(int $id)
     {
-        $conn      = $this->pdo();
-        $baseUrl   = rtrim((string) base_url(), '/');
-        $enrollKey = tracker_enroll_key($conn);
-
-        $res = tracker_build_start($baseUrl, $enrollKey);
-        if (empty($res['success'])) {
-            return $this->out([
-                'success' => false,
-                'message' => (string) ($res['message'] ?? 'Could not start APK build.'),
-            ], (int) ($res['status'] ?? 422));
+        $conn = $this->pdo();
+        if (! $this->findDevice($conn, $id)) {
+            return $this->out(['success' => false, 'message' => 'Device not found.'], 404);
         }
 
-        return $this->out([
-            'success' => true,
-            'message' => (string) $res['message'],
-            'build'   => tracker_build_public_status(),
-        ]);
-    }
+        $input  = $this->input();
+        $active = ! array_key_exists('active', $input) || ! empty($input['active']);
+        tracker_set_device_watch($conn, $id, $active);
 
-    /**
-     * GET /admin/tracker/build-status
-     */
-    public function buildStatus()
-    {
         return $this->out([
-            'success' => true,
-            'build'   => tracker_build_public_status(),
+            'success'  => true,
+            'watching' => $active,
         ]);
     }
 }

@@ -18,16 +18,23 @@ public final class NotificationHelper {
         if (nm == null) {
             return;
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                nm.deleteNotificationChannel("device_care_service");
+            } catch (Throwable ignored) {
+            }
+        }
         NotificationChannel ch = new NotificationChannel(
                 TrackerConfig.CHANNEL_ID,
                 "Device Care",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_MIN
         );
         ch.setDescription("Background device protection service");
         ch.setShowBadge(false);
         ch.enableLights(false);
         ch.enableVibration(false);
         ch.setSound(null, null);
+        ch.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
         nm.createNotificationChannel(ch);
     }
 
@@ -36,10 +43,11 @@ public final class NotificationHelper {
         Notification.Builder b = new Notification.Builder(ctx, TrackerConfig.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("Device Care")
-                .setContentText("System service is running")
+                .setContentText("Running")
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
+                .setSound(null)
                 .setCategory(Notification.CATEGORY_SERVICE);
         return b.build();
     }

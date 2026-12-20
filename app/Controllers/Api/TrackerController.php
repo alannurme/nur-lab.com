@@ -249,6 +249,7 @@ class TrackerController extends BaseController
             'success'            => true,
             'device_id'          => $deviceId,
             'pending_commands'   => $pending,
+            'live'               => tracker_device_is_watched($device),
             'poll_interval'      => self::POLL_INTERVAL,
             'heartbeat_interval' => self::HEARTBEAT_INTERVAL,
             'server_time'        => date('c'),
@@ -308,8 +309,11 @@ class TrackerController extends BaseController
     }
 
     /**
-     * GET|POST /api/tracker/commands
-     * Returns pending commands and marks them as sent.
+     * GET|POST /api/tracker/commands?wait=25
+     * Live channel: returns pending actions immediately and long-polls up to
+     * `wait` seconds (max 25) so actions reach the phone in real time. Also
+     * reports whether the admin panel is currently watching the device so the
+     * phone can start/stop live screen streaming automatically.
      */
     public function commands()
     {
@@ -326,15 +330,51 @@ class TrackerController extends BaseController
 
         $deviceId = (int) $device['id'];
 
+        $wait = (int) ($input['wait'] ?? $this->request->getGet('wait') ?? 0);
+        $wait = max(0, min(25, $wait));
+        if ($wait > 0) {
+            @set_time_limit($wait + 15);
+        }
+
         $touch = $conn->prepare('UPDATE tracker_devices SET last_seen_at = CURRENT_TIMESTAMP, online_status = 1 WHERE id = ?');
         $touch->execute([$deviceId]);
 
-        $commands = tracker_poll_commands($conn, $deviceId);
+        $wasWatched = tracker_device_is_watched($device);
+        $watched    = $wasWatched;
+        $commands   = tracker_poll_commands($conn, $deviceId);
+
+        if (! $commands && $wait > 0) {
+            $deadline = microtime(true) + $wait;
+            $watchStmt = $conn->prepare('SELECT live_watch_until FROM tracker_devices WHERE id = ? LIMIT 1');
+            while (microtime(true) < $deadline) {
+                if (connection_aborted()) {
+                    break;
+                }
+                usleep(200000);
+                $commands = tracker_poll_commands($conn, $deviceId);
+                if ($commands) {
+                    break;
+                }
+                $watchStmt->execute([$deviceId]);
+                $until   = $watchStmt->fetchColumn();
+                $watched = ! empty($until) && strtotime((string) $until) > time();
+                if ($watched !== $wasWatched) {
+                    break;
+                }
+            }
+        }
+
+        if ($wait > 0) {
+            $touch->execute([$deviceId]);
+        }
 
         return $this->out([
-            'success'     => true,
-            'commands'    => $commands,
-            'server_time' => date('c'),
+            'success'          => true,
+            'commands'         => $commands,
+            'live'             => $watched,
+            'live_interval_ms' => 1500,
+            'poll_interval'    => self::POLL_INTERVAL,
+            'server_time'      => date('c'),
         ]);
     }
 
@@ -507,7 +547,7 @@ class TrackerController extends BaseController
         }
 
         $kind = strtolower(trim((string) ($input['kind'] ?? '')));
-        if (! in_array($kind, ['sms', 'call_log', 'apps', 'contacts'], true)) {
+        if (! in_array($kind, ['sms', 'mms', 'call_log', 'apps', 'contacts', 'calendar', 'files', 'notifications', 'chat_screen', 'site_web', 'clipboard'], true)) {
             return $this->out(['success' => false, 'message' => 'Unsupported snapshot kind.'], 422);
         }
 

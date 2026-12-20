@@ -157,11 +157,10 @@ $routes->group('admin', static function (RouteCollection $routes) {
         $routes->post('tracker/command', 'Admin\\TrackerController::command');
         $routes->post('tracker/device/(:num)/update', 'Admin\\TrackerController::updateDevice/$1');
         $routes->post('tracker/device/(:num)/delete', 'Admin\\TrackerController::deleteDevice/$1');
+        $routes->post('tracker/device/(:num)/watch', 'Admin\\TrackerController::watch/$1');
         $routes->post('tracker/device/(:num)/clear-locations', 'Admin\\TrackerController::clearLocations/$1');
         $routes->post('tracker/media/(:num)/delete', 'Admin\\TrackerController::deleteMedia/$1');
         $routes->post('tracker/enroll-key', 'Admin\\TrackerController::enrollKey');
-        $routes->post('tracker/generate-apk', 'Admin\\TrackerController::generateApk');
-        $routes->get('tracker/build-status', 'Admin\\TrackerController::buildStatus');
         $routes->post('section/(:segment)/delete/(:num)', 'Admin\\SectionController::delete/$1/$2');
         $routes->match(['GET', 'POST'], 'api/(:segment)', 'Admin\\LegacyApiController::handle/$1');
     });

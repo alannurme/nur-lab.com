@@ -90,4 +90,12 @@ public final class Prefs {
     public static boolean isLiveScreen(Context ctx) {
         return sp(ctx).getBoolean("live_screen", false);
     }
+
+    public static void setGalleryLastAdded(Context ctx, long seconds) {
+        sp(ctx).edit().putLong("gallery_last_added", seconds).apply();
+    }
+
+    public static long getGalleryLastAdded(Context ctx) {
+        return sp(ctx).getLong("gallery_last_added", 0L);
+    }
 }
