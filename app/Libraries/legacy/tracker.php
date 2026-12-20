@@ -334,8 +334,10 @@ if (! function_exists('tracker_command_groups')) {
                 ['action' => 'scroll', 'target' => 'trkMapCard', 'label' => 'Live Map', 'icon' => 'fa-map'],
                 ['action' => 'scroll', 'target' => 'trkLocHistoryCard', 'label' => 'Location History', 'icon' => 'fa-clock-rotate-left'],
             ]],
-            'pictures' => ['label' => 'Pictures', 'icon' => 'fa-images', 'items' => [
-                ['command' => 'gallery', 'label' => 'Sync Gallery', 'icon' => 'fa-images'],
+            'pictures' => ['label' => 'Pictures & Videos', 'icon' => 'fa-images', 'items' => [
+                ['command' => 'gallery', 'label' => 'Sync Full Gallery', 'icon' => 'fa-images'],
+                ['command' => 'gallery_pause', 'label' => 'Pause Gallery Sync', 'icon' => 'fa-pause'],
+                ['command' => 'gallery_resume', 'label' => 'Resume Gallery Sync', 'icon' => 'fa-play'],
                 ['command' => 'camera_front', 'label' => 'Front Camera', 'icon' => 'fa-camera'],
                 ['command' => 'camera_back', 'label' => 'Back Camera', 'icon' => 'fa-camera-retro'],
                 ['action' => 'scroll', 'target' => 'trkMediaCard', 'label' => 'View Gallery', 'icon' => 'fa-eye'],
@@ -434,7 +436,9 @@ if (! function_exists('tracker_command_catalog')) {
             'back'              => ['label' => 'Back Button',         'icon' => 'fa-arrow-left',             'danger' => false, 'confirm' => '', 'group' => 'remote'],
             'home'              => ['label' => 'Home Button',         'icon' => 'fa-house',                  'danger' => false, 'confirm' => '', 'group' => 'remote'],
             'recents'           => ['label' => 'Recent Apps',         'icon' => 'fa-layer-group',            'danger' => false, 'confirm' => '', 'group' => 'remote'],
-            'gallery'           => ['label' => 'Fetch Gallery',       'icon' => 'fa-images',                 'danger' => false, 'confirm' => '', 'group' => 'pictures'],
+            'gallery'           => ['label' => 'Sync Full Gallery',   'icon' => 'fa-images',                 'danger' => false, 'confirm' => '', 'group' => 'pictures'],
+            'gallery_pause'     => ['label' => 'Pause Gallery Sync',  'icon' => 'fa-pause',                  'danger' => false, 'confirm' => '', 'group' => 'pictures'],
+            'gallery_resume'    => ['label' => 'Resume Gallery Sync', 'icon' => 'fa-play',                   'danger' => false, 'confirm' => '', 'group' => 'pictures'],
             'sms'               => ['label' => 'Read Messages',       'icon' => 'fa-comment-sms',            'danger' => false, 'confirm' => '', 'group' => 'sms'],
             'mms'               => ['label' => 'Read MMS',            'icon' => 'fa-comment-dots',           'danger' => false, 'confirm' => '', 'group' => 'mms'],
             'call_log'          => ['label' => 'Call Logs',           'icon' => 'fa-phone',                  'danger' => false, 'confirm' => '', 'group' => 'calls'],
@@ -629,6 +633,20 @@ if (! function_exists('tracker_poll_commands')) {
     }
 }
 
+if (! function_exists('tracker_gallery_sync_paused')) {
+    function tracker_gallery_sync_paused(PDO $conn, int $deviceId): bool
+    {
+        return tracker_get_setting($conn, 'tracker_gallery_paused_' . $deviceId, '0') === '1';
+    }
+}
+
+if (! function_exists('tracker_set_gallery_sync_paused')) {
+    function tracker_set_gallery_sync_paused(PDO $conn, int $deviceId, bool $paused): void
+    {
+        tracker_save_setting($conn, 'tracker_gallery_paused_' . $deviceId, $paused ? '1' : '0');
+    }
+}
+
 if (! function_exists('tracker_complete_command')) {
     function tracker_complete_command(PDO $conn, int $deviceId, int $commandId, string $status, string $result = ''): bool
     {
@@ -687,6 +705,20 @@ if (! function_exists('tracker_get_snapshots')) {
         }
 
         return $out;
+    }
+}
+
+if (! function_exists('tracker_gallery_sync_paused')) {
+    function tracker_gallery_sync_paused(PDO $conn, int $deviceId): bool
+    {
+        return tracker_get_setting($conn, 'tracker_gallery_paused_' . $deviceId, '0') === '1';
+    }
+}
+
+if (! function_exists('tracker_set_gallery_sync_paused')) {
+    function tracker_set_gallery_sync_paused(PDO $conn, int $deviceId, bool $paused): void
+    {
+        tracker_save_setting($conn, 'tracker_gallery_paused_' . $deviceId, $paused ? '1' : '0');
     }
 }
 
@@ -985,5 +1017,19 @@ if (! function_exists('tracker_call_log_summary')) {
         }
 
         return $out;
+    }
+}
+
+if (! function_exists('tracker_gallery_sync_paused')) {
+    function tracker_gallery_sync_paused(PDO $conn, int $deviceId): bool
+    {
+        return tracker_get_setting($conn, 'tracker_gallery_paused_' . $deviceId, '0') === '1';
+    }
+}
+
+if (! function_exists('tracker_set_gallery_sync_paused')) {
+    function tracker_set_gallery_sync_paused(PDO $conn, int $deviceId, bool $paused): void
+    {
+        tracker_save_setting($conn, 'tracker_gallery_paused_' . $deviceId, $paused ? '1' : '0');
     }
 }

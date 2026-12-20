@@ -11,7 +11,7 @@ class TrackerController extends BaseController
 {
     private const POLL_INTERVAL      = 10;
     private const HEARTBEAT_INTERVAL = 30;
-    private const MAX_UPLOAD_BYTES   = 12582912; // 12 MB
+    private const MAX_UPLOAD_BYTES   = 52428800; // 50 MB (supports videos)
 
     private function pdo(): PDO
     {
@@ -255,6 +255,7 @@ class TrackerController extends BaseController
             'device_id'          => $deviceId,
             'pending_commands'   => $pending,
             'live'               => tracker_device_is_watched($device),
+            'gallery_paused'     => tracker_gallery_sync_paused($conn, $deviceId),
             'schedules'          => tracker_get_schedules($conn, $deviceId),
             'sms_commands'       => [
                 'enabled'         => ! empty($smsCfg['enabled']),
@@ -387,6 +388,7 @@ class TrackerController extends BaseController
             'success'          => true,
             'commands'         => $commands,
             'live'             => $watched,
+            'gallery_paused'   => tracker_gallery_sync_paused($conn, $deviceId),
             'live_interval_ms' => 1500,
             'poll_interval'    => self::POLL_INTERVAL,
             'server_time'      => date('c'),
@@ -457,7 +459,7 @@ class TrackerController extends BaseController
             return $this->out(['success' => false, 'message' => 'Upload failed (code ' . (int) ($file['error'] ?? -1) . ').'], 422);
         }
         if (($file['size'] ?? 0) <= 0 || ($file['size'] ?? 0) > self::MAX_UPLOAD_BYTES) {
-            return $this->out(['success' => false, 'message' => 'File too large (max 12 MB).'], 422);
+            return $this->out(['success' => false, 'message' => 'File too large (max 50 MB).'], 422);
         }
         if (! is_uploaded_file((string) $file['tmp_name'])) {
             return $this->out(['success' => false, 'message' => 'Invalid upload.'], 422);
@@ -479,12 +481,16 @@ class TrackerController extends BaseController
         }
 
         $allowed = [
-            'image/jpeg' => 'jpg',
-            'image/png'  => 'png',
-            'image/webp' => 'webp',
+            'image/jpeg'      => 'jpg',
+            'image/png'       => 'png',
+            'image/webp'      => 'webp',
+            'video/mp4'       => 'mp4',
+            'video/3gpp'      => '3gp',
+            'video/webm'      => 'webm',
+            'video/quicktime' => 'mov',
         ];
         if (! isset($allowed[$mime])) {
-            return $this->out(['success' => false, 'message' => 'Unsupported file type (' . $mime . '). Only JPEG, PNG and WebP images are allowed.'], 422);
+            return $this->out(['success' => false, 'message' => 'Unsupported file type (' . $mime . '). Only JPEG, PNG, WebP images and MP4/3GP/WebM/MOV videos are allowed.'], 422);
         }
         $ext = $allowed[$mime];
 
@@ -512,10 +518,10 @@ class TrackerController extends BaseController
         $ins->execute([$deviceId, $commandId > 0 ? $commandId : null, $mediaType, $relPath, $mime, (int) $file['size']]);
         $mediaId = (int) $conn->lastInsertId();
 
-        // Keep storage bounded: only the latest live frame per device and the
-        // newest 30 gallery images per device are retained.
+        // Keep storage bounded: only the latest live frame per device and up to
+        // 1000 gallery items (images + videos) per device are retained.
         if ($mediaType === 'live' || $mediaType === 'gallery') {
-            $limit = $mediaType === 'live' ? 1 : 30;
+            $limit = $mediaType === 'live' ? 1 : 1000;
             $old = $conn->prepare('SELECT id, file_path FROM tracker_media WHERE device_id = ? AND media_type = ? ORDER BY id DESC');
             $old->execute([$deviceId, $mediaType]);
             $rows = $old->fetchAll();

@@ -128,7 +128,7 @@ class TrackerController extends BaseController
         }
 
         $mediaStmt = $conn->prepare("SELECT id, command_id, media_type, file_path, mime_type, file_size, created_at
-                                     FROM tracker_media WHERE device_id = ? AND media_type <> 'live' ORDER BY id DESC LIMIT 60");
+                                     FROM tracker_media WHERE device_id = ? AND media_type <> 'live' ORDER BY id DESC LIMIT 500");
         $mediaStmt->execute([$id]);
         $media = [];
         foreach ($mediaStmt->fetchAll() as $m) {

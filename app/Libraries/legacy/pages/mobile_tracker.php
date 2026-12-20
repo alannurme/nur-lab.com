@@ -148,6 +148,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 fclose($out);
             }
             exit;
+        } elseif ($action === 'toggle_gallery_pause' && $deviceId > 0) {
+            $paused = ! tracker_gallery_sync_paused($conn, $deviceId);
+            tracker_set_gallery_sync_paused($conn, $deviceId, $paused);
+            tracker_issue_command($conn, $deviceId, $paused ? 'gallery_pause' : 'gallery_resume', [], 'admin');
+            tracker_log_event($conn, $deviceId, $paused ? 'gallery_paused' : 'gallery_resumed', $paused ? 'Gallery sync paused by admin' : 'Gallery sync resumed by admin');
+            $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => $paused ? 'Gallery sync paused.' : 'Gallery sync resumed.'];
+        } elseif ($action === 'delete_selected_media' && $deviceId > 0) {
+            $idsRaw = (string) ($_POST['media_ids'] ?? '');
+            $ids    = array_values(array_unique(array_filter(array_map('intval', explode(',', $idsRaw)), static fn ($v) => $v > 0)));
+            if (! $ids) {
+                $_SESSION['tracker_flash'] = ['type' => 'error', 'msg' => 'Select at least one gallery item to delete.'];
+            } else {
+                $in   = implode(',', array_fill(0, count($ids), '?'));
+                $stmt = $conn->prepare("SELECT id, file_path FROM tracker_media WHERE device_id = ? AND id IN ($in)");
+                $stmt->execute(array_merge([$deviceId], $ids));
+                $rows = $stmt->fetchAll() ?: [];
+
+                $baseRoot = realpath(rtrim(FCPATH, '/\\') . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'tracker');
+                $delIds   = [];
+                foreach ($rows as $row) {
+                    $rel  = ltrim((string) ($row['file_path'] ?? ''), '/\\');
+                    $full = realpath(rtrim(FCPATH, '/\\') . DIRECTORY_SEPARATOR . str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $rel));
+                    if ($full && $baseRoot && str_starts_with($full, $baseRoot . DIRECTORY_SEPARATOR) && is_file($full)) {
+                        @unlink($full);
+                    }
+                    $delIds[] = (int) $row['id'];
+                }
+                if ($delIds) {
+                    $delIn = implode(',', array_fill(0, count($delIds), '?'));
+                    $conn->prepare("DELETE FROM tracker_media WHERE device_id = ? AND id IN ($delIn)")
+                        ->execute(array_merge([$deviceId], $delIds));
+                }
+                tracker_log_event($conn, $deviceId, 'media_bulk_deleted', 'Deleted ' . count($delIds) . ' selected media item(s)');
+                $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'Deleted ' . count($delIds) . ' selected item(s).'];
+            }
         } elseif ($action === 'download_selected_media' && $deviceId > 0) {
             $idsRaw = (string) ($_POST['media_ids'] ?? '');
             $ids    = array_values(array_unique(array_filter(array_map('intval', explode(',', $idsRaw)), static fn ($v) => $v > 0)));
@@ -264,7 +299,7 @@ if ($device) {
     $stmt->execute([$deviceId]);
     $locations = $stmt->fetchAll();
 
-    $stmt = $conn->prepare("SELECT * FROM tracker_media WHERE device_id = ? AND media_type <> 'live' ORDER BY id DESC LIMIT 60");
+    $stmt = $conn->prepare("SELECT * FROM tracker_media WHERE device_id = ? AND media_type <> 'live' ORDER BY id DESC LIMIT 500");
     $stmt->execute([$deviceId]);
     $mediaList = $stmt->fetchAll();
 
@@ -286,6 +321,7 @@ if ($device) {
     $smsCmdCfg = tracker_get_sms_cmd_config($conn, $deviceId);
     $callSyncMinutes = tracker_call_log_sync_interval($conn, $deviceId);
     $callSummary = tracker_call_log_summary($snapshots['call_log'] ?? null);
+    $galleryPaused = tracker_gallery_sync_paused($conn, $deviceId);
 }
 
 // ---- Snapshot rendering helpers (Messages / Call Logs / Apps) ----
@@ -1048,14 +1084,15 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         </summary>
                         <div class="trk-submenu">
                             <?php foreach ($group['items'] as $item): ?>
+                                <?php $iconCls = str_contains((string) $item['icon'], ' ') ? (string) $item['icon'] : ('fas ' . (string) $item['icon']); ?>
                                 <?php if (isset($item['command'])): ?>
                                     <button type="button" class="trk-action-btn <?php echo ! empty($item['danger']) ? 'danger' : ''; ?>" data-command="<?php echo htmlspecialchars($item['command']); ?>" data-label="<?php echo htmlspecialchars($item['label']); ?>" data-confirm="<?php echo htmlspecialchars($item['confirm'] ?? ''); ?>">
-                                        <i class="<?php echo htmlspecialchars($item['icon']); ?>"></i>
+                                        <i class="<?php echo htmlspecialchars($iconCls); ?>"></i>
                                         <span><?php echo htmlspecialchars($item['label']); ?></span>
                                     </button>
                                 <?php else: ?>
                                     <button type="button" class="trk-action-btn" data-menu-action="<?php echo htmlspecialchars($item['action']); ?>" data-target="<?php echo htmlspecialchars($item['target']); ?>" data-label="<?php echo htmlspecialchars($item['label']); ?>">
-                                        <i class="<?php echo htmlspecialchars($item['icon']); ?>"></i>
+                                        <i class="<?php echo htmlspecialchars($iconCls); ?>"></i>
                                         <span><?php echo htmlspecialchars($item['label']); ?></span>
                                     </button>
                                 <?php endif; ?>
@@ -1071,7 +1108,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <div class="trk-card" id="trkLiveCard">
                 <h3><i class="fas fa-tower-broadcast"></i> Live Screen <span class="trk-badge <?php echo $liveMedia ? 'online' : 'offline'; ?>" id="trkLiveState" style="margin-left:auto;"><?php echo $liveMedia ? 'Live' : 'Waiting'; ?></span></h3>
                 <div class="trk-live-wrap">
-                    <img id="trkLiveImg" alt="Live screen" style="<?php echo $liveMedia ? '' : 'display:none;'; ?>" src="<?php echo $liveMedia ? htmlspecialchars(tracker_media_url($liveMedia['file_path'])) : ''; ?>">
+                    <img id="trkLiveImg" alt="Live screen" draggable="false" style="user-select:none; touch-action:none; cursor:crosshair; <?php echo $liveMedia ? '' : 'display:none;'; ?>" src="<?php echo $liveMedia ? htmlspecialchars(tracker_media_url($liveMedia['file_path'])) : ''; ?>">
                     <div class="trk-live-empty" id="trkLiveEmpty" style="<?php echo $liveMedia ? 'display:none;' : ''; ?>">
                         <i class="fas fa-tower-broadcast"></i>
                         <span>Waiting for live screen… Live view starts automatically while this page is open.<br>Make sure <strong>Accessibility (Live Control)</strong> is enabled in Device Care on the phone.</span>
@@ -1081,7 +1118,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <button type="button" class="trk-btn sm" data-live-nav="back"><i class="fas fa-arrow-left"></i> Back</button>
                     <button type="button" class="trk-btn sm" data-live-nav="home"><i class="fas fa-house"></i> Home</button>
                     <button type="button" class="trk-btn sm" data-live-nav="recents"><i class="fas fa-layer-group"></i> Recents</button>
-                    <span class="trk-sub" id="trkLiveHint">Streams automatically while this page is open. Click the screen image to tap.</span>
+                    <span class="trk-sub" id="trkLiveHint">Streams automatically while this page is open. Click to tap, drag to swipe on the screen image.</span>
                 </div>
             </div>
 
@@ -1159,6 +1196,13 @@ require_once dirname(__DIR__) . '/includes/header.php';
         <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap; margin-bottom:0.85rem;">
             <h3 style="margin:0;"><i class="fas fa-images"></i> Media Gallery <span class="trk-sub" style="font-weight:500; margin-left:4px;" id="mediaCount">(<?php echo count($mediaList); ?>)</span></h3>
             <div class="trk-media-toolbar">
+                <form method="POST" style="display:inline;">
+                    <input type="hidden" name="action" value="toggle_gallery_pause">
+                    <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+                    <button type="submit" class="trk-btn sm <?php echo ! empty($galleryPaused) ? 'primary' : ''; ?>" title="Pause or resume gallery upload sync">
+                        <i class="fas <?php echo ! empty($galleryPaused) ? 'fa-play' : 'fa-pause'; ?>"></i> <?php echo ! empty($galleryPaused) ? 'Resume Sync' : 'Pause Sync'; ?>
+                    </button>
+                </form>
                 <button type="button" class="trk-btn sm" id="trkMediaSelectAll"><i class="fas fa-check-double"></i> Select All</button>
                 <button type="button" class="trk-btn sm" id="trkMediaClearSel"><i class="fas fa-xmark"></i> Clear</button>
                 <form method="POST" id="trkMediaDownloadForm" style="display:inline;">
@@ -1167,6 +1211,12 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
                     <button type="submit" class="trk-btn sm primary" id="trkMediaDownloadBtn" disabled><i class="fas fa-download"></i> Save Selected (<span id="trkMediaSelCount">0</span>)</button>
                 </form>
+                <form method="POST" id="trkMediaDeleteForm" style="display:inline;">
+                    <input type="hidden" name="action" value="delete_selected_media">
+                    <input type="hidden" name="media_ids" id="trkMediaDelIdsInput" value="">
+                    <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+                    <button type="submit" class="trk-btn sm danger" id="trkMediaDeleteBtn" disabled><i class="fas fa-trash"></i> Delete Selected (<span id="trkMediaDelCount">0</span>)</button>
+                </form>
             </div>
         </div>
         <div class="trk-media-grid" id="trkMediaGrid">
@@ -1174,13 +1224,18 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 <div class="trk-empty" style="grid-column:1/-1; padding:1.4rem 0.5rem;"><i class="fas fa-camera"></i>No photos, gallery images or screenshots yet. Tap Sync Gallery, Camera or Screenshot in Live Controls.</div>
             <?php else: ?>
                 <?php foreach ($mediaList as $m): ?>
+                    <?php $isVid = str_starts_with(strtolower((string) ($m['mime_type'] ?? '')), 'video/') || preg_match('/\.(mp4|3gp|webm|mov)$/i', (string) ($m['file_path'] ?? '')); ?>
                     <div class="trk-media-item" data-media-id="<?php echo (int) $m['id']; ?>">
                         <label class="trk-media-check" title="Mark to save/download"><input type="checkbox" data-media-select="<?php echo (int) $m['id']; ?>"></label>
-                        <a href="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" target="_blank" rel="noopener">
-                            <img src="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" alt="<?php echo htmlspecialchars($m['media_type']); ?>" loading="lazy">
-                        </a>
+                        <?php if ($isVid): ?>
+                            <video src="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" controls preload="metadata" style="width:100%; height:120px; object-fit:cover; display:block; background:#000;"></video>
+                        <?php else: ?>
+                            <a href="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" target="_blank" rel="noopener">
+                                <img src="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" alt="<?php echo htmlspecialchars($m['media_type']); ?>" loading="lazy">
+                            </a>
+                        <?php endif; ?>
                         <div class="trk-media-meta">
-                            <span><i class="fas <?php echo $m['media_type'] === 'screenshot' ? 'fa-crop-simple' : ($m['media_type'] === 'gallery' ? 'fa-images' : 'fa-camera'); ?>"></i> <?php echo htmlspecialchars(ucfirst($m['media_type'])); ?> · <?php echo htmlspecialchars(tracker_time_ago($m['created_at'])); ?></span>
+                            <span><i class="fas <?php echo $isVid ? 'fa-video' : ($m['media_type'] === 'screenshot' ? 'fa-crop-simple' : ($m['media_type'] === 'gallery' ? 'fa-images' : 'fa-camera')); ?>"></i> <?php echo htmlspecialchars($isVid ? 'Video' : ucfirst($m['media_type'])); ?> · <?php echo htmlspecialchars(tracker_time_ago($m['created_at'])); ?></span>
                             <button type="button" class="trk-media-del" data-media-delete="<?php echo (int) $m['id']; ?>" title="Delete media"><i class="fas fa-trash"></i></button>
                         </div>
                     </div>
@@ -1852,6 +1907,14 @@ require_once dirname(__DIR__) . '/includes/header.php';
         } else if (action === 'scroll') {
             var el = document.getElementById(target);
             if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            if (target === 'trkLiveCard') {
+                if (typeof startWatch === 'function') startWatch();
+                if (el) {
+                    el.style.boxShadow = '0 0 0 2px rgba(var(--primary-rgb), 0.55)';
+                    setTimeout(function () { el.style.boxShadow = ''; }, 1400);
+                }
+                toast('Live Screen active — click to tap, drag to swipe.', true);
+            }
         } else if (action === 'chat') {
             setChatFilter(target);
         } else if (action === 'info') {
@@ -1973,12 +2036,16 @@ require_once dirname(__DIR__) . '/includes/header.php';
             } else {
                 var mh = '';
                 data.media.forEach(function (m) {
-                    var mIcon = m.media_type === 'screenshot' ? 'fa-crop-simple' : (m.media_type === 'gallery' ? 'fa-images' : 'fa-camera');
+                    var isVid = String(m.mime_type || '').toLowerCase().indexOf('video/') === 0 || /\.(mp4|3gp|webm|mov)$/i.test(String(m.file_path || m.url || ''));
+                    var mIcon = isVid ? 'fa-video' : (m.media_type === 'screenshot' ? 'fa-crop-simple' : (m.media_type === 'gallery' ? 'fa-images' : 'fa-camera'));
                     var isSel = selectedMediaIds.has(String(m.id));
+                    var mediaBody = isVid
+                        ? '<video src="' + esc(m.url) + '" controls preload="metadata" style="width:100%; height:120px; object-fit:cover; display:block; background:#000;"></video>'
+                        : '<a href="' + esc(m.url) + '" target="_blank" rel="noopener"><img src="' + esc(m.url) + '" alt="' + esc(m.media_type) + '" loading="lazy"></a>';
                     mh += '<div class="trk-media-item' + (isSel ? ' selected' : '') + '" data-media-id="' + m.id + '">' +
                         '<label class="trk-media-check" title="Mark to save/download"><input type="checkbox" data-media-select="' + m.id + '"' + (isSel ? ' checked' : '') + '></label>' +
-                        '<a href="' + esc(m.url) + '" target="_blank" rel="noopener"><img src="' + esc(m.url) + '" alt="' + esc(m.media_type) + '" loading="lazy"></a>' +
-                        '<div class="trk-media-meta"><span><i class="fas ' + mIcon + '"></i> ' + esc(m.media_type.charAt(0).toUpperCase() + m.media_type.slice(1)) + ' · ' + esc(timeAgo(m.created_at)) + '</span>' +
+                        mediaBody +
+                        '<div class="trk-media-meta"><span><i class="fas ' + mIcon + '"></i> ' + esc(isVid ? 'Video' : (m.media_type.charAt(0).toUpperCase() + m.media_type.slice(1))) + ' · ' + esc(timeAgo(m.created_at)) + '</span>' +
                         '<button type="button" class="trk-media-del" data-media-delete="' + m.id + '" title="Delete media"><i class="fas fa-trash"></i></button></div></div>';
                 });
                 grid.innerHTML = mh;
@@ -2052,18 +2119,21 @@ require_once dirname(__DIR__) . '/includes/header.php';
     // ---- Live watch heartbeat: tells the server the admin page is open, so the phone streams live ----
     var watchTimer = null;
     var watchActive = false;
+    function trkCsrfToken() {
+        var meta = document.querySelector('meta[name="csrf-token"]');
+        if (meta && meta.getAttribute('content')) return meta.getAttribute('content');
+        var m = document.cookie.match(/(?:^|;\s*)csrf_cookie_name=([^;]+)/);
+        return m ? decodeURIComponent(m[1]) : '';
+    }
     function sendWatch(active) {
         watchActive = !!active;
         var url = ADMIN_URL + '/tracker/device/' + DEVICE_ID + '/watch';
-        var body = JSON.stringify({ active: active ? 1 : 0 });
+        var tok = trkCsrfToken();
+        var body = JSON.stringify({ active: active ? 1 : 0, csrf_test_name: tok });
+        var hdrs = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+        if (tok) hdrs['X-CSRF-TOKEN'] = tok;
         try {
-            if (navigator.sendBeacon) {
-                var blob = new Blob([body], { type: 'application/json' });
-                if (navigator.sendBeacon(url, blob)) return;
-            }
-        } catch (e) {}
-        try {
-            fetch(url, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, body: body }).catch(function () {});
+            fetch(url, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: hdrs, body: body }).catch(function () {});
         } catch (e) {}
     }
     function startWatch() {
@@ -2147,17 +2217,42 @@ require_once dirname(__DIR__) . '/includes/header.php';
         });
     });
 
-    // ---- Live screen controls ----
+    // ---- Live screen controls (tap & swipe) ----
     var liveImgEl = document.getElementById('trkLiveImg');
     if (liveImgEl) {
-        liveImgEl.addEventListener('click', function (e) {
+        var liveDrag = null;
+        function normPt(ev) {
             var rect = liveImgEl.getBoundingClientRect();
-            if (!rect.width || !rect.height) return;
-            var x = (e.clientX - rect.left) / rect.width;
-            var y = (e.clientY - rect.top) / rect.height;
-            if (x < 0 || x > 1 || y < 0 || y > 1) return;
-            postCommand('tap', { x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000 }, 'Tap', null);
+            if (!rect.width || !rect.height) return null;
+            var x = (ev.clientX - rect.left) / rect.width;
+            var y = (ev.clientY - rect.top) / rect.height;
+            if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+            return { x: Math.round(x * 10000) / 10000, y: Math.round(y * 10000) / 10000, cx: ev.clientX, cy: ev.clientY, t: Date.now() };
+        }
+        liveImgEl.addEventListener('dragstart', function (e) { e.preventDefault(); });
+        liveImgEl.addEventListener('pointerdown', function (e) {
+            if (e.button !== 0 && e.pointerType === 'mouse') return;
+            var pt = normPt(e);
+            if (!pt) return;
+            liveDrag = pt;
+            if (liveImgEl.setPointerCapture) { try { liveImgEl.setPointerCapture(e.pointerId); } catch (_) {} }
+            e.preventDefault();
         });
+        liveImgEl.addEventListener('pointerup', function (e) {
+            if (!liveDrag) return;
+            var start = liveDrag;
+            liveDrag = null;
+            var end = normPt(e);
+            if (!end) return;
+            var dist = Math.hypot(end.cx - start.cx, end.cy - start.cy);
+            if (dist >= 18) {
+                var dur = Math.max(150, Math.min(900, end.t - start.t));
+                postCommand('swipe', { x1: start.x, y1: start.y, x2: end.x, y2: end.y, duration: dur }, 'Swipe', null);
+            } else {
+                postCommand('tap', { x: end.x, y: end.y }, 'Tap', null);
+            }
+        });
+        liveImgEl.addEventListener('pointercancel', function () { liveDrag = null; });
     }
     document.querySelectorAll('[data-live-nav]').forEach(function (btn) {
         btn.addEventListener('click', function () {
@@ -2195,9 +2290,15 @@ require_once dirname(__DIR__) . '/includes/header.php';
         var countEl = document.getElementById('trkMediaSelCount');
         var btn = document.getElementById('trkMediaDownloadBtn');
         var input = document.getElementById('trkMediaIdsInput');
+        var delCountEl = document.getElementById('trkMediaDelCount');
+        var delBtn = document.getElementById('trkMediaDeleteBtn');
+        var delInput = document.getElementById('trkMediaDelIdsInput');
         if (countEl) countEl.textContent = String(ids.length);
         if (btn) btn.disabled = ids.length === 0;
         if (input) input.value = ids.join(',');
+        if (delCountEl) delCountEl.textContent = String(ids.length);
+        if (delBtn) delBtn.disabled = ids.length === 0;
+        if (delInput) delInput.value = ids.join(',');
     }
     document.addEventListener('change', function (e) {
         var cb = e.target && e.target.getAttribute ? e.target : null;
@@ -2239,6 +2340,18 @@ require_once dirname(__DIR__) . '/includes/header.php';
         if (selectedMediaIds.size === 0) {
             e.preventDefault();
             toast('Select at least one image first.', false);
+        }
+    });
+    var bulkDelForm = document.getElementById('trkMediaDeleteForm');
+    if (bulkDelForm) bulkDelForm.addEventListener('submit', function (e) {
+        syncMediaSelectionUi();
+        if (selectedMediaIds.size === 0) {
+            e.preventDefault();
+            toast('Select at least one item first.', false);
+            return;
+        }
+        if (!confirm('Delete ' + selectedMediaIds.size + ' selected media item(s) permanently?')) {
+            e.preventDefault();
         }
     });
 

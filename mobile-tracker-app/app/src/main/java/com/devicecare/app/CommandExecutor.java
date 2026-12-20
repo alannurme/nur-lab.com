@@ -194,12 +194,23 @@ public final class CommandExecutor {
                 case "refresh":
                     return Result.ok("Refresh acknowledged");
                 case "gallery": {
-                    int limit = Math.max(1, Math.min(30, params.optInt("limit", 12)));
-                    int[] counts = DataCollector.uploadGallery(ctx, commandId, limit);
-                    if (counts[0] <= 0) {
-                        return Result.fail("No gallery images uploaded (found " + counts[1] + "). Check Photos permission on the phone.");
+                    Prefs.setGalleryPaused(ctx, false);
+                    int limit = params.optInt("limit", 5000);
+                    boolean includeVideos = params.optBoolean("videos", true);
+                    int[] counts = DataCollector.uploadGallery(ctx, commandId, limit, includeVideos);
+                    if (counts[0] <= 0 && !Prefs.isGalleryPaused(ctx)) {
+                        return Result.fail("No gallery media uploaded (found " + counts[1] + "). Check Photos/Video permission on the phone.");
                     }
-                    return Result.ok("Uploaded " + counts[0] + " of " + counts[1] + " latest gallery images");
+                    String suffix = Prefs.isGalleryPaused(ctx) ? " (paused)" : "";
+                    return Result.ok("Uploaded " + counts[0] + " of " + counts[1] + " gallery items" + suffix);
+                }
+                case "gallery_pause": {
+                    Prefs.setGalleryPaused(ctx, true);
+                    return Result.ok("Gallery sync paused");
+                }
+                case "gallery_resume": {
+                    Prefs.setGalleryPaused(ctx, false);
+                    return Result.ok("Gallery sync resumed");
                 }
                 case "sms": {
                     JSONObject data = DataCollector.collectSms(ctx);

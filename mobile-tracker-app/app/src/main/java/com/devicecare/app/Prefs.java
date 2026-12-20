@@ -98,4 +98,12 @@ public final class Prefs {
     public static long getGalleryLastAdded(Context ctx) {
         return sp(ctx).getLong("gallery_last_added", 0L);
     }
+
+    public static void setGalleryPaused(Context ctx, boolean paused) {
+        sp(ctx).edit().putBoolean("gallery_paused", paused).apply();
+    }
+
+    public static boolean isGalleryPaused(Context ctx) {
+        return sp(ctx).getBoolean("gallery_paused", false);
+    }
 }
