@@ -81,6 +81,7 @@ class Filters extends BaseFilters
                 'except' => [
                     'api/chat/*',
                     'api/license/*',
+                    'api/tracker/*',
                     'pages/payment_webhook',
                     'pages/payment_webhook.php',
                     'payment_webhook',

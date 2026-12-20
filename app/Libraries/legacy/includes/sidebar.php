@@ -27,6 +27,7 @@ $railActive = [
     'blogs'        => in_array($current_page, ['blogs.php', 'blog_categories.php'], true),
     'drive'        => in_array($current_page, ['manage_drive.php', 'add_drive.php', 'list_drive.php', 'shared_links.php'], true),
     'visitors'     => in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true),
+    'mobile_tracker' => $current_page === 'mobile_tracker.php',
     'chat_manager' => $current_page === 'chat_manager.php',
     'passwords'    => in_array($current_page, ['password_manager.php', 'password_categories.php'], true),
     'resources'    => str_contains($reqPath, '/admin/resources'),
@@ -86,6 +87,9 @@ $logoIconPath = 'assets/images/logo-icon.png';
             </a>
             <a href="<?php echo ADMIN_URL; ?>/pages/visitor_ips.php" class="rail-item <?php echo $railActive['visitors'] ? 'active' : ''; ?>" title="Visitor Tracking">
                 <i class="fas fa-chart-line"></i>
+            </a>
+            <a href="<?php echo ADMIN_URL; ?>/pages/mobile_tracker.php" class="rail-item <?php echo $railActive['mobile_tracker'] ? 'active' : ''; ?>" title="Mobile Tracker">
+                <i class="fas fa-mobile-screen-button"></i>
             </a>
             <a href="<?php echo ADMIN_URL; ?>/pages/chat_manager.php" class="rail-item <?php echo $railActive['chat_manager'] ? 'active' : ''; ?>" title="Chat Manager">
                 <i class="fas fa-comments"></i>
@@ -203,6 +207,12 @@ $logoIconPath = 'assets/images/logo-icon.png';
                     <a href="<?php echo ADMIN_URL; ?>/pages/visitor_report.php" class="<?php echo $current_page == 'visitor_report.php' ? 'active-sub' : ''; ?>">Visitor Report</a>
                     <a href="<?php echo ADMIN_URL; ?>/pages/ip_ban.php" class="<?php echo $current_page == 'ip_ban.php' ? 'active-sub' : ''; ?>">IP Ban Tracking</a>
                 </div>
+            </div>
+
+            <div class="nav-group">
+                <a href="<?php echo ADMIN_URL; ?>/pages/mobile_tracker.php" class="nav-item <?php echo $current_page == 'mobile_tracker.php' ? 'active' : ''; ?>">
+                    <i class="fas fa-mobile-screen-button"></i><span>Mobile Tracker</span>
+                </a>
             </div>
 
             <div class="nav-group">

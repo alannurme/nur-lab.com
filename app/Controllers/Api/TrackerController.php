@@ -1,0 +1,472 @@
+<?php
+
+namespace App\Controllers\Api;
+
+use App\Controllers\BaseController;
+use PDO;
+
+require_once APPPATH . 'Libraries/legacy/tracker.php';
+
+class TrackerController extends BaseController
+{
+    private const POLL_INTERVAL      = 20;
+    private const HEARTBEAT_INTERVAL = 30;
+    private const MAX_UPLOAD_BYTES   = 12582912; // 12 MB
+
+    private function pdo(): PDO
+    {
+        $conn = tracker_pdo();
+        tracker_ensure_tables($conn);
+
+        return $conn;
+    }
+
+    private function out(array $payload, int $status = 200)
+    {
+        return $this->response
+            ->setStatusCode($status)
+            ->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+            ->setHeader('Pragma', 'no-cache')
+            ->setHeader('Access-Control-Allow-Origin', '*')
+            ->setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Device-Token, Authorization')
+            ->setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+            ->setJSON($payload);
+    }
+
+    private function input(): array
+    {
+        $ct = strtolower((string) $this->request->getHeaderLine('Content-Type'));
+        $data = [];
+
+        if (str_contains($ct, 'application/json')) {
+            $decoded = json_decode((string) $this->request->getBody(), true);
+            if (is_array($decoded)) {
+                $data = $decoded;
+            }
+        } else {
+            $post = $this->request->getPost();
+            if (is_array($post) && $post !== []) {
+                $data = $post;
+            } else {
+                $decoded = json_decode((string) $this->request->getBody(), true);
+                if (is_array($decoded)) {
+                    $data = $decoded;
+                }
+            }
+        }
+
+        return $data;
+    }
+
+    private function tokenFromRequest(array $input): string
+    {
+        $token = trim((string) $this->request->getHeaderLine('X-Device-Token'));
+        if ($token === '') {
+            $auth = trim((string) $this->request->getHeaderLine('Authorization'));
+            if (preg_match('/^Bearer\s+(.+)$/i', $auth, $m)) {
+                $token = trim($m[1]);
+            }
+        }
+        if ($token === '') {
+            $token = trim((string) ($input['device_token'] ?? $input['token'] ?? ''));
+        }
+
+        return $token;
+    }
+
+    /**
+     * @return array{0: ?array, 1: ?\CodeIgniter\HTTP\Response}
+     */
+    private function authenticate(PDO $conn, array $input): array
+    {
+        $token  = $this->tokenFromRequest($input);
+        $device = tracker_find_device_by_token($conn, $token);
+        if (! $device) {
+            return [null, $this->out(['success' => false, 'message' => 'Unauthorized device token.'], 401)];
+        }
+        if (($device['status'] ?? 'active') !== 'active') {
+            return [null, $this->out(['success' => false, 'message' => 'Device is disabled.'], 403)];
+        }
+
+        return [$device, null];
+    }
+
+    public function options()
+    {
+        return $this->response
+            ->setStatusCode(204)
+            ->setHeader('Access-Control-Allow-Origin', '*')
+            ->setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Device-Token, Authorization')
+            ->setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    }
+
+    /**
+     * POST /api/tracker/register
+     * Auto-registers a phone using the shared enrollment key and returns a
+     * per-device token that is used for all subsequent requests.
+     */
+    public function register()
+    {
+        if (strtoupper($this->request->getMethod()) === 'OPTIONS') {
+            return $this->options();
+        }
+
+        $conn  = $this->pdo();
+        $input = $this->input();
+
+        $enrollKey = trim((string) ($input['enroll_key'] ?? ''));
+        $expected  = tracker_enroll_key($conn);
+        if ($enrollKey === '' || ! hash_equals($expected, $enrollKey)) {
+            return $this->out(['success' => false, 'message' => 'Invalid enrollment key.'], 403);
+        }
+
+        $deviceUid = trim((string) ($input['device_uid'] ?? ''));
+        $deviceUid = preg_replace('/[\x00-\x1F\x7F]/', '', $deviceUid);
+        if ($deviceUid === '' || strlen($deviceUid) > 128) {
+            return $this->out(['success' => false, 'message' => 'device_uid is required (max 128 chars).'], 422);
+        }
+
+        $manufacturer = mb_substr(trim((string) ($input['manufacturer'] ?? '')), 0, 120);
+        $model        = mb_substr(trim((string) ($input['model'] ?? '')), 0, 120);
+        $name         = mb_substr(trim((string) ($input['name'] ?? '')), 0, 120);
+        if ($name === '') {
+            $name = trim($manufacturer . ' ' . $model) ?: 'Android Device';
+        }
+        $androidVersion = mb_substr(trim((string) ($input['android_version'] ?? '')), 0, 32);
+        $sdkInt         = isset($input['sdk_int']) ? (int) $input['sdk_int'] : null;
+        $appVersion     = mb_substr(trim((string) ($input['app_version'] ?? '')), 0, 32);
+        $battery        = isset($input['battery']) && $input['battery'] !== '' ? max(0, min(100, (int) $input['battery'])) : null;
+        $isCharging     = ! empty($input['is_charging']) ? 1 : 0;
+        $isDeviceOwner  = ! empty($input['is_device_owner']) ? 1 : 0;
+        $isAdminActive  = ! empty($input['is_admin_active']) ? 1 : 0;
+
+        $token     = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $token);
+        $ip        = tracker_client_ip();
+
+        $stmt = $conn->prepare('SELECT * FROM tracker_devices WHERE device_uid = ? LIMIT 1');
+        $stmt->execute([$deviceUid]);
+        $existing = $stmt->fetch();
+
+        if ($existing) {
+            $deviceId = (int) $existing['id'];
+            $upd = $conn->prepare('UPDATE tracker_devices SET
+                name = ?, model = ?, manufacturer = ?, android_version = ?, sdk_int = ?, app_version = ?,
+                battery = ?, is_charging = ?, is_device_owner = ?, is_admin_active = ?,
+                device_token_hash = ?, status = \'active\', online_status = 1,
+                last_seen_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?');
+            $upd->execute([
+                $name !== '' ? $name : (string) ($existing['name'] ?? 'Android Device'),
+                $model, $manufacturer, $androidVersion, $sdkInt, $appVersion,
+                $battery, $isCharging, $isDeviceOwner, $isAdminActive,
+                $tokenHash, $deviceId,
+            ]);
+            tracker_log_event($conn, $deviceId, 'reconnected', 'Device re-registered from ' . $ip, $ip);
+        } else {
+            $ins = $conn->prepare('INSERT INTO tracker_devices
+                (device_uid, name, model, manufacturer, android_version, sdk_int, app_version,
+                 battery, is_charging, is_device_owner, is_admin_active, online_status, last_seen_at,
+                 device_token_hash, status, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP, ?, \'active\', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)');
+            $ins->execute([
+                $deviceUid, $name, $model, $manufacturer, $androidVersion, $sdkInt, $appVersion,
+                $battery, $isCharging, $isDeviceOwner, $isAdminActive, $tokenHash,
+            ]);
+            $deviceId = (int) $conn->lastInsertId();
+            tracker_log_event($conn, $deviceId, 'registered', 'New device registered: ' . $name . ' from ' . $ip, $ip);
+        }
+
+        return $this->out([
+            'success'            => true,
+            'device_id'          => $deviceId,
+            'device_token'       => $token,
+            'device_name'        => $name,
+            'poll_interval'      => self::POLL_INTERVAL,
+            'heartbeat_interval' => self::HEARTBEAT_INTERVAL,
+            'server_time'        => date('c'),
+        ]);
+    }
+
+    /**
+     * POST /api/tracker/heartbeat
+     */
+    public function heartbeat()
+    {
+        if (strtoupper($this->request->getMethod()) === 'OPTIONS') {
+            return $this->options();
+        }
+
+        $conn  = $this->pdo();
+        $input = $this->input();
+        [$device, $err] = $this->authenticate($conn, $input);
+        if ($err) {
+            return $err;
+        }
+
+        $deviceId = (int) $device['id'];
+        $sets     = ['last_seen_at = CURRENT_TIMESTAMP', 'online_status = 1', 'updated_at = CURRENT_TIMESTAMP'];
+        $params   = [];
+
+        if (array_key_exists('battery', $input) && $input['battery'] !== '' && $input['battery'] !== null) {
+            $sets[]   = 'battery = ?';
+            $params[] = max(0, min(100, (int) $input['battery']));
+        }
+        if (array_key_exists('is_charging', $input)) {
+            $sets[]   = 'is_charging = ?';
+            $params[] = ! empty($input['is_charging']) ? 1 : 0;
+        }
+        if (array_key_exists('is_device_owner', $input)) {
+            $sets[]   = 'is_device_owner = ?';
+            $params[] = ! empty($input['is_device_owner']) ? 1 : 0;
+        }
+        if (array_key_exists('is_admin_active', $input)) {
+            $sets[]   = 'is_admin_active = ?';
+            $params[] = ! empty($input['is_admin_active']) ? 1 : 0;
+        }
+        if (! empty($input['app_version'])) {
+            $sets[]   = 'app_version = ?';
+            $params[] = mb_substr(trim((string) $input['app_version']), 0, 32);
+        }
+        if (! empty($input['model'])) {
+            $sets[]   = 'model = ?';
+            $params[] = mb_substr(trim((string) $input['model']), 0, 120);
+        }
+        if (! empty($input['android_version'])) {
+            $sets[]   = 'android_version = ?';
+            $params[] = mb_substr(trim((string) $input['android_version']), 0, 32);
+        }
+
+        $params[] = $deviceId;
+        $stmt = $conn->prepare('UPDATE tracker_devices SET ' . implode(', ', $sets) . ' WHERE id = ?');
+        $stmt->execute($params);
+
+        $cnt = $conn->prepare("SELECT COUNT(*) FROM tracker_commands WHERE device_id = ? AND status = 'pending'");
+        $cnt->execute([$deviceId]);
+        $pending = (int) $cnt->fetchColumn();
+
+        return $this->out([
+            'success'            => true,
+            'device_id'          => $deviceId,
+            'pending_commands'   => $pending,
+            'poll_interval'      => self::POLL_INTERVAL,
+            'heartbeat_interval' => self::HEARTBEAT_INTERVAL,
+            'server_time'        => date('c'),
+        ]);
+    }
+
+    /**
+     * POST /api/tracker/location
+     */
+    public function location()
+    {
+        if (strtoupper($this->request->getMethod()) === 'OPTIONS') {
+            return $this->options();
+        }
+
+        $conn  = $this->pdo();
+        $input = $this->input();
+        [$device, $err] = $this->authenticate($conn, $input);
+        if ($err) {
+            return $err;
+        }
+
+        if (! isset($input['lat'], $input['lng']) || ! is_numeric($input['lat']) || ! is_numeric($input['lng'])) {
+            return $this->out(['success' => false, 'message' => 'lat and lng are required.'], 422);
+        }
+
+        $lat = (float) $input['lat'];
+        $lng = (float) $input['lng'];
+        if ($lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
+            return $this->out(['success' => false, 'message' => 'Invalid coordinates.'], 422);
+        }
+
+        $accuracy = isset($input['accuracy']) && is_numeric($input['accuracy']) ? (float) $input['accuracy'] : null;
+        $altitude = isset($input['altitude']) && is_numeric($input['altitude']) ? (float) $input['altitude'] : null;
+        $speed    = isset($input['speed']) && is_numeric($input['speed']) ? (float) $input['speed'] : null;
+        $bearing  = isset($input['bearing']) && is_numeric($input['bearing']) ? (float) $input['bearing'] : null;
+        $provider = mb_substr(trim((string) ($input['provider'] ?? '')), 0, 32);
+
+        $deviceId = (int) $device['id'];
+
+        $ins = $conn->prepare('INSERT INTO tracker_locations (device_id, lat, lng, accuracy, altitude, speed, bearing, provider, created_at)
+                               VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)');
+        $ins->execute([$deviceId, $lat, $lng, $accuracy, $altitude, $speed, $bearing, $provider !== '' ? $provider : null]);
+        $locationId = (int) $conn->lastInsertId();
+
+        $upd = $conn->prepare('UPDATE tracker_devices SET
+            last_lat = ?, last_lng = ?, last_accuracy = ?, last_location_at = CURRENT_TIMESTAMP,
+            last_seen_at = CURRENT_TIMESTAMP, online_status = 1, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?');
+        $upd->execute([$lat, $lng, $accuracy, $deviceId]);
+
+        return $this->out([
+            'success'     => true,
+            'location_id' => $locationId,
+            'server_time' => date('c'),
+        ]);
+    }
+
+    /**
+     * GET|POST /api/tracker/commands
+     * Returns pending commands and marks them as sent.
+     */
+    public function commands()
+    {
+        if (strtoupper($this->request->getMethod()) === 'OPTIONS') {
+            return $this->options();
+        }
+
+        $conn  = $this->pdo();
+        $input = $this->input();
+        [$device, $err] = $this->authenticate($conn, $input);
+        if ($err) {
+            return $err;
+        }
+
+        $deviceId = (int) $device['id'];
+
+        $touch = $conn->prepare('UPDATE tracker_devices SET last_seen_at = CURRENT_TIMESTAMP, online_status = 1 WHERE id = ?');
+        $touch->execute([$deviceId]);
+
+        $commands = tracker_poll_commands($conn, $deviceId);
+
+        return $this->out([
+            'success'     => true,
+            'commands'    => $commands,
+            'server_time' => date('c'),
+        ]);
+    }
+
+    /**
+     * POST /api/tracker/command-result
+     */
+    public function commandResult()
+    {
+        if (strtoupper($this->request->getMethod()) === 'OPTIONS') {
+            return $this->options();
+        }
+
+        $conn  = $this->pdo();
+        $input = $this->input();
+        [$device, $err] = $this->authenticate($conn, $input);
+        if ($err) {
+            return $err;
+        }
+
+        $commandId = (int) ($input['command_id'] ?? 0);
+        if ($commandId <= 0) {
+            return $this->out(['success' => false, 'message' => 'command_id is required.'], 422);
+        }
+
+        $status = strtolower(trim((string) ($input['status'] ?? 'completed')));
+        $status = in_array($status, ['completed', 'failed'], true) ? $status : 'completed';
+
+        $result = $input['result'] ?? '';
+        if (is_array($result) || is_object($result)) {
+            $result = json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+        $result = (string) $result;
+
+        $ok = tracker_complete_command($conn, (int) $device['id'], $commandId, $status, $result);
+
+        return $this->out([
+            'success' => $ok,
+            'message' => $ok ? 'Command result saved.' : 'Command not found for this device.',
+            'server_time' => date('c'),
+        ], $ok ? 200 : 404);
+    }
+
+    /**
+     * POST /api/tracker/media (multipart/form-data: file, command_id?, media_type?)
+     */
+    public function media()
+    {
+        if (strtoupper($this->request->getMethod()) === 'OPTIONS') {
+            return $this->options();
+        }
+
+        $conn  = $this->pdo();
+        $input = $this->input();
+        [$device, $err] = $this->authenticate($conn, $input);
+        if ($err) {
+            return $err;
+        }
+
+        if (empty($_FILES['file']) || ! is_array($_FILES['file'])) {
+            return $this->out(['success' => false, 'message' => 'No file uploaded (field name: file).'], 422);
+        }
+
+        $file = $_FILES['file'];
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            return $this->out(['success' => false, 'message' => 'Upload failed (code ' . (int) ($file['error'] ?? -1) . ').'], 422);
+        }
+        if (($file['size'] ?? 0) <= 0 || ($file['size'] ?? 0) > self::MAX_UPLOAD_BYTES) {
+            return $this->out(['success' => false, 'message' => 'File too large (max 12 MB).'], 422);
+        }
+        if (! is_uploaded_file((string) $file['tmp_name'])) {
+            return $this->out(['success' => false, 'message' => 'Invalid upload.'], 422);
+        }
+
+        $mime = '';
+        if (function_exists('finfo_open')) {
+            $fi = finfo_open(FILEINFO_MIME_TYPE);
+            if ($fi) {
+                $mime = (string) finfo_file($fi, (string) $file['tmp_name']);
+                finfo_close($fi);
+            }
+        }
+        if ($mime === '' && function_exists('getimagesize')) {
+            $info = @getimagesize((string) $file['tmp_name']);
+            if (is_array($info) && ! empty($info['mime'])) {
+                $mime = (string) $info['mime'];
+            }
+        }
+
+        $allowed = [
+            'image/jpeg' => 'jpg',
+            'image/png'  => 'png',
+            'image/webp' => 'webp',
+        ];
+        if (! isset($allowed[$mime])) {
+            return $this->out(['success' => false, 'message' => 'Unsupported file type (' . $mime . '). Only JPEG, PNG and WebP images are allowed.'], 422);
+        }
+        $ext = $allowed[$mime];
+
+        $deviceId  = (int) $device['id'];
+        $mediaType = strtolower(trim((string) ($_POST['media_type'] ?? $input['media_type'] ?? 'photo')));
+        $mediaType = in_array($mediaType, ['photo', 'screenshot'], true) ? $mediaType : 'photo';
+        $commandId = (int) ($_POST['command_id'] ?? $input['command_id'] ?? 0);
+
+        $relDir = 'uploads/tracker/' . $deviceId;
+        $absDir = rtrim(FCPATH, '/\\') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relDir);
+        if (! is_dir($absDir) && ! @mkdir($absDir, 0775, true) && ! is_dir($absDir)) {
+            return $this->out(['success' => false, 'message' => 'Unable to create upload directory.'], 500);
+        }
+
+        $filename = date('Ymd_His') . '_' . bin2hex(random_bytes(5)) . '.' . $ext;
+        $absPath  = $absDir . DIRECTORY_SEPARATOR . $filename;
+        if (! @move_uploaded_file((string) $file['tmp_name'], $absPath)) {
+            return $this->out(['success' => false, 'message' => 'Unable to store uploaded file.'], 500);
+        }
+        @chmod($absPath, 0644);
+
+        $relPath = $relDir . '/' . $filename;
+        $ins = $conn->prepare('INSERT INTO tracker_media (device_id, command_id, media_type, file_path, mime_type, file_size, created_at)
+                               VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)');
+        $ins->execute([$deviceId, $commandId > 0 ? $commandId : null, $mediaType, $relPath, $mime, (int) $file['size']]);
+        $mediaId = (int) $conn->lastInsertId();
+
+        $touch = $conn->prepare('UPDATE tracker_devices SET last_seen_at = CURRENT_TIMESTAMP, online_status = 1 WHERE id = ?');
+        $touch->execute([$deviceId]);
+
+        return $this->out([
+            'success'     => true,
+            'media_id'    => $mediaId,
+            'media_type'  => $mediaType,
+            'path'        => $relPath,
+            'url'         => tracker_media_url($relPath),
+            'server_time' => date('c'),
+        ]);
+    }
+}

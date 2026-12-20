@@ -1,0 +1,974 @@
+<?php
+require_once dirname(__DIR__) . '/bootstrap.php';
+requireAdmin();
+
+$page_title   = 'Mobile Tracker';
+$current_page = 'mobile_tracker.php';
+
+$db   = new Database();
+$conn = $db->getConnection();
+tracker_ensure_tables($conn);
+
+$deviceId = (int) ($_GET['id'] ?? 0);
+
+// Flash message stored in session across redirects.
+$flash = $_SESSION['tracker_flash'] ?? null;
+unset($_SESSION['tracker_flash']);
+$message = is_array($flash) ? (string) ($flash['msg'] ?? '') : '';
+$error   = is_array($flash) && ($flash['type'] ?? '') === 'error' ? $message : '';
+if (is_array($flash) && ($flash['type'] ?? '') !== 'error') {
+    $error = '';
+} elseif (is_array($flash)) {
+    $message = '';
+}
+
+// Handle simple POST actions (PRG pattern).
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $action = (string) ($_POST['action'] ?? '');
+    try {
+        if ($action === 'regenerate_key') {
+            $newKey = tracker_generate_enroll_key($conn);
+            $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'New enrollment key generated: ' . $newKey . ' — rebuild the APK with this key if you change it.'];
+        } elseif ($action === 'save_enroll_key') {
+            $key = trim((string) ($_POST['enroll_key'] ?? ''));
+            if (! preg_match('/^[A-Za-z0-9\-_]{8,64}$/', $key)) {
+                $_SESSION['tracker_flash'] = ['type' => 'error', 'msg' => 'Enrollment key must be 8-64 characters (letters, numbers, - or _).'];
+            } else {
+                tracker_save_setting($conn, 'tracker_enroll_key', $key);
+                $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'Enrollment key saved.'];
+            }
+        } elseif ($action === 'update_device' && $deviceId > 0) {
+            $name   = mb_substr(trim((string) ($_POST['name'] ?? '')), 0, 120);
+            $notes  = mb_substr(trim((string) ($_POST['notes'] ?? '')), 0, 2000);
+            $status = (string) ($_POST['status'] ?? 'active');
+            $status = in_array($status, ['active', 'disabled'], true) ? $status : 'active';
+            if ($name === '') {
+                $name = 'Android Device';
+            }
+            $stmt = $conn->prepare('UPDATE tracker_devices SET name = ?, notes = ?, status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+            $stmt->execute([$name, $notes, $status, $deviceId]);
+            $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'Device details updated.'];
+        } elseif ($action === 'clear_locations' && $deviceId > 0) {
+            $stmt = $conn->prepare('DELETE FROM tracker_locations WHERE device_id = ?');
+            $stmt->execute([$deviceId]);
+            $upd = $conn->prepare('UPDATE tracker_devices SET last_lat = NULL, last_lng = NULL, last_accuracy = NULL, last_location_at = NULL WHERE id = ?');
+            $upd->execute([$deviceId]);
+            $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'Location history cleared.'];
+        } elseif ($action === 'delete_device' && $deviceId > 0) {
+            $del = $conn->prepare('DELETE FROM tracker_devices WHERE id = ?');
+            $del->execute([$deviceId]);
+            $dir = rtrim(FCPATH, '/\\') . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'tracker' . DIRECTORY_SEPARATOR . $deviceId;
+            if (is_dir($dir)) {
+                foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $f) {
+                    if (is_file($f)) {
+                        @unlink($f);
+                    }
+                }
+                @rmdir($dir);
+            }
+            $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'Device deleted.'];
+            header('Location: mobile_tracker.php');
+            exit;
+        }
+    } catch (Throwable $e) {
+        $_SESSION['tracker_flash'] = ['type' => 'error', 'msg' => 'Action failed: ' . $e->getMessage()];
+    }
+
+    header('Location: mobile_tracker.php' . ($deviceId > 0 ? '?id=' . $deviceId : ''));
+    exit;
+}
+
+$enrollKey = tracker_enroll_key($conn);
+$catalog   = tracker_command_catalog();
+
+$apkPath = rtrim(FCPATH, '/\\') . DIRECTORY_SEPARATOR . 'downloads' . DIRECTORY_SEPARATOR . 'mobile-tracker.apk';
+$apkUrl  = SITE_URL . '/downloads/mobile-tracker.apk';
+$apkExists = is_file($apkPath);
+$apkSize   = $apkExists ? filesize($apkPath) : 0;
+$apkMtime  = $apkExists ? date('d M Y, h:i A', (int) filemtime($apkPath)) : '';
+
+$device = null;
+if ($deviceId > 0) {
+    $stmt = $conn->prepare('SELECT * FROM tracker_devices WHERE id = ? LIMIT 1');
+    $stmt->execute([$deviceId]);
+    $device = $stmt->fetch() ?: null;
+    if (! $device) {
+        $_SESSION['tracker_flash'] = ['type' => 'error', 'msg' => 'Device not found.'];
+        header('Location: mobile_tracker.php');
+        exit;
+    }
+}
+
+// Data for list view
+$devices = [];
+$stats   = ['total' => 0, 'online' => 0, 'offline' => 0, 'pending' => 0];
+if (! $device) {
+    $rows = $conn->query('SELECT * FROM tracker_devices ORDER BY last_seen_at DESC, id DESC')->fetchAll();
+    foreach ($rows as $row) {
+        $pub = tracker_device_public($row);
+        if ($pub['online']) {
+            $stats['online']++;
+        }
+        $devices[] = $pub;
+    }
+    $stats['total']   = count($devices);
+    $stats['offline'] = $stats['total'] - $stats['online'];
+    $stats['pending'] = (int) $conn->query("SELECT COUNT(*) FROM tracker_commands WHERE status = 'pending'")->fetchColumn();
+}
+
+// Data for manage view
+$locations = [];
+$mediaList = [];
+$commands  = [];
+$events    = [];
+$devicePub = null;
+if ($device) {
+    $devicePub = tracker_device_public($device);
+
+    $stmt = $conn->prepare('SELECT * FROM tracker_locations WHERE device_id = ? ORDER BY id DESC LIMIT 30');
+    $stmt->execute([$deviceId]);
+    $locations = $stmt->fetchAll();
+
+    $stmt = $conn->prepare('SELECT * FROM tracker_media WHERE device_id = ? ORDER BY id DESC LIMIT 40');
+    $stmt->execute([$deviceId]);
+    $mediaList = $stmt->fetchAll();
+
+    $stmt = $conn->prepare('SELECT * FROM tracker_commands WHERE device_id = ? ORDER BY id DESC LIMIT 30');
+    $stmt->execute([$deviceId]);
+    $commands = $stmt->fetchAll();
+
+    $stmt = $conn->prepare('SELECT * FROM tracker_events WHERE device_id = ? ORDER BY id DESC LIMIT 15');
+    $stmt->execute([$deviceId]);
+    $events = $stmt->fetchAll();
+}
+
+require_once dirname(__DIR__) . '/includes/header.php';
+?>
+
+<style>
+    .trk-wrap { display: flex; flex-direction: column; gap: 1.5rem; }
+    .trk-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; border-bottom: 1px solid var(--border-color); padding-bottom: 1.25rem; }
+    .trk-header h1 { font-size: 1.8rem; font-weight: 700; color: #fff; margin: 0; letter-spacing: -0.5px; }
+    .trk-header p { color: var(--text-muted); margin: 4px 0 0 0; font-size: 0.86rem; }
+    .trk-eyebrow { font-size: 0.7rem; color: var(--primary); font-weight: 700; letter-spacing: 2px; text-transform: uppercase; margin: 0 0 4px 0; }
+    .trk-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 1.35rem; box-shadow: 0 6px 18px rgba(0,0,0,0.25); }
+    .trk-card h3 { font-size: 1rem; font-weight: 700; color: #fff; margin: 0 0 1rem 0; display: flex; align-items: center; gap: 8px; }
+    .trk-card h3 i { color: var(--primary); }
+    .trk-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+    .trk-stat { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 1.1rem 1.25rem; display: flex; align-items: center; gap: 1rem; }
+    .trk-stat-icon { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; flex-shrink: 0; }
+    .trk-stat-icon.blue { background: rgba(var(--primary-rgb), 0.14); color: var(--primary-light); }
+    .trk-stat-icon.green { background: rgba(var(--success-rgb), 0.14); color: var(--success); }
+    .trk-stat-icon.gray { background: rgba(var(--text-muted-rgb), 0.14); color: var(--text-muted); }
+    .trk-stat-icon.amber { background: rgba(var(--warning-rgb), 0.14); color: var(--warning); }
+    .trk-stat-val { font-size: 1.6rem; font-weight: 800; color: #fff; line-height: 1.1; }
+    .trk-stat-lbl { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); font-weight: 700; margin-top: 2px; }
+    .trk-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.3px; white-space: nowrap; }
+    .trk-badge.online { background: rgba(var(--success-rgb), 0.14); color: var(--success); }
+    .trk-badge.offline { background: rgba(var(--text-muted-rgb), 0.14); color: var(--text-muted); }
+    .trk-badge.pending { background: rgba(var(--warning-rgb), 0.14); color: var(--warning); }
+    .trk-badge.sent { background: rgba(var(--info-rgb), 0.14); color: var(--info); }
+    .trk-badge.completed { background: rgba(var(--success-rgb), 0.14); color: var(--success); }
+    .trk-badge.failed { background: rgba(var(--danger-rgb), 0.14); color: var(--danger); }
+    .trk-badge.neutral { background: rgba(var(--primary-rgb), 0.14); color: var(--primary-light); }
+    .trk-badge.danger { background: rgba(var(--danger-rgb), 0.14); color: var(--danger); }
+    .trk-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; }
+    .trk-table-wrap { overflow-x: auto; }
+    .trk-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    .trk-table th { text-align: left; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.9px; color: var(--text-muted); font-weight: 700; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border-color); white-space: nowrap; }
+    .trk-table td { padding: 0.85rem 0.75rem; border-bottom: 1px solid rgba(148, 163, 184, 0.08); color: var(--text-secondary); vertical-align: middle; }
+    .trk-table tr:last-child td { border-bottom: none; }
+    .trk-table tr:hover td { background: rgba(148, 163, 184, 0.04); }
+    .trk-dev-name { font-weight: 700; color: #fff; display: flex; align-items: center; gap: 10px; }
+    .trk-dev-icon { width: 36px; height: 36px; border-radius: 10px; background: rgba(var(--primary-rgb), 0.14); color: var(--primary-light); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .trk-sub { font-size: 0.74rem; color: var(--text-muted); }
+    .trk-btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 15px; border-radius: 10px; font-weight: 600; font-size: 0.84rem; cursor: pointer; border: 1px solid var(--border-color); background: var(--bg-input); color: #fff; text-decoration: none; transition: all 0.18s ease; white-space: nowrap; }
+    .trk-btn:hover { border-color: var(--primary); color: #fff; transform: translateY(-1px); }
+    .trk-btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .trk-btn.primary:hover { background: var(--primary-dark); border-color: var(--primary-dark); }
+    .trk-btn.success { background: rgba(var(--success-rgb), 0.14); border-color: rgba(var(--success-rgb), 0.3); color: var(--success); }
+    .trk-btn.danger { background: rgba(var(--danger-rgb), 0.12); border-color: rgba(var(--danger-rgb), 0.3); color: var(--danger); }
+    .trk-btn.danger:hover { background: var(--danger); color: #fff; border-color: var(--danger); }
+    .trk-btn.sm { padding: 6px 11px; font-size: 0.76rem; border-radius: 8px; }
+    .trk-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+    .trk-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; }
+    .trk-key-box { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .trk-key { flex: 1; min-width: 180px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.95rem; font-weight: 700; color: var(--primary-light); background: var(--bg-input); border: 1px dashed var(--border-strong); border-radius: 10px; padding: 10px 12px; letter-spacing: 0.5px; word-break: break-all; }
+    .trk-guide { margin: 0; padding-left: 1.1rem; color: var(--text-secondary); font-size: 0.85rem; line-height: 1.75; }
+    .trk-guide code, .trk-code { background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 2px 6px; font-size: 0.78rem; color: var(--accent); word-break: break-all; }
+    .trk-muted { color: var(--text-muted); }
+    .trk-empty { text-align: center; padding: 2.5rem 1rem; color: var(--text-muted); }
+    .trk-empty i { font-size: 2.2rem; color: var(--border-strong); margin-bottom: 0.75rem; display: block; }
+    .trk-alert { padding: 0.85rem 1.1rem; border-radius: 10px; font-size: 0.86rem; font-weight: 600; display: flex; align-items: center; gap: 9px; }
+    .trk-alert.success { background: rgba(var(--success-rgb), 0.1); border: 1px solid rgba(var(--success-rgb), 0.2); color: var(--success); }
+    .trk-alert.error { background: rgba(var(--danger-rgb), 0.1); border: 1px solid rgba(var(--danger-rgb), 0.2); color: var(--danger); }
+    .trk-input, .trk-select, .trk-textarea { width: 100%; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 10px; padding: 9px 12px; color: #fff; font-size: 0.86rem; outline: none; }
+    .trk-input:focus, .trk-select:focus, .trk-textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.18); }
+    .trk-label { display: block; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.9px; color: var(--text-muted); margin: 0 0 5px 0; }
+    .trk-actions-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.75rem; }
+    .trk-action-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 14px 10px; border-radius: 12px; background: var(--bg-input); border: 1px solid var(--border-color); color: #fff; font-weight: 600; font-size: 0.8rem; cursor: pointer; transition: all 0.18s ease; }
+    .trk-action-btn i { font-size: 1.15rem; color: var(--primary-light); }
+    .trk-action-btn:hover { border-color: var(--primary); transform: translateY(-2px); background: rgba(var(--primary-rgb), 0.08); }
+    .trk-action-btn.danger { border-color: rgba(var(--danger-rgb), 0.35); }
+    .trk-action-btn.danger i { color: var(--danger); }
+    .trk-action-btn.danger:hover { background: rgba(var(--danger-rgb), 0.14); border-color: var(--danger); }
+    .trk-action-btn:disabled { opacity: 0.5; cursor: wait; transform: none; }
+    .trk-map-wrap { position: relative; height: 360px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border-color); background: var(--bg-input); }
+    #trackerMap { width: 100%; height: 100%; z-index: 1; }
+    .trk-map-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text-muted); font-size: 0.86rem; z-index: 2; background: var(--bg-input); text-align: center; padding: 1rem; }
+    .trk-map-empty i { font-size: 2rem; color: var(--border-strong); }
+    .trk-media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.85rem; }
+    .trk-media-item { border: 1px solid var(--border-color); border-radius: 12px; overflow: hidden; background: var(--bg-input); position: relative; }
+    .trk-media-item img { width: 100%; height: 120px; object-fit: cover; display: block; cursor: zoom-in; background: #000; }
+    .trk-media-meta { padding: 7px 9px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .trk-media-meta span { font-size: 0.68rem; color: var(--text-muted); }
+    .trk-media-del { background: rgba(var(--danger-rgb), 0.12); border: none; color: var(--danger); width: 24px; height: 24px; border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 0.72rem; }
+    .trk-media-del:hover { background: var(--danger); color: #fff; }
+    .trk-info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0.9rem; }
+    .trk-info-item { background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem 0.9rem; }
+    .trk-info-item .k { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); font-weight: 700; margin-bottom: 3px; }
+    .trk-info-item .v { font-size: 0.86rem; color: #fff; font-weight: 600; word-break: break-word; }
+    .trk-dev-head { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .trk-dev-avatar { width: 54px; height: 54px; border-radius: 14px; background: rgba(var(--primary-rgb), 0.14); color: var(--primary-light); display: flex; align-items: center; justify-content: center; font-size: 1.4rem; flex-shrink: 0; }
+    .trk-result-cell { max-width: 320px; font-size: 0.76rem; color: var(--text-muted); word-break: break-word; }
+    .trk-toast-inline { position: fixed; right: 22px; bottom: 22px; z-index: 99999; padding: 12px 16px; border-radius: 12px; font-size: 0.85rem; font-weight: 600; box-shadow: 0 12px 30px rgba(0,0,0,0.45); display: none; align-items: center; gap: 8px; max-width: 360px; }
+    .trk-toast-inline.ok { background: #0d2b22; border: 1px solid rgba(var(--success-rgb), 0.4); color: var(--success); }
+    .trk-toast-inline.err { background: #2b0d16; border: 1px solid rgba(var(--danger-rgb), 0.4); color: var(--danger); }
+    @media (max-width: 992px) {
+        .trk-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .trk-grid-2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 576px) {
+        .trk-stats { grid-template-columns: 1fr; }
+        .trk-header h1 { font-size: 1.45rem; }
+    }
+</style>
+
+<div class="main-content">
+<div class="trk-wrap">
+
+<?php if (! $device): ?>
+
+    <!-- ================= LIST VIEW ================= -->
+    <div class="trk-header">
+        <div>
+            <p class="trk-eyebrow">Security // Device Management</p>
+            <h1>Mobile Tracker</h1>
+            <p>Track your Android phones, view live location and battery, and send remote commands from one place.</p>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="trk-btn" id="trkRefreshList"><i class="fas fa-rotate"></i> Refresh</button>
+            <?php if ($apkExists): ?>
+                <a href="<?php echo htmlspecialchars($apkUrl); ?>" class="trk-btn primary" download><i class="fas fa-download"></i> Download APK</a>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <?php if ($message !== ''): ?>
+        <div class="trk-alert success"><i class="fas fa-circle-check"></i> <?php echo htmlspecialchars($message); ?></div>
+    <?php elseif ($error !== ''): ?>
+        <div class="trk-alert error"><i class="fas fa-circle-exclamation"></i> <?php echo htmlspecialchars($error); ?></div>
+    <?php endif; ?>
+
+    <div class="trk-stats">
+        <div class="trk-stat">
+            <div class="trk-stat-icon blue"><i class="fas fa-mobile-screen-button"></i></div>
+            <div><div class="trk-stat-val" id="statTotal"><?php echo (int) $stats['total']; ?></div><div class="trk-stat-lbl">Total Devices</div></div>
+        </div>
+        <div class="trk-stat">
+            <div class="trk-stat-icon green"><i class="fas fa-wifi"></i></div>
+            <div><div class="trk-stat-val" id="statOnline"><?php echo (int) $stats['online']; ?></div><div class="trk-stat-lbl">Online Now</div></div>
+        </div>
+        <div class="trk-stat">
+            <div class="trk-stat-icon gray"><i class="fas fa-plug-circle-xmark"></i></div>
+            <div><div class="trk-stat-val" id="statOffline"><?php echo (int) $stats['offline']; ?></div><div class="trk-stat-lbl">Offline</div></div>
+        </div>
+        <div class="trk-stat">
+            <div class="trk-stat-icon amber"><i class="fas fa-hourglass-half"></i></div>
+            <div><div class="trk-stat-val" id="statPending"><?php echo (int) $stats['pending']; ?></div><div class="trk-stat-lbl">Pending Commands</div></div>
+        </div>
+    </div>
+
+    <div class="trk-card">
+        <h3><i class="fas fa-list"></i> Connected Devices</h3>
+        <div class="trk-table-wrap">
+            <table class="trk-table">
+                <thead>
+                    <tr>
+                        <th>Device</th>
+                        <th>Status</th>
+                        <th>Battery</th>
+                        <th>Last Seen</th>
+                        <th>Last Location</th>
+                        <th style="text-align:right;">Action</th>
+                    </tr>
+                </thead>
+                <tbody id="trkDevicesBody">
+                <?php if (! $devices): ?>
+                    <tr>
+                        <td colspan="6">
+                            <div class="trk-empty">
+                                <i class="fas fa-mobile-screen-button"></i>
+                                <strong style="color:#fff; display:block; margin-bottom:4px;">No devices connected yet</strong>
+                                Install the Mobile Tracker APK on your phone and open it once (dial <code class="trk-code">*#*#4726#*#*</code>). It will auto-connect using the enrollment key below.
+                            </div>
+                        </td>
+                    </tr>
+                <?php else: ?>
+                    <?php foreach ($devices as $d): ?>
+                        <tr>
+                            <td>
+                                <div class="trk-dev-name">
+                                    <span class="trk-dev-icon"><i class="fas fa-mobile-screen"></i></span>
+                                    <div>
+                                        <div><?php echo htmlspecialchars($d['name'] ?: 'Android Device'); ?></div>
+                                        <div class="trk-sub"><?php echo htmlspecialchars(trim(($d['manufacturer'] ?: '') . ' ' . ($d['model'] ?: '')) ?: 'Unknown model'); ?><?php echo $d['android_version'] !== '' ? ' · Android ' . htmlspecialchars($d['android_version']) : ''; ?></div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td>
+                                <span class="trk-badge <?php echo $d['online'] ? 'online' : 'offline'; ?>"><span class="trk-dot"></span><?php echo $d['online'] ? 'Online' : 'Offline'; ?></span>
+                                <?php if ($d['status'] !== 'active'): ?><span class="trk-badge danger" style="margin-left:4px;">Disabled</span><?php endif; ?>
+                            </td>
+                            <td>
+                                <?php if ($d['battery'] !== null): ?>
+                                    <i class="fas <?php echo $d['is_charging'] ? 'fa-bolt' : ($d['battery'] <= 20 ? 'fa-battery-quarter' : 'fa-battery-three-quarters'); ?>" style="color:<?php echo $d['battery'] <= 20 && ! $d['is_charging'] ? 'var(--danger)' : 'var(--success)'; ?>;"></i>
+                                    <?php echo (int) $d['battery']; ?>%<?php echo $d['is_charging'] ? ' · charging' : ''; ?>
+                                <?php else: ?><span class="trk-muted">—</span><?php endif; ?>
+                            </td>
+                            <td>
+                                <div><?php echo htmlspecialchars(tracker_time_ago($d['last_seen_at'])); ?></div>
+                                <div class="trk-sub"><?php echo htmlspecialchars(tracker_format_dt($d['last_seen_at'])); ?></div>
+                            </td>
+                            <td>
+                                <?php if ($d['last_lat'] !== null && $d['last_lng'] !== null): ?>
+                                    <div><?php echo number_format($d['last_lat'], 5); ?>, <?php echo number_format($d['last_lng'], 5); ?></div>
+                                    <div class="trk-sub"><?php echo htmlspecialchars(tracker_time_ago($d['last_location_at'])); ?></div>
+                                <?php else: ?><span class="trk-muted">No location yet</span><?php endif; ?>
+                            </td>
+                            <td style="text-align:right;">
+                                <a href="mobile_tracker.php?id=<?php echo (int) $d['id']; ?>" class="trk-btn primary sm"><i class="fas fa-sliders"></i> Manage</a>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="trk-grid-2">
+        <div class="trk-card">
+            <h3><i class="fas fa-key"></i> Auto-Connect Enrollment Key</h3>
+            <p class="trk-muted" style="font-size:0.84rem; margin:0 0 0.85rem 0;">The APK auto-registers on <code class="trk-code"><?php echo htmlspecialchars(SITE_URL); ?></code> using this key — no manual pairing code needed. Keep it in sync with the APK build.</p>
+            <div class="trk-key-box">
+                <div class="trk-key" id="trkEnrollKey"><?php echo htmlspecialchars($enrollKey); ?></div>
+                <button type="button" class="trk-btn sm" id="trkCopyKey"><i class="fas fa-copy"></i> Copy</button>
+            </div>
+            <form method="POST" style="margin-top:0.9rem; display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end;">
+                <input type="hidden" name="action" value="save_enroll_key">
+                <div style="flex:1; min-width:180px;">
+                    <label class="trk-label">Set Custom Key</label>
+                    <input type="text" name="enroll_key" class="trk-input" value="<?php echo htmlspecialchars($enrollKey); ?>" pattern="[A-Za-z0-9\-_]{8,64}" required>
+                </div>
+                <button type="submit" class="trk-btn"><i class="fas fa-floppy-disk"></i> Save</button>
+            </form>
+            <form method="POST" style="margin-top:0.75rem;" onsubmit="return confirm('Generate a new enrollment key? The current APK will stop auto-registering until rebuilt with the new key.');">
+                <input type="hidden" name="action" value="regenerate_key">
+                <button type="submit" class="trk-btn sm"><i class="fas fa-arrows-rotate"></i> Regenerate Key</button>
+            </form>
+        </div>
+
+        <div class="trk-card">
+            <h3><i class="fas fa-mobile-screen-button"></i> APK &amp; Setup Guide</h3>
+            <?php if ($apkExists): ?>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; background:var(--bg-input); border:1px solid var(--border-color); border-radius:10px; padding:0.8rem 0.95rem; margin-bottom:0.9rem;">
+                    <div>
+                        <div style="font-weight:700; color:#fff; font-size:0.88rem;"><i class="fas fa-file-arrow-down" style="color:var(--primary-light);"></i> mobile-tracker.apk</div>
+                        <div class="trk-sub"><?php echo number_format($apkSize / 1048576, 2); ?> MB · Updated <?php echo htmlspecialchars($apkMtime); ?></div>
+                    </div>
+                    <a href="<?php echo htmlspecialchars($apkUrl); ?>" class="trk-btn primary sm" download><i class="fas fa-download"></i> Download</a>
+                </div>
+            <?php else: ?>
+                <div class="trk-alert error" style="margin-bottom:0.9rem;"><i class="fas fa-circle-exclamation"></i> APK not uploaded yet. Place <code>mobile-tracker.apk</code> in <code>public/downloads/</code>.</div>
+            <?php endif; ?>
+            <ol class="trk-guide">
+                <li>Install the APK on your Android phone (allow "Install unknown apps").</li>
+                <li>Open the hidden app by dialing <code class="trk-code">*#*#4726#*#*</code> in the Phone dialer.</li>
+                <li>Tap <strong>Grant All Permissions</strong> and <strong>Enable Device Admin</strong> inside the app.</li>
+                <li>For uninstall protection, connect USB with ADB and run:<br><code class="trk-code">adb shell dpm set-device-owner com.nurlab.devicecare/.TrackerAdminReceiver</code></li>
+                <li>The phone auto-registers and appears in the list above within seconds.</li>
+            </ol>
+        </div>
+    </div>
+
+    <div class="trk-toast-inline" id="trkToast"></div>
+
+    <script>
+    (function () {
+        var ADMIN_URL = <?php echo json_encode(ADMIN_URL); ?>;
+        var toastEl = document.getElementById('trkToast');
+        var toastTimer = null;
+        function toast(msg, ok) {
+            if (!toastEl) return;
+            toastEl.textContent = msg;
+            toastEl.className = 'trk-toast-inline ' + (ok ? 'ok' : 'err');
+            toastEl.style.display = 'flex';
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(function () { toastEl.style.display = 'none'; }, 4000);
+        }
+        function esc(s) {
+            return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        }
+        function timeAgo(dt) {
+            if (!dt) return 'never';
+            var t = new Date(String(dt).replace(' ', 'T')).getTime();
+            if (isNaN(t)) return dt;
+            var diff = Math.max(0, Math.floor((Date.now() - t) / 1000));
+            if (diff < 60) return diff + 's ago';
+            if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+            if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+            return Math.floor(diff / 86400) + 'd ago';
+        }
+        function fmtDate(dt) {
+            if (!dt) return '—';
+            var d = new Date(String(dt).replace(' ', 'T'));
+            if (isNaN(d.getTime())) return dt;
+            return d.toLocaleString();
+        }
+        function renderDevices(data) {
+            if (data.stats) {
+                document.getElementById('statTotal').textContent = data.stats.total;
+                document.getElementById('statOnline').textContent = data.stats.online;
+                document.getElementById('statOffline').textContent = data.stats.offline;
+                document.getElementById('statPending').textContent = data.stats.pending;
+            }
+            var tbody = document.getElementById('trkDevicesBody');
+            if (!tbody) return;
+            if (!data.devices || !data.devices.length) return;
+            var html = '';
+            data.devices.forEach(function (d) {
+                var bat = d.battery == null ? '<span class="trk-muted">—</span>' :
+                    '<i class="fas ' + (d.is_charging ? 'fa-bolt' : (d.battery <= 20 ? 'fa-battery-quarter' : 'fa-battery-three-quarters')) + '" style="color:' + (d.battery <= 20 && !d.is_charging ? 'var(--danger)' : 'var(--success)') + ';"></i> ' + d.battery + '%' + (d.is_charging ? ' · charging' : '');
+                var loc = (d.last_lat != null && d.last_lng != null)
+                    ? '<div>' + Number(d.last_lat).toFixed(5) + ', ' + Number(d.last_lng).toFixed(5) + '</div><div class="trk-sub">' + esc(timeAgo(d.last_location_at)) + '</div>'
+                    : '<span class="trk-muted">No location yet</span>';
+                html += '<tr>' +
+                    '<td><div class="trk-dev-name"><span class="trk-dev-icon"><i class="fas fa-mobile-screen"></i></span><div><div>' + esc(d.name || 'Android Device') + '</div><div class="trk-sub">' + esc(((d.manufacturer || '') + ' ' + (d.model || '')).trim() || 'Unknown model') + (d.android_version ? ' · Android ' + esc(d.android_version) : '') + '</div></div></div></td>' +
+                    '<td><span class="trk-badge ' + (d.online ? 'online' : 'offline') + '"><span class="trk-dot"></span>' + (d.online ? 'Online' : 'Offline') + '</span>' + (d.status !== 'active' ? ' <span class="trk-badge danger">Disabled</span>' : '') + '</td>' +
+                    '<td>' + bat + '</td>' +
+                    '<td><div>' + esc(timeAgo(d.last_seen_at)) + '</div><div class="trk-sub">' + esc(fmtDate(d.last_seen_at)) + '</div></td>' +
+                    '<td>' + loc + '</td>' +
+                    '<td style="text-align:right;"><a href="mobile_tracker.php?id=' + d.id + '" class="trk-btn primary sm"><i class="fas fa-sliders"></i> Manage</a></td>' +
+                    '</tr>';
+            });
+            tbody.innerHTML = html;
+        }
+        function refresh() {
+            fetch(ADMIN_URL + '/tracker/devices', { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+                .then(function (r) { return r.json(); })
+                .then(function (d) { if (d && d.success) renderDevices(d); })
+                .catch(function () {});
+        }
+        var btn = document.getElementById('trkRefreshList');
+        if (btn) btn.addEventListener('click', function () { refresh(); toast('Device list refreshed.', true); });
+        var copyBtn = document.getElementById('trkCopyKey');
+        if (copyBtn) copyBtn.addEventListener('click', function () {
+            var key = (document.getElementById('trkEnrollKey') || {}).textContent || '';
+            if (navigator.clipboard && key) {
+                navigator.clipboard.writeText(key).then(function () { toast('Enrollment key copied.', true); }).catch(function () { toast('Copy failed.', false); });
+            }
+        });
+        setInterval(refresh, 10000);
+    })();
+    </script>
+
+<?php else: ?>
+
+    <!-- ================= MANAGE VIEW ================= -->
+    <div class="trk-header">
+        <div class="trk-dev-head">
+            <a href="mobile_tracker.php" class="trk-btn sm" title="Back to devices"><i class="fas fa-arrow-left"></i></a>
+            <div class="trk-dev-avatar"><i class="fas fa-mobile-screen"></i></div>
+            <div>
+                <p class="trk-eyebrow" style="margin-bottom:2px;">Mobile Tracker // Manage Device</p>
+                <h1 id="devTitle"><?php echo htmlspecialchars($devicePub['name'] ?: 'Android Device'); ?></h1>
+                <p id="devSubtitle"><?php echo htmlspecialchars(trim(($devicePub['manufacturer'] ?: '') . ' ' . ($devicePub['model'] ?: '')) ?: 'Unknown model'); ?><?php echo $devicePub['android_version'] !== '' ? ' · Android ' . htmlspecialchars($devicePub['android_version']) : ''; ?></p>
+            </div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <span class="trk-badge <?php echo $devicePub['online'] ? 'online' : 'offline'; ?>" id="devOnlineBadge"><span class="trk-dot"></span><?php echo $devicePub['online'] ? 'Online' : 'Offline'; ?></span>
+            <span class="trk-badge neutral" id="devBatteryBadge"><i class="fas fa-battery-three-quarters"></i> <?php echo $devicePub['battery'] !== null ? (int) $devicePub['battery'] . '%' : 'Battery —'; ?></span>
+            <button type="button" class="trk-btn sm" id="trkRefreshDevice"><i class="fas fa-rotate"></i> Refresh</button>
+        </div>
+    </div>
+
+    <?php if ($message !== ''): ?>
+        <div class="trk-alert success"><i class="fas fa-circle-check"></i> <?php echo htmlspecialchars($message); ?></div>
+    <?php elseif ($error !== ''): ?>
+        <div class="trk-alert error"><i class="fas fa-circle-exclamation"></i> <?php echo htmlspecialchars($error); ?></div>
+    <?php endif; ?>
+
+    <!-- Remote commands -->
+    <div class="trk-card">
+        <h3><i class="fas fa-satellite-dish"></i> Remote Commands <span class="trk-sub" style="font-weight:500; margin-left:4px;">— runs on the phone within ~20 seconds</span></h3>
+        <div class="trk-actions-grid">
+            <?php foreach ($catalog as $cmd => $meta): ?>
+                <button type="button" class="trk-action-btn <?php echo $meta['danger'] ? 'danger' : ''; ?>" data-command="<?php echo htmlspecialchars($cmd); ?>" data-label="<?php echo htmlspecialchars($meta['label']); ?>" data-confirm="<?php echo htmlspecialchars($meta['confirm']); ?>">
+                    <i class="fas <?php echo htmlspecialchars($meta['icon']); ?>"></i>
+                    <span><?php echo htmlspecialchars($meta['label']); ?></span>
+                </button>
+            <?php endforeach; ?>
+        </div>
+    </div>
+
+    <div class="trk-grid-2">
+        <!-- Map -->
+        <div class="trk-card">
+            <h3><i class="fas fa-map-location-dot"></i> Live Location
+                <a href="#" target="_blank" rel="noopener" id="devMapLink" class="trk-btn sm" style="margin-left:auto; display:none;"><i class="fas fa-up-right-from-square"></i> Google Maps</a>
+            </h3>
+            <div class="trk-map-wrap">
+                <div id="trackerMap"></div>
+                <div class="trk-map-empty" id="trackerMapEmpty" style="<?php echo ($devicePub['last_lat'] !== null && $devicePub['last_lng'] !== null) ? 'display:none;' : ''; ?>">
+                    <i class="fas fa-location-crosshairs"></i>
+                    <span>No location received yet.<br>Tap <strong>Locate Now</strong> to request the phone's GPS.</span>
+                </div>
+            </div>
+            <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:0.75rem; font-size:0.8rem; color:var(--text-muted);">
+                <span id="devCoords"><?php echo ($devicePub['last_lat'] !== null && $devicePub['last_lng'] !== null) ? number_format($devicePub['last_lat'], 6) . ', ' . number_format($devicePub['last_lng'], 6) : '—'; ?></span>
+                <span id="devLocTime"><?php echo $devicePub['last_location_at'] ? 'Updated ' . htmlspecialchars(tracker_time_ago($devicePub['last_location_at'])) : ''; ?></span>
+            </div>
+        </div>
+
+        <!-- Device info -->
+        <div class="trk-card">
+            <h3><i class="fas fa-circle-info"></i> Device Details</h3>
+            <div class="trk-info-grid">
+                <div class="trk-info-item"><div class="k">Device ID</div><div class="v">#<?php echo (int) $devicePub['id']; ?></div></div>
+                <div class="trk-info-item"><div class="k">Last Seen</div><div class="v" id="infoLastSeen"><?php echo htmlspecialchars(tracker_format_dt($devicePub['last_seen_at'])); ?></div></div>
+                <div class="trk-info-item"><div class="k">Android</div><div class="v" id="infoAndroid"><?php echo htmlspecialchars($devicePub['android_version'] ?: '—'); ?><?php echo $devicePub['sdk_int'] ? ' (SDK ' . (int) $devicePub['sdk_int'] . ')' : ''; ?></div></div>
+                <div class="trk-info-item"><div class="k">App Version</div><div class="v" id="infoApp"><?php echo htmlspecialchars($devicePub['app_version'] ?: '—'); ?></div></div>
+                <div class="trk-info-item"><div class="k">Device Owner</div><div class="v" id="infoOwner"><?php echo $devicePub['is_device_owner'] ? '<span class="trk-badge online">Yes</span>' : '<span class="trk-badge offline">No</span>'; ?></div></div>
+                <div class="trk-info-item"><div class="k">Device Admin</div><div class="v" id="infoAdmin"><?php echo $devicePub['is_admin_active'] ? '<span class="trk-badge online">Active</span>' : '<span class="trk-badge offline">Inactive</span>'; ?></div></div>
+                <div class="trk-info-item" style="grid-column: 1 / -1;"><div class="k">Device UID</div><div class="v" style="font-size:0.76rem; font-family:monospace; color:var(--text-muted);"><?php echo htmlspecialchars($devicePub['device_uid']); ?></div></div>
+            </div>
+
+            <form method="POST" style="margin-top:1rem; display:flex; flex-direction:column; gap:0.75rem;">
+                <input type="hidden" name="action" value="update_device">
+                <div style="display:grid; grid-template-columns:1fr 150px; gap:10px;">
+                    <div>
+                        <label class="trk-label">Device Name</label>
+                        <input type="text" name="name" class="trk-input" value="<?php echo htmlspecialchars($devicePub['name']); ?>" maxlength="120">
+                    </div>
+                    <div>
+                        <label class="trk-label">Status</label>
+                        <select name="status" class="trk-select">
+                            <option value="active" <?php echo $devicePub['status'] === 'active' ? 'selected' : ''; ?>>Active</option>
+                            <option value="disabled" <?php echo $devicePub['status'] === 'disabled' ? 'selected' : ''; ?>>Disabled</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label class="trk-label">Notes</label>
+                    <textarea name="notes" class="trk-textarea" rows="2" placeholder="Owner, phone number, etc."><?php echo htmlspecialchars($devicePub['notes']); ?></textarea>
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <button type="submit" class="trk-btn primary sm"><i class="fas fa-floppy-disk"></i> Save Details</button>
+                </div>
+            </form>
+
+            <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:0.9rem; padding-top:0.9rem; border-top:1px solid var(--border-color);">
+                <form method="POST" onsubmit="return confirm('Clear all saved location history for this device?');">
+                    <input type="hidden" name="action" value="clear_locations">
+                    <button type="submit" class="trk-btn sm"><i class="fas fa-eraser"></i> Clear Locations</button>
+                </form>
+                <form method="POST" onsubmit="return confirm('Delete this device and all its locations, media and command history? The phone will re-register automatically if it is still running the APK.');">
+                    <input type="hidden" name="action" value="delete_device">
+                    <button type="submit" class="trk-btn danger sm"><i class="fas fa-trash"></i> Delete Device</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Media gallery -->
+    <div class="trk-card">
+        <h3><i class="fas fa-images"></i> Camera &amp; Screenshot Media <span class="trk-sub" style="font-weight:500; margin-left:4px;" id="mediaCount">(<?php echo count($mediaList); ?>)</span></h3>
+        <div class="trk-media-grid" id="trkMediaGrid">
+            <?php if (! $mediaList): ?>
+                <div class="trk-empty" style="grid-column:1/-1; padding:1.4rem 0.5rem;"><i class="fas fa-camera"></i>No photos or screenshots yet. Use the camera or screenshot commands above.</div>
+            <?php else: ?>
+                <?php foreach ($mediaList as $m): ?>
+                    <div class="trk-media-item" data-media-id="<?php echo (int) $m['id']; ?>">
+                        <a href="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" target="_blank" rel="noopener">
+                            <img src="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" alt="<?php echo htmlspecialchars($m['media_type']); ?>" loading="lazy">
+                        </a>
+                        <div class="trk-media-meta">
+                            <span><i class="fas <?php echo $m['media_type'] === 'screenshot' ? 'fa-crop-simple' : 'fa-camera'; ?>"></i> <?php echo htmlspecialchars(ucfirst($m['media_type'])); ?> · <?php echo htmlspecialchars(tracker_time_ago($m['created_at'])); ?></span>
+                            <button type="button" class="trk-media-del" data-media-delete="<?php echo (int) $m['id']; ?>" title="Delete media"><i class="fas fa-trash"></i></button>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <div class="trk-grid-2">
+        <!-- Location history -->
+        <div class="trk-card">
+            <h3><i class="fas fa-clock-rotate-left"></i> Location History</h3>
+            <div class="trk-table-wrap" style="max-height:360px; overflow-y:auto;">
+                <table class="trk-table">
+                    <thead><tr><th>Time</th><th>Coordinates</th><th>Accuracy</th><th>Provider</th></tr></thead>
+                    <tbody id="trkLocationsBody">
+                    <?php if (! $locations): ?>
+                        <tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No location history yet.</td></tr>
+                    <?php else: ?>
+                        <?php foreach ($locations as $loc): ?>
+                            <tr>
+                                <td><?php echo htmlspecialchars(tracker_format_dt($loc['created_at'])); ?></td>
+                                <td><a href="https://www.google.com/maps?q=<?php echo rawurlencode($loc['lat'] . ',' . $loc['lng']); ?>" target="_blank" rel="noopener" style="color:var(--primary-light); text-decoration:none;"><?php echo number_format((float) $loc['lat'], 5); ?>, <?php echo number_format((float) $loc['lng'], 5); ?></a></td>
+                                <td><?php echo $loc['accuracy'] !== null ? round((float) $loc['accuracy']) . ' m' : '—'; ?></td>
+                                <td><?php echo htmlspecialchars($loc['provider'] ?: '—'); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Command history -->
+        <div class="trk-card">
+            <h3><i class="fas fa-terminal"></i> Command History</h3>
+            <div class="trk-table-wrap" style="max-height:360px; overflow-y:auto;">
+                <table class="trk-table">
+                    <thead><tr><th>Time</th><th>Command</th><th>Status</th><th>Result</th></tr></thead>
+                    <tbody id="trkCommandsBody">
+                    <?php if (! $commands): ?>
+                        <tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No commands sent yet.</td></tr>
+                    <?php else: ?>
+                        <?php foreach ($commands as $c): ?>
+                            <tr>
+                                <td><?php echo htmlspecialchars(tracker_format_dt($c['created_at'])); ?></td>
+                                <td><strong style="color:#fff;"><?php echo htmlspecialchars(tracker_command_label($c['command'])); ?></strong></td>
+                                <td><span class="trk-badge <?php echo htmlspecialchars($c['status']); ?>"><?php echo htmlspecialchars(ucfirst($c['status'])); ?></span></td>
+                                <td class="trk-result-cell"><?php echo htmlspecialchars($c['result'] ?: '—'); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Events -->
+    <div class="trk-card">
+        <h3><i class="fas fa-list-ul"></i> Recent Activity</h3>
+        <div class="trk-table-wrap">
+            <table class="trk-table">
+                <thead><tr><th>Time</th><th>Event</th><th>Details</th><th>IP</th></tr></thead>
+                <tbody id="trkEventsBody">
+                <?php if (! $events): ?>
+                    <tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No activity yet.</td></tr>
+                <?php else: ?>
+                    <?php foreach ($events as $ev): ?>
+                        <tr>
+                            <td><?php echo htmlspecialchars(tracker_format_dt($ev['created_at'])); ?></td>
+                            <td><span class="trk-badge neutral"><?php echo htmlspecialchars($ev['event_type']); ?></span></td>
+                            <td><?php echo htmlspecialchars($ev['message'] ?: '—'); ?></td>
+                            <td class="trk-muted"><?php echo htmlspecialchars($ev['ip_address'] ?: '—'); ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="trk-toast-inline" id="trkToast"></div>
+
+<?php endif; ?>
+</div>
+</div>
+
+<?php if ($device): ?>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+    var ADMIN_URL = <?php echo json_encode(ADMIN_URL); ?>;
+    var DEVICE_ID = <?php echo (int) $deviceId; ?>;
+    var toastEl = document.getElementById('trkToast');
+    var toastTimer = null;
+    function toast(msg, ok) {
+        if (!toastEl) return;
+        toastEl.textContent = msg;
+        toastEl.className = 'trk-toast-inline ' + (ok ? 'ok' : 'err');
+        toastEl.style.display = 'flex';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toastEl.style.display = 'none'; }, 4200);
+    }
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+    function timeAgo(dt) {
+        if (!dt) return 'never';
+        var t = new Date(String(dt).replace(' ', 'T')).getTime();
+        if (isNaN(t)) return dt;
+        var diff = Math.max(0, Math.floor((Date.now() - t) / 1000));
+        if (diff < 60) return diff + 's ago';
+        if (diff < 3600) return Math.floor(diff / 60) + 'm ago';
+        if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+        return Math.floor(diff / 86400) + 'd ago';
+    }
+    function fmtDate(dt) {
+        if (!dt) return '—';
+        var d = new Date(String(dt).replace(' ', 'T'));
+        if (isNaN(d.getTime())) return dt;
+        return d.toLocaleString();
+    }
+
+    // ---- Map ----
+    var map = null, marker = null, circle = null;
+    function initMap() {
+        if (typeof L === 'undefined') return;
+        map = L.map('trackerMap', { zoomControl: true, attributionControl: true }).setView([23.8103, 90.4125], 6);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(map);
+    }
+    function updateMap(device) {
+        var empty = document.getElementById('trackerMapEmpty');
+        var link = document.getElementById('devMapLink');
+        var coordsEl = document.getElementById('devCoords');
+        var timeEl = document.getElementById('devLocTime');
+        if (device.last_lat != null && device.last_lng != null) {
+            var lat = Number(device.last_lat), lng = Number(device.last_lng);
+            if (empty) empty.style.display = 'none';
+            if (coordsEl) coordsEl.textContent = lat.toFixed(6) + ', ' + lng.toFixed(6);
+            if (timeEl) timeEl.textContent = device.last_location_at ? 'Updated ' + timeAgo(device.last_location_at) : '';
+            if (link) {
+                link.href = 'https://www.google.com/maps?q=' + lat + ',' + lng;
+                link.style.display = 'inline-flex';
+            }
+            if (map) {
+                if (!marker) {
+                    marker = L.marker([lat, lng]).addTo(map);
+                    circle = L.circle([lat, lng], { radius: Math.max(15, Number(device.last_accuracy || 25)), color: '#6366f1', fillColor: '#6366f1', fillOpacity: 0.15, weight: 1 }).addTo(map);
+                    map.setView([lat, lng], 15);
+                } else {
+                    marker.setLatLng([lat, lng]);
+                    circle.setLatLng([lat, lng]);
+                    circle.setRadius(Math.max(15, Number(device.last_accuracy || 25)));
+                }
+            }
+        } else {
+            if (empty) empty.style.display = 'flex';
+            if (link) link.style.display = 'none';
+            if (coordsEl) coordsEl.textContent = '—';
+            if (timeEl) timeEl.textContent = '';
+        }
+    }
+
+    // ---- Renderers ----
+    function renderDevice(data) {
+        var d = data.device;
+        if (!d) return;
+        var title = document.getElementById('devTitle');
+        var sub = document.getElementById('devSubtitle');
+        if (title) title.textContent = d.name || 'Android Device';
+        if (sub) sub.textContent = (((d.manufacturer || '') + ' ' + (d.model || '')).trim() || 'Unknown model') + (d.android_version ? ' · Android ' + d.android_version : '');
+        var badge = document.getElementById('devOnlineBadge');
+        if (badge) {
+            badge.className = 'trk-badge ' + (d.online ? 'online' : 'offline');
+            badge.innerHTML = '<span class="trk-dot"></span>' + (d.online ? 'Online' : 'Offline');
+        }
+        var bat = document.getElementById('devBatteryBadge');
+        if (bat) bat.innerHTML = '<i class="fas fa-battery-three-quarters"></i> ' + (d.battery != null ? d.battery + '%' : 'Battery —');
+        var ls = document.getElementById('infoLastSeen');
+        if (ls) ls.textContent = fmtDate(d.last_seen_at);
+        var andr = document.getElementById('infoAndroid');
+        if (andr) andr.textContent = (d.android_version || '—') + (d.sdk_int ? ' (SDK ' + d.sdk_int + ')' : '');
+        var appv = document.getElementById('infoApp');
+        if (appv) appv.textContent = d.app_version || '—';
+        var owner = document.getElementById('infoOwner');
+        if (owner) owner.innerHTML = d.is_device_owner ? '<span class="trk-badge online">Yes</span>' : '<span class="trk-badge offline">No</span>';
+        var adm = document.getElementById('infoAdmin');
+        if (adm) adm.innerHTML = d.is_admin_active ? '<span class="trk-badge online">Active</span>' : '<span class="trk-badge offline">Inactive</span>';
+        updateMap(d);
+
+        // Locations
+        var locBody = document.getElementById('trkLocationsBody');
+        if (locBody) {
+            if (!data.locations || !data.locations.length) {
+                locBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No location history yet.</td></tr>';
+            } else {
+                var lh = '';
+                data.locations.forEach(function (l) {
+                    lh += '<tr><td>' + esc(fmtDate(l.created_at)) + '</td>' +
+                        '<td><a href="https://www.google.com/maps?q=' + encodeURIComponent(l.lat + ',' + l.lng) + '" target="_blank" rel="noopener" style="color:var(--primary-light); text-decoration:none;">' + Number(l.lat).toFixed(5) + ', ' + Number(l.lng).toFixed(5) + '</a></td>' +
+                        '<td>' + (l.accuracy != null ? Math.round(l.accuracy) + ' m' : '—') + '</td>' +
+                        '<td>' + esc(l.provider || '—') + '</td></tr>';
+                });
+                locBody.innerHTML = lh;
+            }
+        }
+
+        // Commands
+        var cmdBody = document.getElementById('trkCommandsBody');
+        if (cmdBody) {
+            if (!data.commands || !data.commands.length) {
+                cmdBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No commands sent yet.</td></tr>';
+            } else {
+                var ch = '';
+                data.commands.forEach(function (c) {
+                    ch += '<tr><td>' + esc(fmtDate(c.created_at)) + '</td>' +
+                        '<td><strong style="color:#fff;">' + esc(c.label || c.command) + '</strong></td>' +
+                        '<td><span class="trk-badge ' + esc(c.status) + '">' + esc(c.status.charAt(0).toUpperCase() + c.status.slice(1)) + '</span></td>' +
+                        '<td class="trk-result-cell">' + esc(c.result || '—') + '</td></tr>';
+                });
+                cmdBody.innerHTML = ch;
+            }
+        }
+
+        // Media
+        var grid = document.getElementById('trkMediaGrid');
+        var countEl = document.getElementById('mediaCount');
+        if (countEl) countEl.textContent = '(' + ((data.media || []).length) + ')';
+        if (grid) {
+            if (!data.media || !data.media.length) {
+                grid.innerHTML = '<div class="trk-empty" style="grid-column:1/-1; padding:1.4rem 0.5rem;"><i class="fas fa-camera"></i>No photos or screenshots yet. Use the camera or screenshot commands above.</div>';
+            } else {
+                var mh = '';
+                data.media.forEach(function (m) {
+                    mh += '<div class="trk-media-item" data-media-id="' + m.id + '">' +
+                        '<a href="' + esc(m.url) + '" target="_blank" rel="noopener"><img src="' + esc(m.url) + '" alt="' + esc(m.media_type) + '" loading="lazy"></a>' +
+                        '<div class="trk-media-meta"><span><i class="fas ' + (m.media_type === 'screenshot' ? 'fa-crop-simple' : 'fa-camera') + '"></i> ' + esc(m.media_type.charAt(0).toUpperCase() + m.media_type.slice(1)) + ' · ' + esc(timeAgo(m.created_at)) + '</span>' +
+                        '<button type="button" class="trk-media-del" data-media-delete="' + m.id + '" title="Delete media"><i class="fas fa-trash"></i></button></div></div>';
+                });
+                grid.innerHTML = mh;
+            }
+        }
+
+        // Events
+        var evBody = document.getElementById('trkEventsBody');
+        if (evBody) {
+            if (!data.events || !data.events.length) {
+                evBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No activity yet.</td></tr>';
+            } else {
+                var eh = '';
+                data.events.forEach(function (ev) {
+                    eh += '<tr><td>' + esc(fmtDate(ev.created_at)) + '</td><td><span class="trk-badge neutral">' + esc(ev.event_type) + '</span></td><td>' + esc(ev.message || '—') + '</td><td class="trk-muted">' + esc(ev.ip_address || '—') + '</td></tr>';
+                });
+                evBody.innerHTML = eh;
+            }
+        }
+    }
+
+    var polling = false;
+    function refreshDevice() {
+        if (polling) return;
+        polling = true;
+        fetch(ADMIN_URL + '/tracker/device/' + DEVICE_ID, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+            .then(function (r) { return r.json(); })
+            .then(function (d) { if (d && d.success) renderDevice(d); })
+            .catch(function () {})
+            .finally(function () { polling = false; });
+    }
+
+    // ---- Commands ----
+    function sendCommand(btn) {
+        var command = btn.getAttribute('data-command');
+        var label = btn.getAttribute('data-label') || command;
+        var confirmText = btn.getAttribute('data-confirm') || '';
+        var payload = { device_id: DEVICE_ID, command: command };
+
+        function doSend(extra) {
+            Object.assign(payload, extra || {});
+            btn.disabled = true;
+            fetch(ADMIN_URL + '/tracker/command', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify(payload)
+            })
+            .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+            .then(function (res) {
+                if (res.j && res.j.success) {
+                    toast(res.j.message || (label + ' queued.'), true);
+                    setTimeout(refreshDevice, 1200);
+                } else {
+                    toast((res.j && res.j.message) || 'Command failed.', false);
+                }
+            })
+            .catch(function () { toast('Network error while sending command.', false); })
+            .finally(function () { btn.disabled = false; });
+        }
+
+        if (command === 'wipe') {
+            if (window.NurDialog && window.NurDialog.prompt) {
+                window.NurDialog.prompt('This will FACTORY RESET the phone and erase all data permanently. Type WIPE to confirm:', '', { title: 'Factory Wipe' })
+                    .then(function (val) {
+                        if (val && String(val).trim().toUpperCase() === 'WIPE') doSend({ confirm: 'WIPE' });
+                        else toast('Wipe cancelled. Confirmation text did not match.', false);
+                    });
+            } else {
+                var v = prompt('This will FACTORY RESET the phone and erase all data permanently. Type WIPE to confirm:');
+                if (v && v.trim().toUpperCase() === 'WIPE') doSend({ confirm: 'WIPE' });
+            }
+            return;
+        }
+        if (confirmText) {
+            if (window.NurDialog && window.NurDialog.confirm) {
+                window.NurDialog.confirm(confirmText, { title: label }).then(function (ok) { if (ok) doSend(); });
+            } else if (confirm(confirmText)) {
+                doSend();
+            }
+            return;
+        }
+        doSend();
+    }
+
+    document.querySelectorAll('.trk-action-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () { sendCommand(btn); });
+    });
+
+    // Media delete (delegated)
+    document.addEventListener('click', function (e) {
+        var del = e.target.closest ? e.target.closest('[data-media-delete]') : null;
+        if (!del) return;
+        var id = del.getAttribute('data-media-delete');
+        function doDel() {
+            fetch(ADMIN_URL + '/tracker/media/' + id + '/delete', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+                .then(function (r) { return r.json(); })
+                .then(function (j) {
+                    if (j && j.success) { toast('Media deleted.', true); refreshDevice(); }
+                    else toast((j && j.message) || 'Delete failed.', false);
+                })
+                .catch(function () { toast('Network error.', false); });
+        }
+        if (window.NurDialog && window.NurDialog.confirm) {
+            window.NurDialog.confirm('Delete this media file?', { title: 'Delete Media' }).then(function (ok) { if (ok) doDel(); });
+        } else if (confirm('Delete this media file?')) {
+            doDel();
+        }
+    });
+
+    var refreshBtn = document.getElementById('trkRefreshDevice');
+    if (refreshBtn) refreshBtn.addEventListener('click', function () { refreshDevice(); toast('Device refreshed.', true); });
+
+    initMap();
+    refreshDevice();
+    setInterval(refreshDevice, 5000);
+})();
+</script>
+<?php endif; ?>
+
+<?php require_once dirname(__DIR__) . '/includes/footer.php'; ?>

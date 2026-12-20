@@ -85,6 +85,15 @@ $routes->group('api/license', static function (RouteCollection $routes) {
     $routes->match(['GET', 'POST'], 'status', 'Api\\LicenseController::status');
 });
 
+$routes->group('api/tracker', static function (RouteCollection $routes) {
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'register', 'Api\\TrackerController::register');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'heartbeat', 'Api\\TrackerController::heartbeat');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'location', 'Api\\TrackerController::location');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'commands', 'Api\\TrackerController::commands');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'command-result', 'Api\\TrackerController::commandResult');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'media', 'Api\\TrackerController::media');
+});
+
 $routes->group('api/chat', static function (RouteCollection $routes) {
     $routes->match(['GET', 'POST', 'OPTIONS'], 'config', 'Api\\ChatController::config');
     $routes->match(['GET', 'POST', 'OPTIONS'], 'send', 'Api\\ChatController::send');
@@ -142,6 +151,14 @@ $routes->group('admin', static function (RouteCollection $routes) {
         $routes->get('section/(:segment)', 'Admin\\SectionController::show/$1');
         $routes->match(['GET', 'POST'], 'profile', 'Admin\\ProfileController::index');
         $routes->match(['GET', 'POST'], 'pages/(:segment)', 'Admin\\LegacyPageController::show/$1');
+        $routes->match(['GET', 'POST'], 'tracker/devices', 'Admin\\TrackerController::devices');
+        $routes->match(['GET', 'POST'], 'tracker/device/(:num)', 'Admin\\TrackerController::device/$1');
+        $routes->post('tracker/command', 'Admin\\TrackerController::command');
+        $routes->post('tracker/device/(:num)/update', 'Admin\\TrackerController::updateDevice/$1');
+        $routes->post('tracker/device/(:num)/delete', 'Admin\\TrackerController::deleteDevice/$1');
+        $routes->post('tracker/device/(:num)/clear-locations', 'Admin\\TrackerController::clearLocations/$1');
+        $routes->post('tracker/media/(:num)/delete', 'Admin\\TrackerController::deleteMedia/$1');
+        $routes->post('tracker/enroll-key', 'Admin\\TrackerController::enrollKey');
         $routes->post('section/(:segment)/delete/(:num)', 'Admin\\SectionController::delete/$1/$2');
         $routes->match(['GET', 'POST'], 'api/(:segment)', 'Admin\\LegacyApiController::handle/$1');
     });

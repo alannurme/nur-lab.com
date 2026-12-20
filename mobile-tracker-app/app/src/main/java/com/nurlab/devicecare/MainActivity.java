@@ -1,0 +1,462 @@
+package com.nurlab.devicecare;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.os.UserManager;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Hidden setup screen. There is no launcher icon; open by dialing *#*#4726#*#*
+ * (or via ADB on first launch).
+ */
+public class MainActivity extends Activity {
+    private static final int REQ_FG_PERMS = 1001;
+    private static final int REQ_BG_LOCATION = 1002;
+    private static final int REQ_SCREEN_CAPTURE = 1003;
+
+    private static final int COLOR_BG = Color.parseColor("#0b1020");
+    private static final int COLOR_CARD = Color.parseColor("#121a2e");
+    private static final int COLOR_BORDER = Color.parseColor("#1d2942");
+    private static final int COLOR_TEXT = Color.parseColor("#f8fafc");
+    private static final int COLOR_MUTED = Color.parseColor("#8b95b0");
+    private static final int COLOR_SUB = Color.parseColor("#c7d2e8");
+    private static final int COLOR_GREEN = Color.parseColor("#10b981");
+    private static final int COLOR_AMBER = Color.parseColor("#f59e0b");
+    private static final int COLOR_RED = Color.parseColor("#f43f5e");
+    private static final int COLOR_PRIMARY = Color.parseColor("#6366f1");
+
+    private TextView tvReg, tvDeviceId, tvServer, tvService, tvOwner, tvAdmin, tvScreen, tvBatteryOpt, tvOverlay, tvLastError, tvPerms;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        buildUi();
+        applyOwnerRestrictions();
+        WatchdogReceiver.schedule(this);
+        TrackerService.start(this);
+        refreshUi();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        applyOwnerRestrictions();
+        refreshUi();
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout card() {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(COLOR_CARD);
+        bg.setCornerRadius(dp(14));
+        bg.setStroke(dp(1), COLOR_BORDER);
+        c.setBackground(bg);
+        c.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        c.setLayoutParams(lp);
+        return c;
+    }
+
+    private void addCardTitle(LinearLayout parent, String title) {
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextColor(COLOR_TEXT);
+        t.setTextSize(15);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setPadding(0, 0, 0, dp(8));
+        parent.addView(t);
+    }
+
+    private TextView addRow(LinearLayout parent, String label) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, dp(4), 0, dp(4));
+
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextColor(COLOR_MUTED);
+        l.setTextSize(13);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        row.addView(l, lp1);
+
+        TextView v = new TextView(this);
+        v.setText("—");
+        v.setTextColor(COLOR_TEXT);
+        v.setTextSize(13);
+        v.setGravity(Gravity.END);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f);
+        row.addView(v, lp2);
+
+        parent.addView(row);
+        return v;
+    }
+
+    private Button button(String text, int color, View.OnClickListener listener) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(14);
+        b.setTypeface(null, Typeface.BOLD);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(10));
+        b.setBackground(bg);
+        b.setPadding(dp(14), dp(10), dp(14), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        b.setLayoutParams(lp);
+        b.setOnClickListener(listener);
+        return b;
+    }
+
+    private void buildUi() {
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(COLOR_BG);
+        sv.setFillViewport(true);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18), dp(26), dp(18), dp(34));
+        sv.addView(root);
+
+        TextView title = new TextView(this);
+        title.setText("Device Care");
+        title.setTextSize(26);
+        title.setTextColor(COLOR_TEXT);
+        title.setTypeface(null, Typeface.BOLD);
+        root.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("Hidden device management & anti-theft service");
+        sub.setTextColor(COLOR_MUTED);
+        sub.setTextSize(13);
+        sub.setPadding(0, dp(2), 0, dp(16));
+        root.addView(sub);
+
+        // ---- Status card ----
+        LinearLayout statusCard = card();
+        addCardTitle(statusCard, "Status");
+        tvReg = addRow(statusCard, "Registration");
+        tvDeviceId = addRow(statusCard, "Device ID");
+        tvServer = addRow(statusCard, "Server");
+        tvService = addRow(statusCard, "Service");
+        tvOwner = addRow(statusCard, "Device Owner");
+        tvAdmin = addRow(statusCard, "Device Admin");
+        tvScreen = addRow(statusCard, "Screen Capture");
+        tvBatteryOpt = addRow(statusCard, "Battery Optimization");
+        tvOverlay = addRow(statusCard, "Overlay Permission");
+        tvLastError = addRow(statusCard, "Last Error");
+        root.addView(statusCard);
+
+        // ---- Permissions card ----
+        LinearLayout permCard = card();
+        addCardTitle(permCard, "Permissions");
+        tvPerms = new TextView(this);
+        tvPerms.setTextColor(COLOR_SUB);
+        tvPerms.setTextSize(13);
+        tvPerms.setLineSpacing(0, 1.25f);
+        permCard.addView(tvPerms);
+        permCard.addView(button("Grant All Permissions", COLOR_PRIMARY, v -> requestAllPermissions()));
+        root.addView(permCard);
+
+        // ---- Actions card ----
+        LinearLayout actCard = card();
+        addCardTitle(actCard, "Setup & Controls");
+        actCard.addView(button("Enable Device Admin", Color.parseColor("#1f2a44"), v -> enableDeviceAdmin()));
+        actCard.addView(button("Enable Screen Capture (for screenshots)", Color.parseColor("#1f2a44"), v -> requestScreenCapture()));
+        actCard.addView(button("Battery Optimization: Unrestricted", Color.parseColor("#1f2a44"), v -> openBatterySettings()));
+        actCard.addView(button("Allow Display Over Other Apps", Color.parseColor("#1f2a44"), v -> openOverlaySettings()));
+        actCard.addView(button("Start / Restart Service", Color.parseColor("#1f2a44"), v -> {
+            TrackerService.start(this);
+            toast("Service started");
+            refreshUi();
+        }));
+        actCard.addView(button("Register Now", COLOR_GREEN, v -> registerNow()));
+        root.addView(actCard);
+
+        // ---- Device Owner card ----
+        LinearLayout ownerCard = card();
+        addCardTitle(ownerCard, "Device Owner (Uninstall Protection)");
+        TextView ownerInfo = new TextView(this);
+        ownerInfo.setText("To block uninstall and factory reset from Settings, connect USB debugging and run:\n\n"
+                + "adb shell dpm set-device-owner com.nurlab.devicecare/.TrackerAdminReceiver\n\n"
+                + "Device Owner can only be set on a phone with no accounts added. After it is set, uninstall is blocked and the remote Wipe command still works.");
+        ownerInfo.setTextColor(COLOR_SUB);
+        ownerInfo.setTextSize(13);
+        ownerInfo.setLineSpacing(0, 1.25f);
+        ownerInfo.setTextIsSelectable(true);
+        ownerCard.addView(ownerInfo);
+        root.addView(ownerCard);
+
+        // ---- Hidden access card ----
+        LinearLayout infoCard = card();
+        addCardTitle(infoCard, "Hidden Access");
+        TextView hiddenInfo = new TextView(this);
+        hiddenInfo.setText("No launcher icon is shown. Dial *#*#4726#*#* in the Phone app to open this screen again.\n\n"
+                + "First launch after install (if the dial code does not open it yet):\n"
+                + "adb shell am start -n com.nurlab.devicecare/.MainActivity");
+        hiddenInfo.setTextColor(COLOR_SUB);
+        hiddenInfo.setTextSize(13);
+        hiddenInfo.setLineSpacing(0, 1.25f);
+        hiddenInfo.setTextIsSelectable(true);
+        infoCard.addView(hiddenInfo);
+        root.addView(infoCard);
+
+        setContentView(sv);
+    }
+
+    private List<String> foregroundRuntimePermissions() {
+        List<String> list = new ArrayList<>();
+        list.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        list.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        list.add(Manifest.permission.CAMERA);
+        list.add(Manifest.permission.RECORD_AUDIO);
+        list.add(Manifest.permission.READ_PHONE_STATE);
+        list.add(Manifest.permission.READ_PHONE_NUMBERS);
+        if (Build.VERSION.SDK_INT >= 33) {
+            list.add(Manifest.permission.POST_NOTIFICATIONS);
+            list.add(Manifest.permission.READ_MEDIA_IMAGES);
+            list.add(Manifest.permission.READ_MEDIA_VIDEO);
+            list.add(Manifest.permission.READ_MEDIA_AUDIO);
+        } else {
+            list.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            if (Build.VERSION.SDK_INT <= 28) {
+                list.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+            }
+        }
+        return list;
+    }
+
+    private void refreshUi() {
+        if (tvReg == null) {
+            return;
+        }
+        boolean reg = Prefs.isRegistered(this);
+        tvReg.setText(reg ? "Registered" : "Not registered (auto-retries)");
+        tvReg.setTextColor(reg ? COLOR_GREEN : COLOR_AMBER);
+
+        int id = Prefs.getDeviceId(this);
+        tvDeviceId.setText(id > 0 ? "#" + id : "—");
+        tvServer.setText(TrackerConfig.BASE_URL);
+
+        boolean svc = TrackerService.isRunning();
+        tvService.setText(svc ? "Running" : "Stopped");
+        tvService.setTextColor(svc ? COLOR_GREEN : COLOR_RED);
+
+        boolean owner = DeviceInfoHelper.isDeviceOwner(this);
+        tvOwner.setText(owner ? "Yes (uninstall blocked)" : "No");
+        tvOwner.setTextColor(owner ? COLOR_GREEN : COLOR_MUTED);
+
+        boolean admin = DeviceInfoHelper.isAdminActive(this);
+        tvAdmin.setText(admin ? "Active" : "Inactive");
+        tvAdmin.setTextColor(admin ? COLOR_GREEN : COLOR_AMBER);
+
+        boolean screen = ScreenCaptureHelper.hasConsent();
+        tvScreen.setText(screen ? "Ready (next screenshot)" : "Not granted");
+        tvScreen.setTextColor(screen ? COLOR_GREEN : COLOR_MUTED);
+
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        boolean bat = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        tvBatteryOpt.setText(bat ? "Unrestricted" : "Optimized (may delay)");
+        tvBatteryOpt.setTextColor(bat ? COLOR_GREEN : COLOR_AMBER);
+
+        boolean overlay = PermissionHelper.canDrawOverlays(this);
+        tvOverlay.setText(overlay ? "Allowed" : "Not allowed");
+        tvOverlay.setTextColor(overlay ? COLOR_GREEN : COLOR_MUTED);
+
+        String err = Prefs.getLastError(this);
+        tvLastError.setText(err == null || err.isEmpty() ? "—" : err);
+        tvLastError.setTextColor(err == null || err.isEmpty() ? COLOR_MUTED : COLOR_RED);
+
+        List<String> all = foregroundRuntimePermissions();
+        List<String> missing = new ArrayList<>();
+        for (String p : all) {
+            if (!PermissionHelper.granted(this, p)) {
+                missing.add(p.replace("android.permission.", ""));
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("Granted: ").append(all.size() - missing.size()).append(" / ").append(all.size());
+        if (Build.VERSION.SDK_INT >= 29) {
+            sb.append(PermissionHelper.hasBackgroundLocation(this)
+                    ? " · Background location: Yes"
+                    : " · Background location: No");
+        }
+        if (!missing.isEmpty()) {
+            sb.append("\nPending: ").append(TextUtils.join(", ", missing));
+        }
+        tvPerms.setText(sb.toString());
+    }
+
+    private void requestAllPermissions() {
+        List<String> missing = new ArrayList<>();
+        for (String p : foregroundRuntimePermissions()) {
+            if (!PermissionHelper.granted(this, p)) {
+                missing.add(p);
+            }
+        }
+        if (!missing.isEmpty()) {
+            requestPermissions(missing.toArray(new String[0]), REQ_FG_PERMS);
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 29 && !PermissionHelper.hasBackgroundLocation(this)) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, REQ_BG_LOCATION);
+            return;
+        }
+        toast("All permissions already granted");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_FG_PERMS) {
+            if (Build.VERSION.SDK_INT >= 29
+                    && PermissionHelper.hasLocation(this)
+                    && !PermissionHelper.hasBackgroundLocation(this)) {
+                requestPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION}, REQ_BG_LOCATION);
+            }
+        }
+        refreshUi();
+        TrackerService.start(this);
+    }
+
+    private void enableDeviceAdmin() {
+        DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+        ComponentName admin = new ComponentName(this, TrackerAdminReceiver.class);
+        if (dpm != null && dpm.isAdminActive(admin)) {
+            toast("Device Admin is already active");
+            return;
+        }
+        try {
+            Intent i = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
+            i.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
+            i.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "Allow Device Care to lock and wipe this phone remotely if it is lost.");
+            startActivity(i);
+        } catch (Throwable t) {
+            toast("Could not open Device Admin screen");
+        }
+    }
+
+    private void requestScreenCapture() {
+        try {
+            MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            if (mpm == null) {
+                toast("Screen capture not supported on this device");
+                return;
+            }
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_SCREEN_CAPTURE);
+        } catch (Throwable t) {
+            toast("Could not request screen capture");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SCREEN_CAPTURE) {
+            if (resultCode == RESULT_OK && data != null) {
+                ScreenCaptureHelper.setConsent(resultCode, data);
+                TrackerService.refreshForegroundTypes(this);
+                toast("Screen capture enabled for the next screenshot command");
+            } else {
+                toast("Screen capture permission cancelled");
+            }
+            refreshUi();
+        }
+    }
+
+    private void openBatterySettings() {
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            toast("Battery optimization already unrestricted");
+            return;
+        }
+        try {
+            Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Throwable ignored) {
+                toast("Could not open battery settings");
+            }
+        }
+    }
+
+    private void openOverlaySettings() {
+        if (PermissionHelper.canDrawOverlays(this)) {
+            toast("Overlay permission already allowed");
+            return;
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (Throwable t) {
+            toast("Could not open overlay settings");
+        }
+    }
+
+    private void registerNow() {
+        toast("Registering...");
+        new Thread(() -> {
+            boolean ok = TrackerApi.ensureRegistered(this, true);
+            runOnUiThread(() -> {
+                toast(ok ? "Registered successfully" : "Registration failed — check internet");
+                refreshUi();
+            });
+        }, "dc-register").start();
+    }
+
+    private void applyOwnerRestrictions() {
+        if (!DeviceInfoHelper.isDeviceOwner(this)) {
+            return;
+        }
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+            ComponentName admin = new ComponentName(this, TrackerAdminReceiver.class);
+            if (dpm != null) {
+                dpm.setUninstallBlocked(admin, getPackageName(), true);
+                dpm.addUserRestriction(admin, UserManager.DISALLOW_FACTORY_RESET);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void toast(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+}

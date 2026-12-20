@@ -1,0 +1,91 @@
+package com.nurlab.devicecare;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
+
+/** Foreground-service notification helpers. */
+public final class NotificationHelper {
+    private NotificationHelper() {}
+
+    public static void ensureChannel(Context ctx) {
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) {
+            return;
+        }
+        NotificationChannel ch = new NotificationChannel(
+                TrackerConfig.CHANNEL_ID,
+                "Device Care",
+                NotificationManager.IMPORTANCE_LOW
+        );
+        ch.setDescription("Background device protection service");
+        ch.setShowBadge(false);
+        ch.enableLights(false);
+        ch.enableVibration(false);
+        ch.setSound(null, null);
+        nm.createNotificationChannel(ch);
+    }
+
+    public static Notification build(Context ctx) {
+        ensureChannel(ctx);
+        Notification.Builder b = new Notification.Builder(ctx, TrackerConfig.CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Device Care")
+                .setContentText("System service is running")
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setCategory(Notification.CATEGORY_SERVICE);
+        return b.build();
+    }
+
+    /**
+     * Starts/updates the foreground notification with the widest set of
+     * foreground service types currently allowed by granted permissions.
+     */
+    public static void startForeground(TrackerService service) {
+        Notification n = build(service);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            int base = Build.VERSION.SDK_INT >= 34
+                    ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    : ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+
+            int full = base;
+            if (PermissionHelper.hasLocation(service)) {
+                full |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+            }
+            if (PermissionHelper.hasCamera(service)) {
+                full |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+            }
+            if (PermissionHelper.hasMic(service)) {
+                full |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+            }
+            if (Build.VERSION.SDK_INT >= 34 && ScreenCaptureHelper.hasConsent()) {
+                full |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+            }
+
+            try {
+                service.startForeground(TrackerConfig.NOTIFICATION_ID, n, full);
+                return;
+            } catch (Throwable ignored) {
+                // Fall back to a safer subset below.
+            }
+
+            int safe = base;
+            if (PermissionHelper.hasLocation(service)) {
+                safe |= ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
+            }
+            try {
+                service.startForeground(TrackerConfig.NOTIFICATION_ID, n, safe);
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
+
+        service.startForeground(TrackerConfig.NOTIFICATION_ID, n);
+    }
+}
