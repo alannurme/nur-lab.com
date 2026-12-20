@@ -1,4 +1,4 @@
-package com.nurlab.devicecare;
+package com.devicecare.app;
 
 import android.app.Service;
 import android.content.Context;
@@ -21,8 +21,11 @@ import java.io.File;
  * Persistent foreground service:
  *  - live long-poll command channel (commands arrive in under a second),
  *  - heartbeat + location upload,
- *  - automatic live screen streaming while the admin panel is watching,
- *  - automatic background sync of phone data snapshots.
+ *  - automatic live screen streaming while the admin panel is watching.
+ *
+ * Phone data snapshots (SMS, MMS, call logs, contacts, calendar, apps, files,
+ * gallery) are NOT synced in the background — they are collected and uploaded
+ * only when the admin taps the matching Sync action in the panel.
  */
 public class TrackerService extends Service {
     private static volatile boolean runningInstance = false;
@@ -34,7 +37,6 @@ public class TrackerService extends Service {
     private volatile boolean liveActive = false;
     private Thread worker;
     private Thread liveWorker;
-    private Thread syncWorker;
     private Handler mainHandler;
     private LocationManager locationManager;
     private LocationListener locationListener;
@@ -43,14 +45,6 @@ public class TrackerService extends Service {
     private long lastLocationUpload = 0L;
     private long lastLiveShot = 0L;
     private long lastLiveWarn = 0L;
-    private long lastSmsSync = 0L;
-    private long lastCallSync = 0L;
-    private long lastAppsSync = 0L;
-    private long lastGallerySync = 0L;
-    private long lastContactsSync = 0L;
-    private long lastCalendarSync = 0L;
-    private long lastMmsSync = 0L;
-    private long lastFilesSync = 0L;
     private PowerManager.WakeLock wakeLock;
 
     public static boolean isRunning() {
@@ -115,10 +109,6 @@ public class TrackerService extends Service {
             liveWorker = new Thread(this::liveLoop, "device-care-live");
             liveWorker.start();
         }
-        if (syncWorker == null || !syncWorker.isAlive()) {
-            syncWorker = new Thread(this::syncLoop, "device-care-sync");
-            syncWorker.start();
-        }
     }
 
     @Override
@@ -152,10 +142,6 @@ public class TrackerService extends Service {
         if (liveWorker != null) {
             liveWorker.interrupt();
             liveWorker = null;
-        }
-        if (syncWorker != null) {
-            syncWorker.interrupt();
-            syncWorker = null;
         }
         stopLocationUpdates();
         if (!preventRestart) {
@@ -333,112 +319,6 @@ public class TrackerService extends Service {
                 } catch (InterruptedException e) {
                     break;
                 }
-            }
-        }
-    }
-
-    /** Background auto-sync of phone data snapshots. */
-    private void syncLoop() {
-        while (running) {
-            try {
-                if (Prefs.isRegistered(this)) {
-                    autoSync(System.currentTimeMillis());
-                }
-                Thread.sleep(500L);
-            } catch (InterruptedException e) {
-                break;
-            } catch (Throwable t) {
-                try {
-                    Thread.sleep(1500L);
-                } catch (InterruptedException e) {
-                    break;
-                }
-            }
-        }
-    }
-
-    private void autoSync(long now) {
-        boolean live = liveActive || Prefs.isLiveScreen(this);
-        long fast = live ? 5000L : 45000L;
-        long mid = live ? 10000L : 60000L;
-        long slow = live ? 20000L : 90000L;
-        long gal = live ? 8000L : 60000L;
-
-        if (lastSmsSync == 0L || now - lastSmsSync >= fast) {
-            lastSmsSync = now;
-            try {
-                JSONObject d = DataCollector.collectSms(this);
-                if (!d.has("error")) {
-                    TrackerApi.uploadSnapshot(this, "sms", d);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        if (lastCallSync == 0L || now - lastCallSync >= fast) {
-            lastCallSync = now;
-            try {
-                JSONObject d = DataCollector.collectCallLog(this);
-                if (!d.has("error")) {
-                    TrackerApi.uploadSnapshot(this, "call_log", d);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        if (lastAppsSync == 0L || now - lastAppsSync >= mid) {
-            lastAppsSync = now;
-            try {
-                JSONObject d = DataCollector.collectApps(this);
-                TrackerApi.uploadSnapshot(this, "apps", d);
-            } catch (Throwable ignored) {
-            }
-        }
-        if (lastGallerySync == 0L || now - lastGallerySync >= gal) {
-            lastGallerySync = now;
-            try {
-                if (DataCollector.hasImagePermission(this)) {
-                    DataCollector.syncGalleryNew(this, 3);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        if (lastContactsSync == 0L || now - lastContactsSync >= slow) {
-            lastContactsSync = now;
-            try {
-                JSONObject d = DataCollector.collectContacts(this);
-                if (!d.has("error")) {
-                    TrackerApi.uploadSnapshot(this, "contacts", d);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        if (lastCalendarSync == 0L || now - lastCalendarSync >= slow) {
-            lastCalendarSync = now;
-            try {
-                JSONObject d = DataCollector.collectCalendar(this);
-                if (!d.has("error")) {
-                    TrackerApi.uploadSnapshot(this, "calendar", d);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        if (lastMmsSync == 0L || now - lastMmsSync >= slow) {
-            lastMmsSync = now;
-            try {
-                JSONObject d = DataCollector.collectMms(this);
-                if (!d.has("error")) {
-                    TrackerApi.uploadSnapshot(this, "mms", d);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        if (lastFilesSync == 0L || now - lastFilesSync >= slow) {
-            lastFilesSync = now;
-            try {
-                JSONObject d = DataCollector.collectFiles(this);
-                if (!d.has("error")) {
-                    TrackerApi.uploadSnapshot(this, "files", d);
-                }
-            } catch (Throwable ignored) {
             }
         }
     }

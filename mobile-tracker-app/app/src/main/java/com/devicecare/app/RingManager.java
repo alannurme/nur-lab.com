@@ -1,4 +1,4 @@
-package com.nurlab.devicecare;
+package com.devicecare.app;
 
 import android.content.Context;
 import android.media.AudioAttributes;

@@ -1,4 +1,4 @@
-package com.nurlab.devicecare;
+package com.devicecare.app;
 
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;

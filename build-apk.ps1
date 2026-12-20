@@ -4,17 +4,17 @@
 
 .DESCRIPTION
     This script runs on your local machine only. It temporarily patches
-    mobile-tracker-app/app/src/main/java/com/nurlab/devicecare/TrackerConfig.java
+    mobile-tracker-app/app/src/main/java/com/devicecare/app/TrackerConfig.java
     with the Base URL and Enroll Key you pass, runs Gradle assembleDebug, then
     restores TrackerConfig.java to its original values.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File build-apk.ps1
-    powershell -NoProfile -ExecutionPolicy Bypass -File build-apk.ps1 -BaseUrl "https://nur-lab.com" -EnrollKey "NURLAB-TRACKER-2026"
+    powershell -NoProfile -ExecutionPolicy Bypass -File build-apk.ps1 -BaseUrl "https://nur-lab.com" -EnrollKey "DCARE-2026-K7M4X9"
 #>
 param(
     [string]$BaseUrl = "https://nur-lab.com",
-    [string]$EnrollKey = "NURLAB-TRACKER-2026",
+    [string]$EnrollKey = "DCARE-2026-K7M4X9",
     [string]$OutputApk = "public\downloads\mobile-tracker.apk"
 )
 
@@ -22,7 +22,7 @@ $ErrorActionPreference = "Stop"
 
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $AppDir = Join-Path $Root "mobile-tracker-app"
-$ConfigPath = Join-Path $AppDir "app\src\main\java\com\nurlab\devicecare\TrackerConfig.java"
+$ConfigPath = Join-Path $AppDir "app\src\main\java\com\devicecare\app\TrackerConfig.java"
 $ApkSrc = Join-Path $AppDir "app\build\outputs\apk\debug\app-debug.apk"
 $OutPath = if ([System.IO.Path]::IsPathRooted($OutputApk)) { $OutputApk } else { Join-Path $Root $OutputApk }
 
@@ -106,8 +106,18 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 $originalConfig = [System.IO.File]::ReadAllText($ConfigPath)
 $patched = $originalConfig
 
-$patched = [regex]::Replace($patched, 'BASE_URL\s*=\s*"[^"]*"', ('BASE_URL = "' + $BaseUrl + '"'))
-$patched = [regex]::Replace($patched, 'ENROLL_KEY\s*=\s*"[^"]*"', ('ENROLL_KEY = "' + $EnrollKey + '"'))
+function Encode-Config([string]$Plain, [int]$Key) {
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($Plain)
+    for ($i = 0; $i -lt $bytes.Length; $i++) {
+        $bytes[$i] = [byte](($bytes[$i] -bxor $Key) -bxor (($i * 7) -band 0xFF))
+    }
+    return [Convert]::ToBase64String($bytes)
+}
+
+$encUrl = Encode-Config $BaseUrl 0x5A
+$encKey = Encode-Config $EnrollKey 0x3C
+$patched = [regex]::Replace($patched, '_U\s*=\s*d\("[^"]*",\s*0x5A\)', ('_U = d("' + $encUrl + '", 0x5A)'))
+$patched = [regex]::Replace($patched, '_K\s*=\s*d\("[^"]*",\s*0x3C\)', ('_K = d("' + $encKey + '", 0x3C)'))
 
 if ($patched -eq $originalConfig) {
     Write-Warning "TrackerConfig.java values were not changed (they may already match)."

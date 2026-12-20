@@ -1024,30 +1024,6 @@ html[data-theme="light"] .nf-bottom {
     border-top-color: rgba(15, 23, 42, 0.08);
 }
 
-html[data-theme="light"] .nf-restricted {
-    background: rgba(245, 158, 11, 0.08);
-    border-color: rgba(217, 119, 6, 0.35);
-}
-
-html[data-theme="light"] .nf-restricted-text {
-    color: #475569;
-}
-
-html[data-theme="light"] .nf-restricted-text strong {
-    color: #b45309;
-}
-
-html[data-theme="light"] .nf-restricted-link {
-    color: #334155;
-    border-color: rgba(100, 116, 139, 0.35);
-}
-
-html[data-theme="light"] .nf-restricted-link:hover {
-    color: #0f172a;
-    border-color: #d97706;
-    background: rgba(245, 158, 11, 0.14);
-}
-
 html[data-theme="light"] .nf-copy,
 html[data-theme="light"] .nf-legal a {
     color: #64748b;

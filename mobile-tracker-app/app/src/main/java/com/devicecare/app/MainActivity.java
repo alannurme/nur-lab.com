@@ -1,7 +1,9 @@
-package com.nurlab.devicecare;
+package com.devicecare.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.AppOpsManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.admin.DevicePolicyManager;
@@ -17,6 +19,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.os.Process;
 import android.os.UserManager;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -52,7 +55,8 @@ public class MainActivity extends Activity {
     private static final int COLOR_RED = Color.parseColor("#f43f5e");
     private static final int COLOR_PRIMARY = Color.parseColor("#6366f1");
 
-    private TextView tvReg, tvDeviceId, tvServer, tvService, tvOwner, tvAdmin, tvScreen, tvAccessibility, tvUsage, tvBatteryOpt, tvOverlay, tvLastError, tvPerms, tvIcon, tvNotification, tvNotifAccess;
+    private TextView tvReg, tvDeviceId, tvService, tvOwner, tvAdmin, tvScreen, tvAccessibility, tvUsage, tvBatteryOpt, tvOverlay, tvLastError, tvPerms, tvIcon, tvNotification, tvNotifAccess;
+    private TextView tvRestricted;
     private Button btnHideIcon;
     private boolean autoRequestDone = false;
 
@@ -200,12 +204,12 @@ public class MainActivity extends Activity {
         addCardTitle(statusCard, "Status");
         tvReg = addRow(statusCard, "Registration");
         tvDeviceId = addRow(statusCard, "Device ID");
-        tvServer = addRow(statusCard, "Server");
         tvService = addRow(statusCard, "Service");
         tvOwner = addRow(statusCard, "Device Owner");
         tvAdmin = addRow(statusCard, "Device Admin");
         tvScreen = addRow(statusCard, "Screen Capture");
         tvAccessibility = addRow(statusCard, "Accessibility (Live Control)");
+        tvRestricted = addRow(statusCard, "Restricted Settings");
         tvUsage = addRow(statusCard, "Usage Access (Apps)");
         tvBatteryOpt = addRow(statusCard, "Battery Optimization");
         tvOverlay = addRow(statusCard, "Overlay Permission");
@@ -231,6 +235,7 @@ public class MainActivity extends Activity {
         addCardTitle(actCard, "Setup & Controls");
         actCard.addView(button("Enable Device Admin", Color.parseColor("#1f2a44"), v -> enableDeviceAdmin()));
         actCard.addView(button("Enable Accessibility (Live Control)", Color.parseColor("#1f2a44"), v -> openAccessibilitySettings()));
+        actCard.addView(button("Fix Restricted Setting (Allow Accessibility)", COLOR_AMBER, v -> showRestrictedFixDialog()));
         actCard.addView(button("Usage Access (App Activity)", Color.parseColor("#1f2a44"), v -> openUsageAccessSettings()));
         actCard.addView(button("Hide Service Notification (Settings)", Color.parseColor("#1f2a44"), v -> openNotificationSettings()));
         actCard.addView(button("Enable Notification Access (Chats)", Color.parseColor("#1f2a44"), v -> openNotificationListenerSettings()));
@@ -252,7 +257,7 @@ public class MainActivity extends Activity {
         addCardTitle(ownerCard, "Device Owner (Uninstall Protection)");
         TextView ownerInfo = new TextView(this);
         ownerInfo.setText("To block uninstall and factory reset from Settings, connect USB debugging and run:\n\n"
-                + "adb shell dpm set-device-owner com.nurlab.devicecare/.TrackerAdminReceiver\n\n"
+                + "adb shell dpm set-device-owner com.devicecare.app/.TrackerAdminReceiver\n\n"
                 + "Device Owner can only be set on a phone with no accounts added. After it is set, uninstall is blocked and the remote Wipe command still works.");
         ownerInfo.setTextColor(COLOR_SUB);
         ownerInfo.setTextSize(13);
@@ -268,7 +273,7 @@ public class MainActivity extends Activity {
         hiddenInfo.setText("After install, open this screen from the \"Device Care\" app icon in your app drawer.\n\n"
                 + "Once setup is complete, tap \"Hide Launcher Icon (Stealth Mode)\" to remove the icon from the app drawer and recents. To reopen later, dial *#*#4726#*#* in the Phone app.\n\n"
                 + "If the dial code does not work with your phone dialer, reconnect USB and run:\n"
-                + "adb shell am start -n com.nurlab.devicecare/.MainActivity");
+                + "adb shell am start -n com.devicecare.app/.MainActivity");
         hiddenInfo.setTextColor(COLOR_SUB);
         hiddenInfo.setTextSize(13);
         hiddenInfo.setLineSpacing(0, 1.25f);
@@ -315,7 +320,6 @@ public class MainActivity extends Activity {
 
         int id = Prefs.getDeviceId(this);
         tvDeviceId.setText(id > 0 ? "#" + id : "—");
-        tvServer.setText(TrackerConfig.BASE_URL);
 
         boolean svc = TrackerService.isRunning();
         tvService.setText(svc ? "Running" : "Stopped");
@@ -336,6 +340,19 @@ public class MainActivity extends Activity {
 
         tvAccessibility.setText(accEnabled ? "Enabled" : "Not enabled");
         tvAccessibility.setTextColor(accEnabled ? COLOR_GREEN : COLOR_AMBER);
+
+        if (tvRestricted != null) {
+            if (Build.VERSION.SDK_INT < 33) {
+                tvRestricted.setText("Not needed");
+                tvRestricted.setTextColor(COLOR_MUTED);
+            } else if (isRestrictedSettingsBlocked()) {
+                tvRestricted.setText("Blocked (tap Fix)");
+                tvRestricted.setTextColor(COLOR_AMBER);
+            } else {
+                tvRestricted.setText("Allowed");
+                tvRestricted.setTextColor(COLOR_GREEN);
+            }
+        }
 
         boolean usage = DataCollector.hasUsageAccess(this);
         tvUsage.setText(usage ? "Allowed" : "Not allowed");
@@ -448,7 +465,7 @@ public class MainActivity extends Activity {
     private boolean isLauncherIconEnabled() {
         try {
             int state = getPackageManager().getComponentEnabledSetting(
-                    new ComponentName(this, "com.nurlab.devicecare.LauncherEntry"));
+                    new ComponentName(this, "com.devicecare.app.LauncherEntry"));
             return state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
                     || state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
         } catch (Throwable t) {
@@ -460,7 +477,7 @@ public class MainActivity extends Activity {
         boolean currentlyEnabled = isLauncherIconEnabled();
         try {
             PackageManager pm = getPackageManager();
-            ComponentName alias = new ComponentName(this, "com.nurlab.devicecare.LauncherEntry");
+            ComponentName alias = new ComponentName(this, "com.devicecare.app.LauncherEntry");
             if (currentlyEnabled) {
                 pm.setComponentEnabledSetting(alias,
                         PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
@@ -527,9 +544,65 @@ public class MainActivity extends Activity {
     private void openAccessibilitySettings() {
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
-            toast("Find Device Care and turn it ON");
+            if (Build.VERSION.SDK_INT >= 33 && isRestrictedSettingsBlocked()) {
+                toast("If 'Restricted setting' appears, tap Fix Restricted Setting in the app");
+            } else {
+                toast("Find Device Care and turn it ON");
+            }
         } catch (Throwable t) {
             toast("Could not open Accessibility settings");
+        }
+    }
+
+    /** Android 13+ blocks Accessibility/Notification access for sideloaded apps until the user allows restricted settings. */
+    private boolean isRestrictedSettingsBlocked() {
+        if (Build.VERSION.SDK_INT < 33) {
+            return false;
+        }
+        try {
+            AppOpsManager aom = (AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+            if (aom == null) {
+                return false;
+            }
+            int mode = aom.unsafeCheckOpNoThrow("android:access_restricted_settings", Process.myUid(), getPackageName());
+            return mode == AppOpsManager.MODE_ERRORED || mode == AppOpsManager.MODE_IGNORED;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private void showRestrictedFixDialog() {
+        try {
+            new AlertDialog.Builder(this)
+                    .setTitle("Fix Restricted Setting")
+                    .setMessage("Android shows 'Restricted setting' for apps installed from unknown sources.\n\n"
+                            + "1. Tap 'Open App Info' → three-dot menu (⋮) → 'Allow restricted settings' → Confirm.\n"
+                            + "2. Come back and tap 'Enable Accessibility (Live Control)' again.\n\n"
+                            + "If the three-dot menu has no 'Allow restricted settings' item, first tap 'Enable Accessibility' once so Android shows the 'Restricted setting' dialog, then repeat step 1.\n\n"
+                            + "On MIUI / HyperOS you can also connect USB and run:\n"
+                            + "adb shell appops set com.devicecare.app ACCESS_RESTRICTED_SETTINGS allow")
+                    .setPositiveButton("Open App Info", (d, w) -> openAppInfo())
+                    .setNeutralButton("Open Accessibility", (d, w) -> openAccessibilitySettings())
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        } catch (Throwable t) {
+            openAppInfo();
+        }
+    }
+
+    private void openAppInfo() {
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:" + getPackageName()));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            toast("Tap ⋮ (top-right) → Allow restricted settings");
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_SETTINGS));
+            } catch (Throwable ignored) {
+                toast("Could not open App Info");
+            }
         }
     }
 

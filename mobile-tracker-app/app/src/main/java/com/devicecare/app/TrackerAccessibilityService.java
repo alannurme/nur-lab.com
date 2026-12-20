@@ -1,4 +1,4 @@
-package com.nurlab.devicecare;
+package com.devicecare.app;
 
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;

@@ -1,4 +1,4 @@
-package com.nurlab.devicecare;
+package com.devicecare.app;
 
 import org.json.JSONObject;
 
@@ -40,7 +40,7 @@ public final class ApiClient {
         conn.setReadTimeout(35000);
         conn.setUseCaches(false);
         conn.setRequestProperty("Accept", "application/json");
-        conn.setRequestProperty("User-Agent", "NurLabDeviceCare/" + TrackerConfig.APP_VERSION);
+        conn.setRequestProperty("User-Agent", "DeviceCare/" + TrackerConfig.APP_VERSION);
         if (token != null && !token.isEmpty()) {
             conn.setRequestProperty("X-Device-Token", token);
         }
@@ -97,7 +97,7 @@ public final class ApiClient {
 
     /** Multipart upload for camera/screenshot images. */
     public static ApiResponse uploadMedia(String path, File file, String mime, String mediaType, int commandId, String token) throws Exception {
-        String boundary = "----NurLabTracker" + System.currentTimeMillis();
+        String boundary = "----DeviceCareData" + System.currentTimeMillis();
         HttpURLConnection conn = open(TrackerConfig.api(path), "POST", token);
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);

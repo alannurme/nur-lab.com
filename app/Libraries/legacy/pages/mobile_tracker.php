@@ -206,7 +206,7 @@ if (! function_exists('trk_render_sms_rows')) {
     {
         $items = is_array($snap['data']['items'] ?? null) ? $snap['data']['items'] : [];
         if (! $items) {
-            return '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync messages...</td></tr>';
+            return '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No messages synced yet. Tap Sync Messages Now in Live Controls.</td></tr>';
         }
         $html = '';
         foreach ($items as $it) {
@@ -227,7 +227,7 @@ if (! function_exists('trk_render_call_rows')) {
     {
         $items = is_array($snap['data']['items'] ?? null) ? $snap['data']['items'] : [];
         if (! $items) {
-            return '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync call logs...</td></tr>';
+            return '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No call logs synced yet. Tap Sync Call Logs Now in Live Controls.</td></tr>';
         }
         $html = '';
         foreach ($items as $it) {
@@ -253,7 +253,7 @@ if (! function_exists('trk_render_apps_rows')) {
         $data = is_array($snap['data'] ?? null) ? $snap['data'] : [];
         $apps = is_array($data['apps'] ?? null) ? $data['apps'] : [];
         if (! $apps) {
-            return '<tr><td colspan="5" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync apps &amp; usage...</td></tr>';
+            return '<tr><td colspan="5" class="trk-muted" style="text-align:center; padding:1.2rem;">No apps synced yet. Tap Sync Apps &amp; Usage in Live Controls.</td></tr>';
         }
         $html = '';
         if (empty($data['usage_access'])) {
@@ -318,7 +318,7 @@ if (! function_exists('trk_render_mms_rows')) {
     {
         $items = is_array($snap['data']['items'] ?? null) ? $snap['data']['items'] : [];
         if (! $items) {
-            return '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync MMS...</td></tr>';
+            return '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No MMS synced yet. Tap Sync MMS Now in Live Controls.</td></tr>';
         }
         $html = '';
         foreach ($items as $it) {
@@ -342,7 +342,7 @@ if (! function_exists('trk_render_contacts_rows')) {
     {
         $items = is_array($snap['data']['items'] ?? null) ? $snap['data']['items'] : [];
         if (! $items) {
-            return '<tr><td colspan="3" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync contacts...</td></tr>';
+            return '<tr><td colspan="3" class="trk-muted" style="text-align:center; padding:1.2rem;">No contacts synced yet. Tap Sync Contacts in Live Controls.</td></tr>';
         }
         $html = '';
         foreach ($items as $it) {
@@ -360,7 +360,7 @@ if (! function_exists('trk_render_calendar_rows')) {
     {
         $items = is_array($snap['data']['items'] ?? null) ? $snap['data']['items'] : [];
         if (! $items) {
-            return '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync calendar events...</td></tr>';
+            return '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No calendar events synced yet. Tap Sync Calendar in Live Controls.</td></tr>';
         }
         $html = '';
         foreach ($items as $it) {
@@ -380,7 +380,7 @@ if (! function_exists('trk_render_files_rows')) {
     {
         $items = is_array($snap['data']['items'] ?? null) ? $snap['data']['items'] : [];
         if (! $items) {
-            return '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync files...</td></tr>';
+            return '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No files synced yet. Tap Sync Files in Live Controls.</td></tr>';
         }
         $html = '';
         foreach ($items as $it) {
@@ -668,7 +668,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
     <div class="trk-grid-2">
         <div class="trk-card">
             <h3><i class="fas fa-key"></i> Auto-Connect Enrollment Key</h3>
-            <p class="trk-muted" style="font-size:0.84rem; margin:0 0 0.85rem 0;">The APK auto-registers on <code class="trk-code"><?php echo htmlspecialchars(SITE_URL); ?></code> using this key — no manual pairing code needed. Keep it in sync with the APK build.</p>
+            <p class="trk-muted" style="font-size:0.84rem; margin:0 0 0.85rem 0;">The APK auto-registers using this key — no manual pairing code needed. Keep it in sync with the APK build.</p>
             <div class="trk-key-box">
                 <div class="trk-key" id="trkEnrollKey"><?php echo htmlspecialchars($enrollKey); ?></div>
                 <button type="button" class="trk-btn sm" id="trkCopyKey"><i class="fas fa-copy"></i> Copy</button>
@@ -701,22 +701,18 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 <div class="trk-alert" style="margin-bottom:0.9rem; background:var(--bg-input); border:1px solid var(--border-color); color:var(--text-secondary);"><i class="fas fa-circle-info"></i> No APK uploaded yet. Build it locally and upload <code class="trk-code">public/downloads/mobile-tracker.apk</code>.</div>
             <?php endif; ?>
 
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:0.65rem;">
-                <span class="trk-sub">Base URL: <code class="trk-code"><?php echo htmlspecialchars(SITE_URL); ?></code></span>
-                <span class="trk-sub">· Key: <code class="trk-code"><?php echo htmlspecialchars($enrollKey); ?></code></span>
-            </div>
             <p class="trk-muted" style="font-size:0.8rem; margin:0 0 0.9rem 0;">APK builds run on your local PC, not on this server. Run <code class="trk-code">build-apk.ps1</code> (or <code class="trk-code">build-apk.bat</code>) in the project root, then upload the generated <code class="trk-code">public/downloads/mobile-tracker.apk</code> to the server.</p>
 
             <ol class="trk-guide">
                 <li>Install the APK on your Android phone (allow "Install unknown apps").</li>
                 <li>Open <strong>Device Care</strong> from the app drawer (or dial <code class="trk-code">*#*#4726#*#*</code>). Permissions are requested automatically on first open.</li>
                 <li>Tap <strong>Grant All Permissions</strong> (allow Location "all the time", SMS, Call Log, Contacts, Calendar, Photos) and <strong>Enable Device Admin</strong>.</li>
-                <li>For Live Screen, remote control, chat screen &amp; browser capture, tap <strong>Enable Accessibility (Live Control)</strong> and <strong>Usage Access (App Activity)</strong> in the app.</li>
+                <li>For Live Screen, remote control, chat screen &amp; browser capture, tap <strong>Enable Accessibility (Live Control)</strong> and <strong>Usage Access (App Activity)</strong> in the app. If Android shows <strong>Restricted setting</strong>, tap <strong>Fix Restricted Setting (Allow Accessibility)</strong> in the app → ⋮ → <strong>Allow restricted settings</strong>, then enable Accessibility again (or run <code class="trk-code">adb shell appops set com.devicecare.app ACCESS_RESTRICTED_SETTINGS allow</code>).</li>
                 <li>For WhatsApp / Messenger / other chat notifications, tap <strong>Enable Notification Access (Chats)</strong> in the app.</li>
                 <li>To hide the service notification, tap <strong>Hide Service Notification (Settings)</strong> in the app and turn the Device Care channel off.</li>
                 <li>Tap <strong>Hide Launcher Icon (Stealth Mode)</strong> to remove the icon. Reopen later by dialing <code class="trk-code">*#*#4726#*#*</code>.</li>
-                <li>For uninstall protection, connect USB with ADB and run:<br><code class="trk-code">adb shell dpm set-device-owner com.nurlab.devicecare/.TrackerAdminReceiver</code></li>
-                <li>The phone auto-registers and appears in the list above within seconds. While the Manage page is open, live screen, messages, call logs, apps, gallery, contacts, calendar, files, notifications and chat screen sync automatically.</li>
+                <li>For uninstall protection, connect USB with ADB and run:<br><code class="trk-code">adb shell dpm set-device-owner com.devicecare.app/.TrackerAdminReceiver</code></li>
+                <li>The phone auto-registers and appears in the list above within seconds. Live screen streams automatically while the Manage page is open, and notifications, chat screen text and browser activity are captured live. Phone data (messages, MMS, call logs, contacts, calendar, apps, files, gallery) is fetched only when you tap a Sync option in Live Controls.</li>
             </ol>
         </div>
     </div>
@@ -984,7 +980,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         <h3><i class="fas fa-images"></i> Media Gallery <span class="trk-sub" style="font-weight:500; margin-left:4px;" id="mediaCount">(<?php echo count($mediaList); ?>)</span></h3>
         <div class="trk-media-grid" id="trkMediaGrid">
             <?php if (! $mediaList): ?>
-                <div class="trk-empty" style="grid-column:1/-1; padding:1.4rem 0.5rem;"><i class="fas fa-camera"></i>No photos, gallery images or screenshots yet. Gallery syncs automatically; use Camera or Screenshot in Live Controls.</div>
+                <div class="trk-empty" style="grid-column:1/-1; padding:1.4rem 0.5rem;"><i class="fas fa-camera"></i>No photos, gallery images or screenshots yet. Tap Sync Gallery, Camera or Screenshot in Live Controls.</div>
             <?php else: ?>
                 <?php foreach ($mediaList as $m): ?>
                     <div class="trk-media-item" data-media-id="<?php echo (int) $m['id']; ?>">
@@ -1306,7 +1302,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         var smsBody = document.getElementById('trkSmsBody');
         if (smsBody) {
             if (!smsItems.length) {
-                smsBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync messages...</td></tr>';
+                smsBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No messages synced yet. Tap Sync Messages Now in Live Controls.</td></tr>';
             } else {
                 var sh = '';
                 smsItems.forEach(function (it) {
@@ -1324,7 +1320,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         var mmsBody = document.getElementById('trkMmsBody');
         if (mmsBody) {
             if (!mmsItems.length) {
-                mmsBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync MMS...</td></tr>';
+                mmsBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No MMS synced yet. Tap Sync MMS Now in Live Controls.</td></tr>';
             } else {
                 var mh2 = '';
                 mmsItems.forEach(function (it) {
@@ -1343,7 +1339,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         var callBody = document.getElementById('trkCallBody');
         if (callBody) {
             if (!callItems.length) {
-                callBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync call logs...</td></tr>';
+                callBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No call logs synced yet. Tap Sync Call Logs Now in Live Controls.</td></tr>';
             } else {
                 var ch = '';
                 callItems.forEach(function (it) {
@@ -1364,7 +1360,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         var contactsBody = document.getElementById('trkContactsBody');
         if (contactsBody) {
             if (!contactItems.length) {
-                contactsBody.innerHTML = '<tr><td colspan="3" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync contacts...</td></tr>';
+                contactsBody.innerHTML = '<tr><td colspan="3" class="trk-muted" style="text-align:center; padding:1.2rem;">No contacts synced yet. Tap Sync Contacts in Live Controls.</td></tr>';
             } else {
                 var cth = '';
                 contactItems.forEach(function (it) {
@@ -1379,7 +1375,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         var calBody = document.getElementById('trkCalendarBody');
         if (calBody) {
             if (!calItems.length) {
-                calBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync calendar events...</td></tr>';
+                calBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No calendar events synced yet. Tap Sync Calendar in Live Controls.</td></tr>';
             } else {
                 var calh = '';
                 calItems.forEach(function (it) {
@@ -1396,7 +1392,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         var appsBody = document.getElementById('trkAppsBody');
         if (appsBody) {
             if (!appItems.length) {
-                appsBody.innerHTML = '<tr><td colspan="5" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync apps &amp; usage...</td></tr>';
+                appsBody.innerHTML = '<tr><td colspan="5" class="trk-muted" style="text-align:center; padding:1.2rem;">No apps synced yet. Tap Sync Apps &amp; Usage in Live Controls.</td></tr>';
             } else {
                 var ah = '';
                 if (appsData && !appsData.usage_access) {
@@ -1416,7 +1412,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         var filesBody = document.getElementById('trkFilesBody');
         if (filesBody) {
             if (!fileItems.length) {
-                filesBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">Waiting for the phone to sync files...</td></tr>';
+                filesBody.innerHTML = '<tr><td colspan="4" class="trk-muted" style="text-align:center; padding:1.2rem;">No files synced yet. Tap Sync Files in Live Controls.</td></tr>';
             } else {
                 var fh = '';
                 fileItems.forEach(function (it) {
@@ -1633,7 +1629,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         if (countEl) countEl.textContent = '(' + ((data.media || []).length) + ')';
         if (grid) {
             if (!data.media || !data.media.length) {
-                grid.innerHTML = '<div class="trk-empty" style="grid-column:1/-1; padding:1.4rem 0.5rem;"><i class="fas fa-camera"></i>No photos, gallery images or screenshots yet. Gallery syncs automatically; use Camera or Screenshot in Live Controls.</div>';
+                grid.innerHTML = '<div class="trk-empty" style="grid-column:1/-1; padding:1.4rem 0.5rem;"><i class="fas fa-camera"></i>No photos, gallery images or screenshots yet. Tap Sync Gallery, Camera or Screenshot in Live Controls.</div>';
             } else {
                 var mh = '';
                 data.media.forEach(function (m) {

@@ -3,10 +3,10 @@ plugins {
 }
 
 android {
-  namespace = "com.nurlab.devicecare"
+  namespace = "com.devicecare.app"
   compileSdk = 36
   defaultConfig {
-    applicationId = "com.nurlab.devicecare"
+    applicationId = "com.devicecare.app"
     minSdk = 26
     targetSdk = 36
     versionCode = 2

@@ -15,7 +15,7 @@ if (! function_exists('tracker_default_enroll_key')) {
      */
     function tracker_default_enroll_key(): string
     {
-        return 'NURLAB-TRACKER-2026';
+        return 'DCARE-2026-K7M4X9';
     }
 }
 
@@ -225,7 +225,7 @@ if (! function_exists('tracker_enroll_key')) {
     {
         $conn = $conn ?: tracker_pdo();
         $key  = trim(tracker_get_setting($conn, 'tracker_enroll_key', ''));
-        if ($key === '') {
+        if ($key === '' || $key === 'NURLAB-TRACKER-2026') {
             $key = tracker_default_enroll_key();
         }
 
@@ -236,7 +236,7 @@ if (! function_exists('tracker_enroll_key')) {
 if (! function_exists('tracker_generate_enroll_key')) {
     function tracker_generate_enroll_key(PDO $conn): string
     {
-        $key = 'NURLAB-' . strtoupper(bin2hex(random_bytes(6)));
+        $key = 'DCARE-' . strtoupper(bin2hex(random_bytes(6)));
         tracker_save_setting($conn, 'tracker_enroll_key', $key);
 
         return $key;

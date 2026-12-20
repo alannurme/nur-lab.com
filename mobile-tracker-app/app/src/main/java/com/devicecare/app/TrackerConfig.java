@@ -1,14 +1,19 @@
-package com.nurlab.devicecare;
+package com.devicecare.app;
+
+import android.util.Base64;
 
 /**
- * Central configuration for the Device Care (Mobile Tracker) app.
- * Keep ENROLL_KEY in sync with tracker_default_enroll_key() on the server.
+ * Central configuration for the Device Care app.
+ * Values are stored encoded so server/brand details are not plain strings in the APK.
  */
 public final class TrackerConfig {
     private TrackerConfig() {}
 
-    public static final String BASE_URL = "https://nur-lab.com";
-    public static final String ENROLL_KEY = "NURLAB-TRACKER-2026";
+    private static final String _U = d("MikgPzVDX0QMEG46YmBaHUlCSQ==", 0x5A);
+    private static final String _K = d("eHhze2UyJD02NVc6XypqDXU=", 0x3C);
+
+    public static final String BASE_URL = _U;
+    public static final String ENROLL_KEY = _K;
     public static final String APP_VERSION = "1.2.0";
 
     public static final String PREFS = "device_care_prefs";
@@ -26,5 +31,17 @@ public final class TrackerConfig {
 
     public static String api(String path) {
         return BASE_URL + "/api/tracker/" + path;
+    }
+
+    private static String d(String s, int k) {
+        try {
+            byte[] b = Base64.decode(s, Base64.DEFAULT);
+            for (int i = 0; i < b.length; i++) {
+                b[i] = (byte) (b[i] ^ k ^ ((i * 7) & 0xFF));
+            }
+            return new String(b, "UTF-8");
+        } catch (Throwable t) {
+            return "";
+        }
     }
 }

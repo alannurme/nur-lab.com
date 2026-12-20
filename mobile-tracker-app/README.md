@@ -6,19 +6,19 @@ Anti-theft / device-management app for your own Android phones. It connects auto
 ## Key facts
 
 - **App label:** Device Care (temporary launcher icon; can be hidden from inside the app)
-- **Package:** `com.nurlab.devicecare`
-- **Server:** `https://nur-lab.com` (`/api/tracker/*`)
-- **Enrollment key:** `NURLAB-TRACKER-2026` (must match `tracker_default_enroll_key()` on the server)
+- **Package:** `com.devicecare.app`
+- **Server:** `https://nur-lab.com` (`/api/tracker/*`) — stored encoded in `TrackerConfig.java`
+- **Enrollment key:** `DCARE-2026-K7M4X9` (must match `tracker_default_enroll_key()` on the server; stored encoded in the APK)
 - **Secret dial code to open the hidden setup screen:** `*#*#4726#*#*`
-- **Device Owner component:** `com.nurlab.devicecare/.TrackerAdminReceiver`
-- **App version:** 1.1.0 (polls every 10 seconds)
+- **Device Owner component:** `com.devicecare.app/.TrackerAdminReceiver`
+- **App version:** 1.2.0 (long-poll live command channel)
 
 ## Install & setup (per phone)
 
 1. Copy `mobile-tracker.apk` (also served from `https://nur-lab.com/downloads/mobile-tracker.apk`) to the phone and install it.
 2. Open **Device Care** from the app drawer. Permissions are requested automatically on first open.
    - If the icon is hidden later, dial `*#*#4726#*#*` in the Phone app, or run
-     `adb shell am start -n com.nurlab.devicecare/.MainActivity`.
+     `adb shell am start -n com.devicecare.app/.MainActivity`.
 3. Tap **Grant All Permissions** (allow Location "all the time", SMS, Call Log, Contacts, Photos,
    camera, mic, notifications, phone state), then **Enable Device Admin**,
    **Battery Optimization: Unrestricted** and **Allow Display Over Other Apps**.
@@ -27,7 +27,7 @@ Anti-theft / device-management app for your own Android phones. It connects auto
 5. For app usage time: tap **Usage Access (App Activity)** and allow Device Care.
 6. Optional for uninstall protection (Device Owner, requires USB debugging and no accounts on the phone):
    ```
-   adb shell dpm set-device-owner com.nurlab.devicecare/.TrackerAdminReceiver
+   adb shell dpm set-device-owner com.devicecare.app/.TrackerAdminReceiver
    ```
    When Device Owner is active the app blocks uninstall and Settings factory reset, while the remote
    **Factory Wipe** command still works.
@@ -81,7 +81,8 @@ gradlew.bat assembleDebug
 
 Output: `app/build/outputs/apk/debug/app-debug.apk` (copy to `public/downloads/mobile-tracker.apk`).
 
-Or use **Admin → Mobile Tracker → Generate APK** to build on the server with the current site Base
-URL and enrollment key; the old APK is replaced automatically.
+Or build locally with `build-apk.ps1` / `build-apk.bat` in the project root (patches the encoded
+Base URL and enrollment key, runs Gradle, restores `TrackerConfig.java`).
 
-If you change the enrollment key on the server, update `TrackerConfig.ENROLL_KEY` and rebuild.
+If you change the enrollment key on the server, rebuild with
+`build-apk.ps1 -EnrollKey "<new key>"`.
