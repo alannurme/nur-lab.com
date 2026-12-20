@@ -52,7 +52,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <p>Create an API client in <a href="<?php echo ADMIN_URL; ?>/pages/sms_clients.php" style="color: var(--primary-light);">SMS API Clients</a> to get an API key. Send the key with every request using either header:</p>
             <pre class="sms-pre">X-API-Key: sms_your_api_key_here</pre>
             <pre class="sms-pre" style="margin-top: 0.6rem;">Authorization: Bearer sms_your_api_key_here</pre>
-            <p style="margin-top: 0.75rem;">Each successful SMS deducts credits from the client's balance: <strong>1 credit per SMS part</strong> (GSM-7: 160 chars = 1 part, then 153 chars per part; Unicode: 70 chars = 1 part, then 67 chars per part).</p>
+            <p style="margin-top: 0.75rem;">Each successful SMS deducts credits from the client's balance: <strong>1 credit per SMS part</strong> (GSM-7: 160 chars = 1 part, then 153 chars per part; Unicode: 70 chars = 1 part, then 67 chars per part). Credits added from a package expire at the end of the package's validity period and are reset to zero when it ends.</p>
         </div>
 
         <div class="sms-doc-section">
@@ -294,7 +294,7 @@ print(res.json())</pre>
                 <div class="sms-table-wrap">
                     <table class="sms-table">
                         <thead>
-                            <tr><th>ID</th><th>Package</th><th>SMS Count</th><th>Price</th><th>Per SMS</th></tr>
+                            <tr><th>ID</th><th>Package</th><th>SMS Count</th><th>Price</th><th>Per SMS</th><th>Validity</th></tr>
                         </thead>
                         <tbody>
                             <?php foreach ($packages as $p): ?>
@@ -308,6 +308,7 @@ print(res.json())</pre>
                                     <td class="sms-strong"><?php echo number_format((int) $p['sms_count']); ?></td>
                                     <td class="sms-strong"><?php echo sms_h($p['currency']); ?> <?php echo number_format((float) $p['price'], 2); ?></td>
                                     <td class="sms-sub"><?php echo sms_h($p['currency']); ?> <?php echo number_format($per, 4); ?></td>
+                                    <td class="sms-sub"><?php echo sms_h(sms_format_validity((int) ($p['validity_days'] ?? 0))); ?></td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>

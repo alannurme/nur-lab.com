@@ -22,6 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $status      = (string) ($_POST['status'] ?? 'active');
             $status      = in_array($status, ['active', 'inactive'], true) ? $status : 'active';
             $order       = (int) ($_POST['display_order'] ?? 0);
+            $validity    = max(0, (int) ($_POST['validity_days'] ?? 0));
 
             if ($name === '') {
                 sms_flash_set('error', 'Package name is required.');
@@ -39,12 +40,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if ($id > 0) {
-                    $stmt = $conn->prepare('UPDATE sms_packages SET name = ?, slug = ?, sms_count = ?, price = ?, currency = ?, description = ?, status = ?, display_order = ? WHERE id = ?');
-                    $stmt->execute([$name, $slug, $smsCount, $price, $currency, $description !== '' ? $description : null, $status, $order, $id]);
+                    $stmt = $conn->prepare('UPDATE sms_packages SET name = ?, slug = ?, sms_count = ?, price = ?, currency = ?, description = ?, status = ?, display_order = ?, validity_days = ? WHERE id = ?');
+                    $stmt->execute([$name, $slug, $smsCount, $price, $currency, $description !== '' ? $description : null, $status, $order, $validity, $id]);
                     sms_flash_set('success', 'SMS package updated.');
                 } else {
-                    $stmt = $conn->prepare('INSERT INTO sms_packages (name, slug, sms_count, price, currency, description, status, display_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-                    $stmt->execute([$name, $slug, $smsCount, $price, $currency, $description !== '' ? $description : null, $status, $order]);
+                    $stmt = $conn->prepare('INSERT INTO sms_packages (name, slug, sms_count, price, currency, description, status, display_order, validity_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                    $stmt->execute([$name, $slug, $smsCount, $price, $currency, $description !== '' ? $description : null, $status, $order, $validity]);
                     sms_flash_set('success', 'SMS package created.');
                 }
             }
@@ -141,6 +142,11 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <label class="sms-label">Display Order</label>
                     <input type="number" name="display_order" class="sms-input" value="<?php echo (int) ($editPkg['display_order'] ?? 0); ?>">
                 </div>
+                <div>
+                    <label class="sms-label">Validity (Days)</label>
+                    <input type="number" name="validity_days" class="sms-input" min="0" step="1" value="<?php echo max(0, (int) ($editPkg['validity_days'] ?? 0)); ?>">
+                    <div class="sms-sub">0 = no expiry · 180 = 6 Months · 365 = 1 Year</div>
+                </div>
             </div>
             <div style="margin-top: 0.9rem;">
                 <label class="sms-label">Description</label>
@@ -166,6 +172,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <th>SMS Count</th>
                         <th>Price</th>
                         <th>Per SMS</th>
+                        <th>Validity</th>
                         <th>Status</th>
                         <th>Order</th>
                         <th style="text-align: right;">Actions</th>
@@ -174,7 +181,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 <tbody>
                     <?php if (empty($packages)): ?>
                         <tr>
-                            <td colspan="8" class="sms-empty"><i class="fas fa-box-open"></i>No SMS packages yet. Create your first package above.</td>
+                            <td colspan="9" class="sms-empty"><i class="fas fa-box-open"></i>No SMS packages yet. Create your first package above.</td>
                         </tr>
                     <?php else: ?>
                         <?php foreach ($packages as $p): ?>
@@ -190,6 +197,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                                 <td class="sms-strong"><?php echo number_format((int) $p['sms_count']); ?></td>
                                 <td class="sms-strong"><?php echo sms_h($p['currency']); ?> <?php echo number_format((float) $p['price'], 2); ?></td>
                                 <td class="sms-sub"><?php echo sms_h($p['currency']); ?> <?php echo number_format($perSms, 4); ?></td>
+                                <td class="sms-sub"><?php echo sms_h(sms_format_validity((int) ($p['validity_days'] ?? 0))); ?></td>
                                 <td><span class="sms-badge <?php echo sms_h($p['status']); ?>"><?php echo sms_h(ucfirst((string) $p['status'])); ?></span></td>
                                 <td><?php echo (int) $p['display_order']; ?></td>
                                 <td style="text-align: right; white-space: nowrap;">

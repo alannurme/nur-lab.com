@@ -73,6 +73,7 @@ if (! function_exists('sms_ensure_tables')) {
             api_url VARCHAR(255) NOT NULL DEFAULT '',
             auth_type VARCHAR(20) NOT NULL DEFAULT 'bearer',
             auth_header VARCHAR(64) NOT NULL DEFAULT 'Authorization',
+            user_name VARCHAR(160) DEFAULT NULL,
             api_key VARCHAR(255) DEFAULT NULL,
             api_secret VARCHAR(255) DEFAULT NULL,
             sender_id VARCHAR(64) DEFAULT NULL,
@@ -80,6 +81,7 @@ if (! function_exists('sms_ensure_tables')) {
             message_field VARCHAR(60) NOT NULL DEFAULT 'message',
             sender_field VARCHAR(60) NOT NULL DEFAULT 'sender_id',
             api_key_field VARCHAR(60) NOT NULL DEFAULT 'api_key',
+            user_name_field VARCHAR(60) NOT NULL DEFAULT 'userName',
             extra_params TEXT DEFAULT NULL,
             success_field VARCHAR(60) DEFAULT NULL,
             success_value VARCHAR(120) DEFAULT NULL,
@@ -150,6 +152,23 @@ if (! function_exists('sms_ensure_tables')) {
             KEY idx_sms_orders_status (status)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
+        // Lightweight schema upgrades for existing installs.
+        $smsAddColumn = static function (PDO $conn, string $table, string $column, string $definition): void {
+            try {
+                $chk = $conn->query("SHOW COLUMNS FROM `{$table}` LIKE " . $conn->quote($column));
+                if ($chk && $chk->fetch()) {
+                    return;
+                }
+                $conn->exec("ALTER TABLE `{$table}` ADD COLUMN {$definition}");
+            } catch (Throwable $e) {
+                // ignore upgrade errors
+            }
+        };
+        $smsAddColumn($conn, 'sms_packages', 'validity_days', '`validity_days` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `display_order`');
+        $smsAddColumn($conn, 'sms_clients', 'sms_expires_at', '`sms_expires_at` DATETIME NULL DEFAULT NULL AFTER `sms_credits`');
+        $smsAddColumn($conn, 'sms_orders', 'expires_at', '`expires_at` DATETIME NULL DEFAULT NULL AFTER `payment_ref`');
+        $smsAddColumn($conn, 'sms_gateways', 'user_name', '`user_name` VARCHAR(160) NULL DEFAULT NULL AFTER `auth_header`');
+        $smsAddColumn($conn, 'sms_gateways', 'user_name_field', "`user_name_field` VARCHAR(60) NOT NULL DEFAULT 'userName' AFTER `api_key_field`");
         $ensured = true;
     }
 }
@@ -312,22 +331,32 @@ if (! function_exists('sms_gateway_payload')) {
     function sms_gateway_payload(array $gateway, string $to, string $message, ?string $senderId = null): array
     {
         $url        = trim((string) ($gateway['api_url'] ?? ''));
+        $provider   = strtolower(trim((string) ($gateway['provider'] ?? 'custom')));
         $authType   = (string) ($gateway['auth_type'] ?? 'bearer');
         $authHeader = trim((string) ($gateway['auth_header'] ?? 'Authorization')) ?: 'Authorization';
+        $userName   = trim((string) ($gateway['user_name'] ?? ''));
         $apiKey     = (string) ($gateway['api_key'] ?? '');
         $apiSecret  = (string) ($gateway['api_secret'] ?? '');
         $sender     = $senderId !== null && $senderId !== '' ? $senderId : (string) ($gateway['sender_id'] ?? '');
 
-        $toField      = trim((string) ($gateway['to_field'] ?? 'to')) ?: 'to';
-        $messageField = trim((string) ($gateway['message_field'] ?? 'message')) ?: 'message';
-        $senderField  = trim((string) ($gateway['sender_field'] ?? 'sender_id')) ?: 'sender_id';
-        $keyField     = trim((string) ($gateway['api_key_field'] ?? 'api_key')) ?: 'api_key';
+        $toField       = trim((string) ($gateway['to_field'] ?? 'to')) ?: 'to';
+        $messageField  = trim((string) ($gateway['message_field'] ?? 'message')) ?: 'message';
+        $senderField   = trim((string) ($gateway['sender_field'] ?? 'sender_id')) ?: 'sender_id';
+        $keyField      = trim((string) ($gateway['api_key_field'] ?? 'api_key')) ?: 'api_key';
+        $userNameField = trim((string) ($gateway['user_name_field'] ?? 'userName')) ?: 'userName';
+
+        if ($provider === 'mimsms' || str_contains(strtolower($url), 'mimsms.com')) {
+            $to = ltrim($to, '+');
+        }
 
         $body = [];
         $body[$toField]      = $to;
         $body[$messageField] = $message;
         if ($sender !== '' && $senderField !== '') {
             $body[$senderField] = $sender;
+        }
+        if ($userName !== '' && $userNameField !== '' && $authType !== 'query') {
+            $body[$userNameField] = $userName;
         }
 
         $extra = json_decode((string) ($gateway['extra_params'] ?? ''), true);
@@ -337,6 +366,8 @@ if (! function_exists('sms_gateway_payload')) {
                 '{to}'        => $to,
                 '{sender}'    => $sender,
                 '{timestamp}' => (string) time(),
+                '{api_key}'   => $apiKey,
+                '{user_name}' => $userName,
             ];
             foreach ($extra as $k => $v) {
                 if (is_string($k) && $k !== '') {
@@ -360,9 +391,14 @@ if (! function_exists('sms_gateway_payload')) {
             $sep = str_contains($url, '?') ? '&' : '?';
             if ($apiKey !== '') {
                 $url .= $sep . rawurlencode($authHeader !== '' ? $authHeader : 'api_key') . '=' . rawurlencode($apiKey);
+                $sep = '&';
+            }
+            if ($userName !== '' && $userNameField !== '') {
+                $url .= $sep . rawurlencode($userNameField) . '=' . rawurlencode($userName);
+                $sep = '&';
             }
             if ($apiSecret !== '') {
-                $url .= '&api_secret=' . rawurlencode($apiSecret);
+                $url .= $sep . 'api_secret=' . rawurlencode($apiSecret);
             }
         } else {
             // 'body' (default fallback): key in JSON body
@@ -443,7 +479,23 @@ if (! function_exists('sms_send_via_gateway')) {
         }
 
         $snippet = mb_substr($response, 0, 2000);
-        $errMsg  = $ok ? '' : ($httpCode >= 400 ? 'HTTP ' . $httpCode : 'Gateway rejected the request.');
+        $errMsg  = '';
+        if (! $ok) {
+            if (is_array($decoded)) {
+                if (isset($decoded['error']) && is_array($decoded['error']) && ! empty($decoded['error']['message'])) {
+                    $errMsg = (string) $decoded['error']['message'];
+                } elseif (isset($decoded['error']) && is_string($decoded['error']) && $decoded['error'] !== '') {
+                    $errMsg = $decoded['error'];
+                } elseif (isset($decoded['message']) && is_string($decoded['message']) && $decoded['message'] !== '') {
+                    $errMsg = $decoded['message'];
+                } elseif (isset($decoded['responseResult']) && is_string($decoded['responseResult']) && $decoded['responseResult'] !== '') {
+                    $errMsg = $decoded['responseResult'];
+                }
+            }
+            if ($errMsg === '') {
+                $errMsg = $httpCode >= 400 ? 'HTTP ' . $httpCode : 'Gateway rejected the request.';
+            }
+        }
 
         return ['ok' => $ok, 'http_code' => $httpCode, 'response' => $snippet, 'error' => $errMsg];
     }
@@ -479,6 +531,7 @@ if (! function_exists('sms_dispatch')) {
     function sms_dispatch(PDO $conn, array $opts): array
     {
         sms_ensure_tables($conn);
+        sms_expire_clients($conn);
 
         $to       = sms_normalize_phone((string) ($opts['to'] ?? ''));
         $message  = (string) ($opts['message'] ?? '');
@@ -613,6 +666,7 @@ if (! function_exists('sms_stats')) {
     function sms_stats(PDO $conn): array
     {
         sms_ensure_tables($conn);
+        sms_expire_clients($conn);
 
         $stats = [
             'total'          => 0,
@@ -658,5 +712,267 @@ if (! function_exists('sms_stats')) {
         }
 
         return $stats;
+    }
+}
+
+if (! function_exists('sms_format_validity')) {
+    /**
+     * Human readable label for a package validity in days (0 = no expiry).
+     */
+    function sms_format_validity(int $days): string
+    {
+        $days = max(0, $days);
+        if ($days === 0) {
+            return 'No expiry';
+        }
+        if ($days === 1) {
+            return '1 Day';
+        }
+        if ($days === 7) {
+            return '1 Week';
+        }
+        if ($days === 14) {
+            return '2 Weeks';
+        }
+        if ($days === 30 || $days === 31) {
+            return '1 Month';
+        }
+        if (in_array($days, [90, 91, 92], true)) {
+            return '3 Months';
+        }
+        if (in_array($days, [180, 182, 183], true)) {
+            return '6 Months';
+        }
+        if ($days === 365 || $days === 366) {
+            return '1 Year';
+        }
+        if ($days % 365 === 0) {
+            return (string) ($days / 365) . ' Years';
+        }
+        if ($days % 30 === 0) {
+            return (string) ($days / 30) . ' Months';
+        }
+
+        return $days . ' Days';
+    }
+}
+
+if (! function_exists('sms_expire_clients')) {
+    /**
+     * Zero out SMS credits for clients whose package validity has ended.
+     */
+    function sms_expire_clients(?PDO $conn = null): int
+    {
+        $conn = $conn ?: sms_pdo();
+        sms_ensure_tables($conn);
+        try {
+            $affected = $conn->exec('UPDATE sms_clients SET sms_credits = 0 WHERE sms_credits > 0 AND sms_expires_at IS NOT NULL AND sms_expires_at < NOW()');
+
+            return (int) $affected;
+        } catch (Throwable $e) {
+            return 0;
+        }
+    }
+}
+
+if (! function_exists('sms_client_find_or_create')) {
+    /**
+     * Find the SMS client linked to a user's email, or create a new one.
+     */
+    function sms_client_find_or_create(PDO $conn, array $user): array
+    {
+        sms_ensure_tables($conn);
+
+        $email = trim((string) ($user['email'] ?? ''));
+        $name  = trim((string) ($user['full_name'] ?? ''));
+        if ($name === '') {
+            $name = trim((string) ($user['username'] ?? ''));
+        }
+        if ($name === '') {
+            $name = 'SMS User';
+        }
+
+        if ($email !== '') {
+            $stmt = $conn->prepare('SELECT * FROM sms_clients WHERE email = ? ORDER BY id DESC LIMIT 1');
+            $stmt->execute([$email]);
+            $row = $stmt->fetch();
+            if ($row) {
+                return $row;
+            }
+        }
+
+        $apiKey = sms_generate_api_key();
+        $secret = sms_generate_secret();
+        $conn->prepare('INSERT INTO sms_clients (name, email, api_key, api_secret, sms_credits, status, notes) VALUES (?, ?, ?, ?, 0, ?, ?)')
+            ->execute([$name, $email !== '' ? $email : null, $apiKey, $secret, 'active', 'Auto-created for SMS package purchase']);
+
+        $id = (int) $conn->lastInsertId();
+        $stmt = $conn->prepare('SELECT * FROM sms_clients WHERE id = ? LIMIT 1');
+        $stmt->execute([$id]);
+        $row = $stmt->fetch();
+
+        return is_array($row) ? $row : ['id' => $id, 'name' => $name, 'email' => $email, 'sms_credits' => 0, 'sms_expires_at' => null];
+    }
+}
+
+if (! function_exists('sms_complete_order')) {
+    /**
+     * Mark an SMS order as paid and add its SMS credits to the client balance.
+     * Idempotent: calling it twice never adds credits twice.
+     *
+     * @return array{ok:bool, already:bool, client_id?:int, sms_count?:int, expires_at?:?string, error?:string}
+     */
+    function sms_complete_order(PDO $conn, int $orderId, string $paymentRef = ''): array
+    {
+        sms_ensure_tables($conn);
+        sms_expire_clients($conn);
+
+        $startedTx = false;
+        try {
+            if (! $conn->inTransaction()) {
+                $conn->beginTransaction();
+                $startedTx = true;
+            }
+
+            $stmt = $conn->prepare('SELECT * FROM sms_orders WHERE id = ? LIMIT 1 FOR UPDATE');
+            $stmt->execute([$orderId]);
+            $order = $stmt->fetch();
+
+            if (! $order) {
+                if ($startedTx) {
+                    $conn->rollBack();
+                }
+
+                return ['ok' => false, 'already' => false, 'error' => 'SMS order not found.'];
+            }
+
+            if (($order['status'] ?? '') === 'paid') {
+                if ($startedTx) {
+                    $conn->commit();
+                }
+
+                return [
+                    'ok'         => true,
+                    'already'    => true,
+                    'client_id'  => (int) ($order['client_id'] ?? 0),
+                    'sms_count'  => (int) ($order['sms_count'] ?? 0),
+                    'expires_at' => $order['expires_at'] ?? null,
+                ];
+            }
+
+            $pkg = null;
+            if (! empty($order['package_id'])) {
+                $ps = $conn->prepare('SELECT * FROM sms_packages WHERE id = ? LIMIT 1');
+                $ps->execute([(int) $order['package_id']]);
+                $pkg = $ps->fetch() ?: null;
+            }
+
+            $credits = (int) ($order['sms_count'] ?? 0);
+            if ($credits <= 0 && $pkg) {
+                $credits = (int) ($pkg['sms_count'] ?? 0);
+            }
+            $validityDays = $pkg ? max(0, (int) ($pkg['validity_days'] ?? 0)) : 0;
+
+            // Locate the client that should receive the credits.
+            $client   = null;
+            $clientId = (int) ($order['client_id'] ?? 0);
+            if ($clientId > 0) {
+                $cs = $conn->prepare('SELECT * FROM sms_clients WHERE id = ? LIMIT 1 FOR UPDATE');
+                $cs->execute([$clientId]);
+                $client = $cs->fetch() ?: null;
+            }
+            if (! $client) {
+                $user = null;
+                if (! empty($order['user_id'])) {
+                    $us = $conn->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+                    $us->execute([(int) $order['user_id']]);
+                    $user = $us->fetch() ?: null;
+                }
+                $email = trim((string) ($user['email'] ?? ''));
+                $name  = trim((string) ($user['full_name'] ?? ''));
+                if ($name === '') {
+                    $name = trim((string) ($user['username'] ?? ''));
+                }
+                if ($name === '') {
+                    $name = 'SMS User';
+                }
+                if ($email !== '') {
+                    $cs = $conn->prepare('SELECT * FROM sms_clients WHERE email = ? ORDER BY id DESC LIMIT 1 FOR UPDATE');
+                    $cs->execute([$email]);
+                    $client = $cs->fetch() ?: null;
+                }
+                if (! $client) {
+                    $apiKey = sms_generate_api_key();
+                    $secret = sms_generate_secret();
+                    $conn->prepare('INSERT INTO sms_clients (name, email, api_key, api_secret, sms_credits, status, notes) VALUES (?, ?, ?, ?, 0, ?, ?)')
+                        ->execute([$name, $email !== '' ? $email : null, $apiKey, $secret, 'active', 'Auto-created from SMS order #' . $orderId]);
+                    $clientId = (int) $conn->lastInsertId();
+                    $cs = $conn->prepare('SELECT * FROM sms_clients WHERE id = ? LIMIT 1 FOR UPDATE');
+                    $cs->execute([$clientId]);
+                    $client = $cs->fetch() ?: null;
+                }
+                if ($client) {
+                    $clientId = (int) $client['id'];
+                }
+            }
+            if (! $client || $clientId <= 0) {
+                if ($startedTx) {
+                    $conn->rollBack();
+                }
+
+                return ['ok' => false, 'already' => false, 'error' => 'Could not resolve SMS client for this order.'];
+            }
+
+            // Expiry: extend from the current unexpired expiry, otherwise start from now.
+            $newExpiresAt = null;
+            if ($validityDays > 0) {
+                $base   = time();
+                $curExp = trim((string) ($client['sms_expires_at'] ?? ''));
+                if ($curExp !== '') {
+                    $ts = strtotime($curExp);
+                    if ($ts !== false && $ts > $base) {
+                        $base = $ts;
+                    }
+                }
+                $newExpiresAt = date('Y-m-d H:i:s', $base + ($validityDays * 86400));
+            }
+
+            if ($newExpiresAt !== null) {
+                $conn->prepare('UPDATE sms_clients SET sms_credits = sms_credits + ?, sms_expires_at = ? WHERE id = ?')
+                    ->execute([$credits, $newExpiresAt, $clientId]);
+            } else {
+                $conn->prepare('UPDATE sms_clients SET sms_credits = sms_credits + ? WHERE id = ?')
+                    ->execute([$credits, $clientId]);
+            }
+
+            $ref = trim($paymentRef);
+            if ($ref === '') {
+                $ref = trim((string) ($order['payment_ref'] ?? ''));
+            }
+            $orderExpires = $newExpiresAt !== null ? $newExpiresAt : ($order['expires_at'] ?? null);
+
+            $conn->prepare("UPDATE sms_orders SET status = 'paid', payment_ref = ?, client_id = ?, expires_at = ? WHERE id = ?")
+                ->execute([$ref !== '' ? $ref : null, $clientId, $orderExpires, $orderId]);
+
+            if ($startedTx) {
+                $conn->commit();
+            }
+
+            $finalExpires = $newExpiresAt !== null ? $newExpiresAt : ($client['sms_expires_at'] ?? null);
+
+            return [
+                'ok'         => true,
+                'already'    => false,
+                'client_id'  => $clientId,
+                'sms_count'  => $credits,
+                'expires_at' => $finalExpires,
+            ];
+        } catch (Throwable $e) {
+            if ($startedTx && $conn->inTransaction()) {
+                $conn->rollBack();
+            }
+
+            return ['ok' => false, 'already' => false, 'error' => $e->getMessage()];
+        }
     }
 }

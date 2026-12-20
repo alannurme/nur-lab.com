@@ -45,6 +45,11 @@ class PaymentController extends BaseController
             return $this->renderResult(false, 'Test Payment ' . ucfirst($status !== '' ? $status : 'Pending'), 'Test payment status: ' . ($status !== '' ? $status : 'pending') . '. Complete the payment on PipraPay to confirm the gateway.', $testOrder);
         }
 
+        $smsOrderId = (int) ($this->request->getGet('sms_order_id') ?? 0);
+        if ($smsOrderId > 0) {
+            return $this->handleSmsOrderReturn($smsOrderId);
+        }
+
         $resourceOrderId = (int) ($this->request->getGet('resource_order_id') ?? 0);
         if ($resourceOrderId > 0) {
             return $this->handleResourceOrderReturn($resourceOrderId);
@@ -121,6 +126,23 @@ class PaymentController extends BaseController
         $type      = strtolower((string) ($data['metadata']['type'] ?? $data['type'] ?? ''));
 
         $db = db_connect();
+
+        // SMS package order payment (PipraPay).
+        $smsOrderId = (int) ($data['metadata']['sms_order_id'] ?? $data['sms_order_id'] ?? 0);
+        if ($smsOrderId > 0 || $type === 'sms') {
+            $smsOrder = null;
+            if ($smsOrderId > 0) {
+                $smsOrder = $db->table('sms_orders')->where('id', $smsOrderId)->get()->getRowArray();
+            }
+            if (! $smsOrder && $ppId !== '') {
+                $smsOrder = $db->table('sms_orders')->where('payment_ref', $ppId)->get()->getRowArray();
+            }
+            if (! $smsOrder) {
+                return $this->response->setStatusCode(404)->setJSON(['status' => 'error', 'message' => 'SMS order not found']);
+            }
+
+            return $this->completeSmsOrderWebhook($smsOrder, $ppId);
+        }
 
         // Resource order payment (PipraPay).
         $resourceOrderId = (int) ($data['metadata']['resource_order_id'] ?? $data['resource_order_id'] ?? 0);
@@ -482,6 +504,111 @@ class PaymentController extends BaseController
         ]);
     }
 
+    /**
+     * Verify and complete an SMS package order on return from PipraPay.
+     */
+    private function handleSmsOrderReturn(int $smsOrderId): string
+    {
+        require_once APPPATH . 'Libraries/legacy/sms_manager.php';
+        $conn = sms_pdo();
+        sms_ensure_tables($conn);
+
+        $stmt = $conn->prepare('SELECT * FROM sms_orders WHERE id = ? LIMIT 1');
+        $stmt->execute([$smsOrderId]);
+        $order = $stmt->fetch() ?: null;
+        if (! $order) {
+            return $this->renderResult(false, 'Order Not Found', 'We could not find this SMS order.', null);
+        }
+
+        $viewerId   = (int) (session('user_id') ?? 0);
+        $viewerRole = (string) (session('role') ?? '');
+        $ownsOrder  = $viewerRole === 'admin'
+            || ($viewerId > 0 && (int) ($order['user_id'] ?? 0) === $viewerId);
+        if (! $ownsOrder) {
+            return $this->renderResult(false, 'Order Not Found', 'We could not find this SMS order.', null);
+        }
+
+        $resultOrder = [
+            'id'             => (int) $order['id'],
+            'service_name'   => 'SMS Package',
+            'package_name'   => (string) ($order['package_name'] ?? 'SMS Package'),
+            'package_price'  => (float) ($order['amount'] ?? 0),
+            'payment_status' => (string) ($order['status'] ?? 'pending'),
+            'is_sms'         => true,
+        ];
+
+        if (($order['status'] ?? '') === 'paid') {
+            $resultOrder['payment_status'] = 'paid';
+
+            return $this->renderResult(true, 'Payment Successful', 'Your payment has already been confirmed. Your SMS credits have been added to your account.', $resultOrder);
+        }
+
+        $ppId = trim((string) ($order['payment_ref'] ?? ''));
+        if ($ppId === '' || ! PipraPay::isEnabled()) {
+            return $this->renderResult(false, 'Payment Pending', 'We could not verify this payment. Please contact support if you were charged.', $resultOrder);
+        }
+
+        $pp     = new PipraPay();
+        $res    = $pp->verifyPayment($ppId);
+        $data   = $res['ok'] ? ($res['data'] ?? []) : [];
+        $status = strtolower((string) ($data['status'] ?? ''));
+
+        if ($status === 'completed') {
+            $trx = trim((string) ($data['transaction_id'] ?? ''));
+            sms_complete_order($conn, (int) $order['id'], $trx !== '' ? $trx : $ppId);
+            $resultOrder['payment_status'] = 'paid';
+
+            return $this->renderResult(true, 'Payment Successful', 'Thank you! Your payment has been received and ' . number_format((int) ($order['sms_count'] ?? 0)) . ' SMS credits have been added to your balance.', $resultOrder);
+        }
+
+        if (in_array($status, ['canceled', 'cancelled', 'failed'], true)) {
+            $conn->prepare("UPDATE sms_orders SET status = 'failed' WHERE id = ? AND status = 'pending'")->execute([(int) $order['id']]);
+            $resultOrder['payment_status'] = 'failed';
+
+            return $this->renderResult(false, 'Payment Failed', 'Your payment was not completed. You can try again from the SMS Subscription page.', $resultOrder);
+        }
+
+        return $this->renderResult(false, 'Payment Pending', 'Your payment is still being processed. You will be notified once it is confirmed.', $resultOrder);
+    }
+
+    /**
+     * Verify and complete an SMS package order payment triggered by a webhook.
+     *
+     * @return \CodeIgniter\HTTP\ResponseInterface
+     */
+    private function completeSmsOrderWebhook(array $smsOrder, string $ppId)
+    {
+        require_once APPPATH . 'Libraries/legacy/sms_manager.php';
+        $conn = sms_pdo();
+        sms_ensure_tables($conn);
+
+        if (($smsOrder['status'] ?? '') === 'paid') {
+            return $this->response->setJSON(['status' => 'success', 'message' => 'Already paid']);
+        }
+
+        $verifyId = trim((string) ($smsOrder['payment_ref'] ?? '')) ?: $ppId;
+        if ($verifyId === '' || ! PipraPay::isEnabled()) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Payment gateway not configured']);
+        }
+
+        $pp     = new PipraPay();
+        $res    = $pp->verifyPayment($verifyId);
+        $vData  = $res['ok'] ? ($res['data'] ?? []) : [];
+        $status = strtolower((string) ($vData['status'] ?? ''));
+
+        if ($status === 'completed') {
+            $trx = trim((string) ($vData['transaction_id'] ?? ''));
+            sms_complete_order($conn, (int) $smsOrder['id'], $trx !== '' ? $trx : $verifyId);
+
+            return $this->response->setJSON(['status' => 'success', 'message' => 'SMS payment confirmed']);
+        }
+
+        if (in_array($status, ['canceled', 'cancelled', 'failed'], true)) {
+            $conn->prepare("UPDATE sms_orders SET status = 'failed' WHERE id = ? AND status = 'pending'")->execute([(int) $smsOrder['id']]);
+        }
+
+        return $this->response->setJSON(['status' => 'pending', 'message' => 'Payment not completed yet']);
+    }
     private function renderResult(bool $success, string $title, string $message, ?array $order): string
     {
         return view('layouts/main', [

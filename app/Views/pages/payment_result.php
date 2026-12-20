@@ -2,6 +2,7 @@
 $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 $order = $order ?? null;
 $isResource = ! empty($order['is_resource']);
+$isSms = ! empty($order['is_sms']);
 ?>
 <section style="padding: 160px 0 90px; background: #02040a; min-height: 100vh;">
     <div class="container" style="max-width: 640px;">
@@ -46,6 +47,13 @@ $isResource = ! empty($order['is_resource']);
                     </a>
                     <a href="<?= $h(site_url('resources')) ?>" class="btn btn-outline-light" style="padding: 12px 26px; border-radius: 12px; font-weight: 600;">
                         Browse Resources
+                    </a>
+                <?php elseif ($isSms): ?>
+                    <a href="<?= $h(site_url('user/sms')) ?>" class="btn btn-primary" style="padding: 12px 26px; border-radius: 12px; font-weight: 700;">
+                        <i class="fas fa-comment-sms me-1"></i> My SMS Account
+                    </a>
+                    <a href="<?= $h(site_url('user/sms/api-docs')) ?>" class="btn btn-outline-light" style="padding: 12px 26px; border-radius: 12px; font-weight: 600;">
+                        <i class="fas fa-book me-1"></i> SMS API Docs
                     </a>
                 <?php else: ?>
                     <a href="<?= $h(site_url('user/orders')) ?>" class="btn btn-primary" style="padding: 12px 26px; border-radius: 12px; font-weight: 700;">

@@ -206,6 +206,8 @@ $routes->group('user', static function (RouteCollection $routes) {
         $routes->get('tool/(:segment)', 'User\\DashboardController::tool/$1');
         $routes->get('saas-service', 'User\\DashboardController::saasService');
         $routes->get('sms', 'User\\DashboardController::sms');
+        $routes->post('sms/checkout/(:num)', 'User\\DashboardController::smsCheckout/$1');
+        $routes->get('sms/api-docs', 'User\\DashboardController::smsApiDocs');
         $routes->get('passwords', 'User\\DashboardController::passwords');
         $routes->get('meetings', 'User\\DashboardController::meetings');
         $routes->get('resources', 'User\\DashboardController::resources');

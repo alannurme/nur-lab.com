@@ -550,14 +550,11 @@ foreach ($subscriptionItems as $subItem) {
                                     <h4 style="color: var(--primary); margin-bottom: 1.5rem; border-bottom: 2px solid rgba(var(--primary-rgb), 0.2); padding-bottom: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px;">
                                         <i class="fas fa-layer-group me-2"></i> <?= $h($subCatName) ?>
                                     </h4>
-                                    <div class="mega-links" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;">
+                                    <div class="mega-links" style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px;">
                                         <?php foreach ($subCatItems as $subItem): ?>
-                                            <a href="<?= $h($subItem['url']) ?>" style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,0.03); transition: all 0.3s; border: 1px solid rgba(255,255,255,0.05);">
-                                                <i class="<?= $h($subItem['icon']) ?>" style="font-size: 1.1rem; color: var(--primary);"></i>
-                                                <span style="display: flex; flex-direction: column; gap: 2px; text-align: left;">
-                                                    <span style="font-size: 0.8rem; font-weight: 700; line-height: 1.2;"><?= $h($subItem['title']) ?></span>
-                                                    <span style="font-size: 0.7rem; font-weight: 500; opacity: 0.7; line-height: 1.3;"><?= $h($subItem['subtitle']) ?></span>
-                                                </span>
+                                            <a href="<?= $h($subItem['url']) ?>" style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 12px 5px; border-radius: 12px; background: rgba(255,255,255,0.03); transition: all 0.3s; border: 1px solid rgba(255,255,255,0.05); height: 100%;">
+                                                <i class="<?= $h($subItem['icon']) ?>" style="font-size: 1.2rem; color: var(--primary);"></i>
+                                                <span style="font-size: 0.75rem; font-weight: 600; line-height: 1.2;"><?= $h($subItem['title']) ?></span>
                                             </a>
                                         <?php endforeach ?>
                                     </div>
@@ -594,6 +591,19 @@ foreach ($subscriptionItems as $subItem) {
 
 <script>
 document.addEventListener('DOMContentLoaded', () => {
+    // Keep every mega menu wide and anchored to the left edge of the nav (under Home)
+    const nav = document.querySelector('.desktop-menu');
+    if (nav) {
+        const syncMegaWidth = () => {
+            const rect = nav.getBoundingClientRect();
+            const left = Math.max(12, rect.left);
+            const width = Math.max(320, Math.min(1340, window.innerWidth - left - 16));
+            nav.style.setProperty('--mega-width', width + 'px');
+        };
+        syncMegaWidth();
+        window.addEventListener('resize', syncMegaWidth);
+    }
+
     document.querySelectorAll('.mega-cat-item').forEach(item => {
         item.addEventListener('mouseenter', function () {
             const targetId = this.dataset.target;

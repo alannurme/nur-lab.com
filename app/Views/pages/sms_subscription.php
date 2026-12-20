@@ -53,6 +53,8 @@ $totalPackages = count($packages);
                     if ($desc === '') {
                         $desc = 'Send ' . number_format($smsCount) . ' SMS with our reliable SMS gateway.';
                     }
+                    $validityDays = max(0, (int) ($pkg['validity_days'] ?? 0));
+                    $validityLabel = function_exists('sms_format_validity') ? sms_format_validity($validityDays) : ($validityDays > 0 ? $validityDays . ' Days' : 'No expiry');
                 ?>
                     <div class="sms-sub-card">
                         <div class="sms-sub-card-top">
@@ -70,6 +72,11 @@ $totalPackages = count($packages);
                         </div>
 
                         <p class="sms-sub-desc"><?= $h($desc) ?></p>
+
+                        <div class="sms-sub-validity">
+                            <i class="fas fa-calendar-check"></i>
+                            <span>Validity: <strong><?= $h($validityLabel) ?></strong></span>
+                        </div>
 
                         <a href="<?= $h($ctaUrl) ?>" class="sms-sub-cta">
                             <i class="fas fa-arrow-right"></i> <?= $isLoggedIn ? 'Subscribe Now' : 'Login to Subscribe' ?>

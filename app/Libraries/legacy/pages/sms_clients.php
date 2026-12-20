@@ -5,6 +5,7 @@ require_once dirname(__DIR__) . '/sms_manager.php';
 
 $conn = sms_pdo();
 sms_ensure_tables($conn);
+sms_expire_clients($conn);
 
 $page_title   = 'SMS API Clients';
 $current_page = 'sms_clients.php';
@@ -191,7 +192,17 @@ require_once dirname(__DIR__) . '/includes/header.php';
                                         <button type="button" class="sms-btn sm" data-copy="<?php echo sms_h($c['api_key']); ?>"><i class="fas fa-copy"></i> Copy</button>
                                     </div>
                                 </td>
-                                <td class="sms-strong"><?php echo number_format((int) $c['sms_credits']); ?></td>
+                                <td>
+                                    <div class="sms-strong"><?php echo number_format((int) $c['sms_credits']); ?></div>
+                                    <?php
+                                    $expTs = ! empty($c['sms_expires_at']) ? strtotime((string) $c['sms_expires_at']) : false;
+                                    if ($expTs):
+                                    ?>
+                                        <div class="sms-sub"><?php echo $expTs < time() ? 'Expired ' : 'Expires '; ?><?php echo sms_h(date('d M Y', $expTs)); ?></div>
+                                    <?php else: ?>
+                                        <div class="sms-sub">No expiry</div>
+                                    <?php endif; ?>
+                                </td>
                                 <td><span class="sms-badge <?php echo sms_h($c['status']); ?>"><?php echo sms_h(ucfirst((string) $c['status'])); ?></span></td>
                                 <td style="text-align: right; white-space: nowrap;">
                                     <div class="sms-actions" style="justify-content: flex-end;">

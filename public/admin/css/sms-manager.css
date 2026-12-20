@@ -45,7 +45,23 @@
 .sms-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
 .sms-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; align-items: start; }
 .sms-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-.sms-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.9rem; align-items: end; }
+.sms-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 0.9rem; align-items: start; }
+.sms-form-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.sms-form-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sms-form-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.sms-form-grid .span-2 { grid-column: span 2; }
+.sms-form-grid .span-3 { grid-column: span 3; }
+.sms-form-grid .span-full { grid-column: 1 / -1; }
+.sms-field { display: flex; flex-direction: column; min-width: 0; }
+.sms-field .sms-label { margin-bottom: 6px; }
+.sms-field .sms-input, .sms-field .sms-select, .sms-field .sms-textarea { width: 100%; }
+.sms-form-section { margin-top: 1.35rem; padding-top: 1.2rem; border-top: 1px dashed var(--border-color); }
+.sms-form-section:first-of-type { margin-top: 0; padding-top: 0; border-top: none; }
+.sms-section-head { display: flex; align-items: center; gap: 8px; margin-bottom: 0.9rem; }
+.sms-section-head i { color: var(--primary); font-size: 0.85rem; }
+.sms-section-head h4 { margin: 0; font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--text-primary); }
+.sms-section-head span { font-size: 0.74rem; color: var(--text-muted); font-weight: 500; }
+.sms-form-actions { margin-top: 1.4rem; padding-top: 1.1rem; border-top: 1px solid var(--border-color); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .sms-input, .sms-select, .sms-textarea { width: 100%; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 10px; padding: 9px 12px; color: var(--text-primary); font-size: 0.86rem; outline: none; }
 .sms-input:focus, .sms-select:focus, .sms-textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.18); }
 .sms-textarea { min-height: 110px; resize: vertical; line-height: 1.55; }
@@ -88,9 +104,13 @@
     .sms-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .sms-grid-2 { grid-template-columns: 1fr; }
     .sms-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sms-form-grid.cols-4, .sms-form-grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sms-form-grid.cols-4 .span-3, .sms-form-grid.cols-3 .span-3 { grid-column: span 2; }
 }
 @media (max-width: 576px) {
     .sms-stats { grid-template-columns: 1fr; }
     .sms-grid-3 { grid-template-columns: 1fr; }
+    .sms-form-grid.cols-2, .sms-form-grid.cols-3, .sms-form-grid.cols-4 { grid-template-columns: 1fr; }
+    .sms-form-grid .span-2, .sms-form-grid .span-3 { grid-column: span 1; }
     .sms-header h1 { font-size: 1.45rem; }
 }

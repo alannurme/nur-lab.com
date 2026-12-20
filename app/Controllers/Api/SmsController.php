@@ -16,6 +16,7 @@ class SmsController extends BaseController
     {
         $conn = sms_pdo();
         sms_ensure_tables($conn);
+        sms_expire_clients($conn);
 
         return $conn;
     }
@@ -98,6 +99,8 @@ class SmsController extends BaseController
 
     private function freshCredits(PDO $conn, int $clientId): int
     {
+        sms_expire_clients($conn);
+
         $stmt = $conn->prepare('SELECT sms_credits FROM sms_clients WHERE id = ? LIMIT 1');
         $stmt->execute([$clientId]);
         $val = $stmt->fetchColumn();
@@ -347,6 +350,7 @@ class SmsController extends BaseController
                 'client'      => (string) $client['name'],
                 'sms_credits' => $this->freshCredits($conn, (int) $client['id']),
                 'status'      => (string) $client['status'],
+                'expires_at'  => ! empty($client['sms_expires_at']) ? (string) $client['sms_expires_at'] : null,
             ],
         ]);
     }
@@ -363,7 +367,7 @@ class SmsController extends BaseController
         $conn = $this->pdo();
         $rows = [];
         try {
-            $rows = $conn->query("SELECT id, name, slug, sms_count, price, currency, description
+            $rows = $conn->query("SELECT id, name, slug, sms_count, price, currency, description, validity_days
                                   FROM sms_packages
                                   WHERE status = 'active'
                                   ORDER BY display_order ASC, id ASC")->fetchAll();
@@ -381,6 +385,8 @@ class SmsController extends BaseController
                 'price'       => (float) $row['price'],
                 'currency'    => (string) $row['currency'],
                 'description' => $row['description'] !== null ? (string) $row['description'] : null,
+                'validity_days'  => max(0, (int) ($row['validity_days'] ?? 0)),
+                'validity_label' => sms_format_validity(max(0, (int) ($row['validity_days'] ?? 0))),
             ];
         }
 

@@ -20,6 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $authType = (string) ($_POST['auth_type'] ?? 'bearer');
             $authType = in_array($authType, ['bearer', 'header', 'query', 'body'], true) ? $authType : 'bearer';
             $authHeader = trim((string) ($_POST['auth_header'] ?? 'Authorization')) ?: 'Authorization';
+            $userName   = trim((string) ($_POST['user_name'] ?? ''));
             $apiKey     = trim((string) ($_POST['api_key'] ?? ''));
             $apiSecret  = trim((string) ($_POST['api_secret'] ?? ''));
             $senderId   = trim((string) ($_POST['sender_id'] ?? ''));
@@ -27,6 +28,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msgField   = trim((string) ($_POST['message_field'] ?? 'message')) ?: 'message';
             $senderField = trim((string) ($_POST['sender_field'] ?? 'sender_id')) ?: 'sender_id';
             $keyField   = trim((string) ($_POST['api_key_field'] ?? 'api_key')) ?: 'api_key';
+            $userNameField = trim((string) ($_POST['user_name_field'] ?? 'userName')) ?: 'userName';
             $extra      = trim((string) ($_POST['extra_params'] ?? ''));
             $successField = trim((string) ($_POST['success_field'] ?? ''));
             $successValue = trim((string) ($_POST['success_value'] ?? ''));
@@ -55,21 +57,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($apiSecret === '') {
                         $apiSecret = (string) ($existing['api_secret'] ?? '');
                     }
-                    $stmt = $conn->prepare('UPDATE sms_gateways SET name = ?, provider = ?, api_url = ?, auth_type = ?, auth_header = ?, api_key = ?, api_secret = ?, sender_id = ?, to_field = ?, message_field = ?, sender_field = ?, api_key_field = ?, extra_params = ?, success_field = ?, success_value = ?, priority = ?, status = ? WHERE id = ?');
+                    $stmt = $conn->prepare('UPDATE sms_gateways SET name = ?, provider = ?, api_url = ?, auth_type = ?, auth_header = ?, user_name = ?, api_key = ?, api_secret = ?, sender_id = ?, to_field = ?, message_field = ?, sender_field = ?, api_key_field = ?, user_name_field = ?, extra_params = ?, success_field = ?, success_value = ?, priority = ?, status = ? WHERE id = ?');
                     $stmt->execute([
                         $name, $provider, $apiUrl, $authType, $authHeader,
+                        $userName !== '' ? $userName : null,
                         $apiKey !== '' ? $apiKey : null, $apiSecret !== '' ? $apiSecret : null, $senderId !== '' ? $senderId : null,
-                        $toField, $msgField, $senderField, $keyField, $extra !== '' ? $extra : null,
+                        $toField, $msgField, $senderField, $keyField, $userNameField, $extra !== '' ? $extra : null,
                         $successField !== '' ? $successField : null, $successValue !== '' ? $successValue : null,
                         $priority, $status, $id,
                     ]);
                     sms_flash_set('success', 'Gateway updated.');
                 } else {
-                    $stmt = $conn->prepare('INSERT INTO sms_gateways (name, provider, api_url, auth_type, auth_header, api_key, api_secret, sender_id, to_field, message_field, sender_field, api_key_field, extra_params, success_field, success_value, priority, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+                    $stmt = $conn->prepare('INSERT INTO sms_gateways (name, provider, api_url, auth_type, auth_header, user_name, api_key, api_secret, sender_id, to_field, message_field, sender_field, api_key_field, user_name_field, extra_params, success_field, success_value, priority, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
                     $stmt->execute([
                         $name, $provider, $apiUrl, $authType, $authHeader,
+                        $userName !== '' ? $userName : null,
                         $apiKey !== '' ? $apiKey : null, $apiSecret !== '' ? $apiSecret : null, $senderId !== '' ? $senderId : null,
-                        $toField, $msgField, $senderField, $keyField, $extra !== '' ? $extra : null,
+                        $toField, $msgField, $senderField, $keyField, $userNameField, $extra !== '' ? $extra : null,
                         $successField !== '' ? $successField : null, $successValue !== '' ? $successValue : null,
                         $priority, $status,
                     ]);
@@ -156,106 +160,127 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <input type="hidden" name="gateway_id" value="<?php echo (int) ($editGw['id'] ?? 0); ?>">
             <input type="hidden" name="csrf_test_name" value="<?php echo sms_h(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
 
-            <div class="sms-form-grid">
-                <div>
-                    <label class="sms-label">Gateway Name *</label>
-                    <input type="text" name="name" class="sms-input" required placeholder="e.g. BulkSMS BD (Primary)" value="<?php echo sms_h($editGw['name'] ?? ''); ?>">
+            <div class="sms-form-section">
+                <div class="sms-section-head">
+                    <i class="fas fa-plug"></i>
+                    <h4>Connection</h4>
+                    <span>Provider endpoint and authentication</span>
                 </div>
-                <div>
-                    <label class="sms-label">Provider Preset</label>
-                    <select name="provider" class="sms-select" id="smsProviderSelect">
-                        <?php
-                        $providers = [
-                            'custom'      => 'Custom / Generic',
-                            'bulksmsbd'   => 'BulkSMSBD',
-                            'smsnetbd'    => 'SMS.net.bd',
-                            'sslwireless' => 'SSL Wireless',
-                            'mimsms'      => 'MIM SMS',
-                        ];
-                        $curProvider = (string) ($editGw['provider'] ?? 'custom');
-                        foreach ($providers as $pk => $pl):
-                        ?>
-                            <option value="<?php echo sms_h($pk); ?>" <?php echo $curProvider === $pk ? 'selected' : ''; ?>><?php echo sms_h($pl); ?></option>
-                        <?php endforeach; ?>
-                    </select>
+                <div class="sms-form-grid cols-4">
+                    <div class="sms-field">
+                        <label class="sms-label">Gateway Name *</label>
+                        <input type="text" name="name" class="sms-input" required placeholder="e.g. BulkSMS BD (Primary)" value="<?php echo sms_h($editGw['name'] ?? ''); ?>">
+                    </div>
+                    <div class="sms-field">
+                        <label class="sms-label">Provider Preset</label>
+                        <select name="provider" class="sms-select" id="smsProviderSelect">
+                            <?php
+                            $providers = [
+                                'custom'      => 'Custom / Generic',
+                                'bulksmsbd'   => 'BulkSMSBD',
+                                'smsnetbd'    => 'SMS.net.bd',
+                                'sslwireless' => 'SSL Wireless',
+                                'mimsms'      => 'MIM SMS',
+                            ];
+                            $curProvider = (string) ($editGw['provider'] ?? 'custom');
+                            foreach ($providers as $pk => $pl):
+                            ?>
+                                <option value="<?php echo sms_h($pk); ?>" <?php echo $curProvider === $pk ? 'selected' : ''; ?>><?php echo sms_h($pl); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="sms-field span-2">
+                        <label class="sms-label">API Endpoint URL *</label>
+                        <input type="text" name="api_url" id="smsApiUrl" class="sms-input" required placeholder="https://provider.com/api/send" value="<?php echo sms_h($editGw['api_url'] ?? ''); ?>">
+                    </div>
+                    <div class="sms-field">
+                        <label class="sms-label">Auth Type</label>
+                        <select name="auth_type" class="sms-select" id="smsAuthType">
+                            <?php foreach (['bearer' => 'Bearer token (Authorization header)', 'header' => 'Custom header (API key)', 'query' => 'Query string parameter', 'body' => 'JSON body field'] as $ak => $al): ?>
+                                <option value="<?php echo sms_h($ak); ?>" <?php echo (($editGw['auth_type'] ?? 'bearer') === $ak) ? 'selected' : ''; ?>><?php echo sms_h($al); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="sms-field">
+                        <label class="sms-label">Auth Header / Key Name</label>
+                        <input type="text" name="auth_header" id="smsAuthHeader" class="sms-input" placeholder="Authorization" value="<?php echo sms_h($editGw['auth_header'] ?? 'Authorization'); ?>">
+                        <div class="sms-help">Used for "Custom header" (header name) or "Query string" (param name).</div>
+                    </div>
+                    <div class="sms-field">
+                        <label class="sms-label">API Key <?php echo $editGw ? '(leave blank to keep)' : ''; ?></label>
+                        <input type="text" name="api_key" class="sms-input" autocomplete="off" placeholder="<?php echo $editGw && ! empty($editGw['api_key']) ? 'Saved — enter new value to replace' : 'Provider API key'; ?>">
+                    </div>
+                    <div class="sms-field">
+                        <label class="sms-label">API Secret <?php echo $editGw ? '(leave blank to keep)' : ''; ?></label>
+                        <input type="text" name="api_secret" class="sms-input" autocomplete="off" placeholder="<?php echo $editGw && ! empty($editGw['api_secret']) ? 'Saved — enter new value to replace' : 'Optional'; ?>">
+                    </div>
                 </div>
-                <div style="grid-column: span 2;">
-                    <label class="sms-label">API Endpoint URL *</label>
-                    <input type="text" name="api_url" id="smsApiUrl" class="sms-input" required placeholder="https://provider.com/api/send" value="<?php echo sms_h($editGw['api_url'] ?? ''); ?>">
-                </div>
-                <div>
-                    <label class="sms-label">Auth Type</label>
-                    <select name="auth_type" class="sms-select" id="smsAuthType">
-                        <?php foreach (['bearer' => 'Bearer token (Authorization header)', 'header' => 'Custom header (API key)', 'query' => 'Query string parameter', 'body' => 'JSON body field'] as $ak => $al): ?>
-                            <option value="<?php echo sms_h($ak); ?>" <?php echo (($editGw['auth_type'] ?? 'bearer') === $ak) ? 'selected' : ''; ?>><?php echo sms_h($al); ?></option>
-                        <?php endforeach; ?>
-                    </select>
-                </div>
-                <div>
-                    <label class="sms-label">Auth Header / Key Name</label>
-                    <input type="text" name="auth_header" id="smsAuthHeader" class="sms-input" placeholder="Authorization" value="<?php echo sms_h($editGw['auth_header'] ?? 'Authorization'); ?>">
-                    <div class="sms-help">Used for "Custom header" (header name) or "Query string" (param name).</div>
-                </div>
-                <div>
-                    <label class="sms-label">API Key <?php echo $editGw ? '(leave blank to keep)' : ''; ?></label>
-                    <input type="text" name="api_key" class="sms-input" autocomplete="off" placeholder="<?php echo $editGw && ! empty($editGw['api_key']) ? 'Saved — enter new value to replace' : 'Provider API key'; ?>">
-                </div>
-                <div>
-                    <label class="sms-label">API Secret <?php echo $editGw ? '(leave blank to keep)' : ''; ?></label>
-                    <input type="text" name="api_secret" class="sms-input" autocomplete="off" placeholder="<?php echo $editGw && ! empty($editGw['api_secret']) ? 'Saved — enter new value to replace' : 'Optional'; ?>">
-                </div>
-                <div>
-                    <label class="sms-label">Default Sender ID</label>
-                    <input type="text" name="sender_id" class="sms-input" placeholder="e.g. NURLAB" value="<?php echo sms_h($editGw['sender_id'] ?? ''); ?>">
-                </div>
-                <div>
-                    <label class="sms-label">Priority (lower = first)</label>
-                    <input type="number" name="priority" class="sms-input" value="<?php echo (int) ($editGw['priority'] ?? 10); ?>">
-                </div>
-                <div>
-                    <label class="sms-label">Status</label>
-                    <select name="status" class="sms-select">
-                        <option value="active" <?php echo (($editGw['status'] ?? 'active') === 'active') ? 'selected' : ''; ?>>Active</option>
-                        <option value="inactive" <?php echo (($editGw['status'] ?? '') === 'inactive') ? 'selected' : ''; ?>>Inactive</option>
-                    </select>
+                <div class="sms-form-grid cols-4" style="margin-top: 0.9rem;">
+                    <div class="sms-field">
+                        <label class="sms-label">API Username (optional)</label>
+                        <input type="text" name="user_name" class="sms-input" autocomplete="off" placeholder="e.g. login email (MiMSMS)" value="<?php echo sms_h($editGw['user_name'] ?? ''); ?>">
+                    </div>
+                    <div class="sms-field">
+                        <label class="sms-label">Default Sender ID</label>
+                        <input type="text" name="sender_id" class="sms-input" placeholder="e.g. NURLAB" value="<?php echo sms_h($editGw['sender_id'] ?? ''); ?>">
+                    </div>
+                    <div class="sms-field">
+                        <label class="sms-label">Priority (lower = first)</label>
+                        <input type="number" name="priority" class="sms-input" value="<?php echo (int) ($editGw['priority'] ?? 10); ?>">
+                    </div>
+                    <div class="sms-field">
+                        <label class="sms-label">Status</label>
+                        <select name="status" class="sms-select">
+                            <option value="active" <?php echo (($editGw['status'] ?? 'active') === 'active') ? 'selected' : ''; ?>>Active</option>
+                            <option value="inactive" <?php echo (($editGw['status'] ?? '') === 'inactive') ? 'selected' : ''; ?>>Inactive</option>
+                        </select>
+                    </div>
                 </div>
             </div>
 
-            <div style="margin-top: 1rem; padding-top: 1rem; border-top: 1px dashed var(--border-color);">
-                <div class="sms-label" style="margin-bottom: 0.65rem;">Payload Mapping (JSON POST)</div>
-                <div class="sms-form-grid">
-                    <div>
+            <div class="sms-form-section">
+                <div class="sms-section-head">
+                    <i class="fas fa-code"></i>
+                    <h4>Payload Mapping</h4>
+                    <span>JSON POST fields sent to the provider</span>
+                </div>
+                <div class="sms-form-grid cols-3">
+                    <div class="sms-field">
                         <label class="sms-label">Recipient Field</label>
                         <input type="text" name="to_field" id="smsToField" class="sms-input" value="<?php echo sms_h($editGw['to_field'] ?? 'to'); ?>">
                     </div>
-                    <div>
+                    <div class="sms-field">
                         <label class="sms-label">Message Field</label>
                         <input type="text" name="message_field" id="smsMsgField" class="sms-input" value="<?php echo sms_h($editGw['message_field'] ?? 'message'); ?>">
                     </div>
-                    <div>
+                    <div class="sms-field">
                         <label class="sms-label">Sender Field</label>
                         <input type="text" name="sender_field" id="smsSenderField" class="sms-input" value="<?php echo sms_h($editGw['sender_field'] ?? 'sender_id'); ?>">
                     </div>
-                    <div>
+                    <div class="sms-field">
                         <label class="sms-label">API Key Field (body auth)</label>
                         <input type="text" name="api_key_field" id="smsKeyField" class="sms-input" value="<?php echo sms_h($editGw['api_key_field'] ?? 'api_key'); ?>">
                     </div>
-                    <div>
+                    <div class="sms-field">
+                        <label class="sms-label">Username Field (optional)</label>
+                        <input type="text" name="user_name_field" id="smsUserNameField" class="sms-input" placeholder="userName" value="<?php echo sms_h($editGw['user_name_field'] ?? 'userName'); ?>">
+                    </div>
+                    <div class="sms-field">
                         <label class="sms-label">Success Field (optional)</label>
                         <input type="text" name="success_field" class="sms-input" placeholder="e.g. status" value="<?php echo sms_h($editGw['success_field'] ?? ''); ?>">
                     </div>
-                    <div>
+                    <div class="sms-field">
                         <label class="sms-label">Success Value (optional)</label>
                         <input type="text" name="success_value" class="sms-input" placeholder="e.g. success / true" value="<?php echo sms_h($editGw['success_value'] ?? ''); ?>">
                     </div>
-                </div>
-                <div style="margin-top: 0.9rem;">
-                    <label class="sms-label">Extra Params (JSON, optional)</label>
-                    <textarea name="extra_params" id="smsExtraParams" class="sms-textarea" style="min-height: 64px;" placeholder='{"type":"text"} — placeholders: {unique}, {to}, {sender}, {timestamp}'><?php echo sms_h($editGw['extra_params'] ?? ''); ?></textarea>
+                    <div class="sms-field span-full">
+                        <label class="sms-label">Extra Params (JSON, optional)</label>
+                        <textarea name="extra_params" id="smsExtraParams" class="sms-textarea" style="min-height: 64px;" placeholder='{"type":"text"} — placeholders: {unique}, {to}, {sender}, {timestamp}, {api_key}, {user_name}'><?php echo sms_h($editGw['extra_params'] ?? ''); ?></textarea>
+                    </div>
                 </div>
             </div>
 
-            <div style="margin-top: 1rem; display: flex; gap: 8px; flex-wrap: wrap;">
+            <div class="sms-form-actions">
                 <button type="submit" class="sms-btn primary"><i class="fas fa-save"></i> <?php echo $editGw ? 'Update Gateway' : 'Create Gateway'; ?></button>
                 <?php if ($editGw): ?>
                     <a href="<?php echo ADMIN_URL; ?>/pages/sms_gateways.php" class="sms-btn">Cancel</a>
@@ -308,10 +333,11 @@ require_once dirname(__DIR__) . '/includes/header.php';
                                 <td style="text-align: right; white-space: nowrap;">
                                     <div class="sms-actions" style="justify-content: flex-end;">
                                         <a href="<?php echo ADMIN_URL; ?>/pages/sms_gateways.php?edit=<?php echo (int) $g['id']; ?>" class="sms-btn sm"><i class="fas fa-edit"></i> Edit</a>
-                                        <form method="POST" class="sms-inline-form">
+                                        <form method="POST" class="sms-inline-form" style="display:inline-flex; gap:4px; align-items:center;">
                                             <input type="hidden" name="action" value="test_gateway">
                                             <input type="hidden" name="gateway_id" value="<?php echo (int) $g['id']; ?>">
                                             <input type="hidden" name="csrf_test_name" value="<?php echo sms_h(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+                                            <input type="text" name="test_to" class="sms-input" placeholder="8801..." title="Optional test mobile number to send a real test SMS" style="width:120px; padding:5px 8px; font-size:0.75rem;">
                                             <button type="submit" class="sms-btn sm"><i class="fas fa-vial"></i> Test</button>
                                         </form>
                                         <form method="POST" class="sms-inline-form">
@@ -335,8 +361,8 @@ require_once dirname(__DIR__) . '/includes/header.php';
             </table>
         </div>
         <div class="sms-help" style="margin-top: 1rem; line-height: 1.7;">
-            <strong>Test</strong> checks the endpoint reachability (GET). To send a real test SMS use <a href="<?php echo ADMIN_URL; ?>/pages/sms_send.php" style="color: var(--primary-light);">Send SMS</a>.
-            Every send posts JSON to the API URL with the mapped fields above. A response is treated as success when HTTP status is 2xx and (if configured) <em>Success Field</em> equals <em>Success Value</em>.
+            <strong>Test</strong> with an empty number checks endpoint reachability (GET). Enter a mobile number (e.g. <code>8801XXXXXXXXX</code>) next to Test to send a real POST test SMS, or use <a href="<?php echo ADMIN_URL; ?>/pages/sms_send.php" style="color: var(--primary-light);">Send SMS</a>.
+            Every send posts JSON to the API URL with the mapped fields above. For <strong>MiMSMS</strong>, fill in <em>API Username</em> with your panel login email and whitelist your server IP in the MiMSMS dashboard. A response is treated as success when HTTP status is 2xx and (if configured) <em>Success Field</em> equals <em>Success Value</em>.
         </div>
     </div>
 
@@ -362,9 +388,9 @@ require_once dirname(__DIR__) . '/includes/header.php';
             extra_params: '{"csms_id":"{unique}"}'
         },
         mimsms: {
-            api_url: 'https://api.mimsms.com/api/SmsSending/SMS', auth_type: 'body', auth_header: 'ApiKey',
-            to_field: 'MobileNumber', message_field: 'Message', sender_field: 'SenderName', api_key_field: 'ApiKey',
-            extra_params: '{"TransactionType":"T","CampaignId":"null"}'
+            api_url: 'https://api.mimsms.com/api/V2/SMS', auth_type: 'body', auth_header: 'apiKey',
+            to_field: 'mobileNumber', message_field: 'message', sender_field: 'senderName', api_key_field: 'apiKey', user_name_field: 'userName',
+            extra_params: '{"transactionType":"T","campaignName":"null"}'
         }
     };
     var sel = document.getElementById('smsProviderSelect');
@@ -372,7 +398,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
     sel.addEventListener('change', function () {
         var p = presets[this.value];
         if (!p) return;
-        var map = { smsApiUrl: 'api_url', smsAuthType: 'auth_type', smsAuthHeader: 'auth_header', smsToField: 'to_field', smsMsgField: 'message_field', smsSenderField: 'sender_field', smsKeyField: 'api_key_field', smsExtraParams: 'extra_params' };
+        var map = { smsApiUrl: 'api_url', smsAuthType: 'auth_type', smsAuthHeader: 'auth_header', smsToField: 'to_field', smsMsgField: 'message_field', smsSenderField: 'sender_field', smsKeyField: 'api_key_field', smsUserNameField: 'user_name_field', smsExtraParams: 'extra_params' };
         Object.keys(map).forEach(function (id) {
             var el = document.getElementById(id);
             if (el && typeof p[map[id]] !== 'undefined') el.value = p[map[id]];

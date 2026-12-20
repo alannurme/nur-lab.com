@@ -1106,10 +1106,18 @@ class DashboardController extends BaseController
         require_once APPPATH . 'Libraries/legacy/sms_manager.php';
         $conn = sms_pdo();
         sms_ensure_tables($conn);
+        sms_expire_clients($conn);
 
         $packages = [];
         $smsClient = null;
         $recentOrders = [];
+        $recentLogs = [];
+        $smsUsage = ['remaining' => 0, 'used' => 0, 'total' => 0, 'percent' => 0, 'expires_at' => null, 'expired' => false];
+        $smsWarning = null;
+        $errorMsg = (string) session()->getFlashdata('sms_error');
+        $successMsg = (string) session()->getFlashdata('sms_success');
+        $paymentEnabled = \App\Libraries\PipraPay::isEnabled();
+
         try {
             $packages = $conn->query("SELECT * FROM sms_packages WHERE status = 'active' ORDER BY display_order ASC, id ASC")->fetchAll();
 
@@ -1123,9 +1131,62 @@ class DashboardController extends BaseController
                 }
             }
             if ($smsClient) {
+                $clientId = (int) $smsClient['id'];
                 $ord = $conn->prepare('SELECT * FROM sms_orders WHERE client_id = ? ORDER BY id DESC LIMIT 10');
-                $ord->execute([(int) $smsClient['id']]);
+                $ord->execute([$clientId]);
                 $recentOrders = $ord->fetchAll();
+
+                $remaining = max(0, (int) ($smsClient['sms_credits'] ?? 0));
+                $usedStmt = $conn->prepare("SELECT COALESCE(SUM(sms_parts), 0) FROM sms_logs WHERE client_id = ? AND status IN ('sent', 'delivered')");
+                $usedStmt->execute([$clientId]);
+                $used = max(0, (int) $usedStmt->fetchColumn());
+                $total = $remaining + $used;
+                $expiresAt = ! empty($smsClient['sms_expires_at']) ? (string) $smsClient['sms_expires_at'] : null;
+                $expired = $expiresAt !== null && strtotime($expiresAt) !== false && strtotime($expiresAt) < time();
+                $smsUsage = [
+                    'remaining'  => $remaining,
+                    'used'       => $used,
+                    'total'      => $total,
+                    'percent'    => $total > 0 ? (int) round(($used / $total) * 100) : 0,
+                    'expires_at' => $expiresAt,
+                    'expired'    => $expired,
+                ];
+
+                // Low-credit / expiry warning shown at the top of the user SMS panel.
+                if ($expired) {
+                    $smsWarning = [
+                        'type' => 'danger',
+                        'icon' => 'fa-circle-exclamation',
+                        'text' => 'Your SMS package validity has expired and your remaining SMS credits have been reset to zero. Please purchase a new package to continue sending SMS.',
+                    ];
+                } elseif ($remaining <= 0) {
+                    $smsWarning = [
+                        'type' => 'danger',
+                        'icon' => 'fa-circle-exclamation',
+                        'text' => 'Your SMS credits are finished (0 left). Purchase a new SMS package to continue sending messages.',
+                    ];
+                } elseif ($total > 0 && ($remaining <= 100 || ($remaining / $total) <= 0.2)) {
+                    $smsWarning = [
+                        'type' => 'warning',
+                        'icon' => 'fa-triangle-exclamation',
+                        'text' => 'Your SMS credits are running low — only ' . number_format($remaining) . ' SMS left. Top up soon to avoid interruption.',
+                    ];
+                }
+                if ($expiresAt !== null && ! $expired && $remaining > 0) {
+                    $daysLeft = (int) floor((strtotime($expiresAt) - time()) / 86400);
+                    if ($daysLeft <= 7) {
+                        $expMsg = 'Your SMS credits will expire on ' . date('d M Y', strtotime($expiresAt)) . ' (' . max(0, $daysLeft) . ' day' . ($daysLeft === 1 ? '' : 's') . ' left).';
+                        if ($smsWarning === null) {
+                            $smsWarning = ['type' => 'warning', 'icon' => 'fa-clock', 'text' => $expMsg];
+                        } else {
+                            $smsWarning['text'] .= ' ' . $expMsg;
+                        }
+                    }
+                }
+
+                $logsStmt = $conn->prepare('SELECT id, recipient, message, sms_parts, status, created_at, sent_at FROM sms_logs WHERE client_id = ? ORDER BY id DESC LIMIT 10');
+                $logsStmt->execute([$clientId]);
+                $recentLogs = $logsStmt->fetchAll();
             }
         } catch (\Throwable $e) {
             log_message('error', 'User SMS page load failed: ' . $e->getMessage());
@@ -1137,14 +1198,165 @@ class DashboardController extends BaseController
             'activeMenu'    => 'sms',
             'user'          => $user,
             'content'       => view('user/sms', [
-                'user'         => $user,
-                'packages'     => $packages,
-                'smsClient'    => $smsClient,
-                'recentOrders' => $recentOrders,
+                'user'           => $user,
+                'packages'       => $packages,
+                'smsClient'      => $smsClient,
+                'recentOrders'   => $recentOrders,
+                'recentLogs'     => $recentLogs,
+                'smsUsage'       => $smsUsage,
+                'smsWarning'     => $smsWarning,
+                'error_msg'      => $errorMsg,
+                'success_msg'    => $successMsg,
+                'paymentEnabled' => $paymentEnabled,
             ]),
         ]);
     }
 
+    /**
+     * Start an SMS package checkout through PipraPay.
+     * Credits are added automatically once the payment is confirmed.
+     */
+    public function smsCheckout(int $packageId)
+    {
+        $user = $this->currentUser();
+
+        require_once APPPATH . 'Libraries/legacy/sms_manager.php';
+        $conn = sms_pdo();
+        sms_ensure_tables($conn);
+
+        if (! \App\Libraries\PipraPay::isEnabled()) {
+            session()->setFlashdata('sms_error', 'Online payment is currently unavailable. Please try again later.');
+
+            return redirect()->to(site_url('user/sms'));
+        }
+
+        $pkgStmt = $conn->prepare("SELECT * FROM sms_packages WHERE id = ? AND status = 'active' LIMIT 1");
+        $pkgStmt->execute([$packageId]);
+        $pkg = $pkgStmt->fetch();
+        if (! $pkg) {
+            session()->setFlashdata('sms_error', 'The selected SMS package is not available.');
+
+            return redirect()->to(site_url('user/sms'));
+        }
+
+        $price = (float) ($pkg['price'] ?? 0);
+        if ($price <= 0) {
+            session()->setFlashdata('sms_error', 'This package cannot be purchased online right now.');
+
+            return redirect()->to(site_url('user/sms'));
+        }
+
+        $client = sms_client_find_or_create($conn, $user);
+
+        $fullName = trim((string) ($user['full_name'] ?? ''));
+        if ($fullName === '') {
+            $fullName = trim((string) ($user['username'] ?? 'Customer'));
+        }
+        $email  = trim((string) ($user['email'] ?? ''));
+        $mobile = trim((string) ($user['phone'] ?? ''));
+        if ($mobile === '') {
+            $mobile = trim((string) ($user['billing_phone'] ?? ''));
+        }
+        if ($mobile === '') {
+            $mobile = '01700000000';
+        }
+
+        $currency = strtoupper(trim((string) ($pkg['currency'] ?? 'BDT'))) ?: 'BDT';
+
+        try {
+            $conn->prepare("INSERT INTO sms_orders (user_id, client_id, package_id, package_name, sms_count, amount, currency, status, created_at, updated_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NOW(), NOW())")
+                ->execute([
+                    (int) $user['id'],
+                    (int) $client['id'],
+                    (int) $pkg['id'],
+                    (string) $pkg['name'],
+                    (int) $pkg['sms_count'],
+                    $price,
+                    $currency,
+                ]);
+            $orderId = (int) $conn->lastInsertId();
+        } catch (\Throwable $e) {
+            log_message('error', 'SMS checkout order create failed: ' . $e->getMessage());
+            session()->setFlashdata('sms_error', 'Could not create the SMS order. Please try again.');
+
+            return redirect()->to(site_url('user/sms'));
+        }
+
+        $pp    = new \App\Libraries\PipraPay();
+        $ppRes = $pp->createPayment([
+            'full_name'   => $fullName,
+            'email'       => $email,
+            'mobile'      => $mobile,
+            'amount'      => $price,
+            'currency'    => $currency,
+            'return_url'  => site_url('pages/payment_return.php?sms_order_id=' . $orderId),
+            'webhook_url' => site_url('pages/payment_webhook.php'),
+            'metadata'    => [
+                'sms_order_id' => $orderId,
+                'type'         => 'sms',
+            ],
+        ]);
+
+        if (! empty($ppRes['ok']) && ! empty($ppRes['data']['pp_url'])) {
+            $ppId = (string) ($ppRes['data']['pp_id'] ?? '');
+            if ($ppId !== '') {
+                $conn->prepare('UPDATE sms_orders SET payment_ref = ?, updated_at = NOW() WHERE id = ?')->execute([$ppId, $orderId]);
+            }
+
+            return redirect()->to((string) $ppRes['data']['pp_url']);
+        }
+
+        $conn->prepare('DELETE FROM sms_orders WHERE id = ?')->execute([$orderId]);
+        $ppError = ! empty($ppRes['error']) ? (string) $ppRes['error'] : 'Please try again.';
+        session()->setFlashdata('sms_error', 'Could not start online payment. ' . $ppError);
+
+        return redirect()->to(site_url('user/sms'));
+    }
+    /**
+     * User-facing SMS API documentation with the user's own API key.
+     */
+    public function smsApiDocs()
+    {
+        $user = $this->currentUser();
+
+        require_once APPPATH . 'Libraries/legacy/sms_manager.php';
+        $conn = sms_pdo();
+        sms_ensure_tables($conn);
+        sms_expire_clients($conn);
+
+        $smsClient = null;
+        $packages  = [];
+        try {
+            $email = trim((string) ($user['email'] ?? ''));
+            if ($email !== '') {
+                $stmt = $conn->prepare('SELECT * FROM sms_clients WHERE email = ? ORDER BY id DESC LIMIT 1');
+                $stmt->execute([$email]);
+                $row = $stmt->fetch();
+                if ($row) {
+                    $smsClient = $row;
+                }
+            }
+            $packages = $conn->query("SELECT * FROM sms_packages WHERE status = 'active' ORDER BY display_order ASC, id ASC")->fetchAll();
+        } catch (\Throwable $e) {
+            log_message('error', 'User SMS API docs load failed: ' . $e->getMessage());
+        }
+
+        $baseUrl = rtrim(site_url(), '/') . '/api/sms';
+
+        return view('layouts/user', [
+            'panelTitle'    => 'SMS API Docs',
+            'panelSubtitle' => 'Integrate SMS sending into your website or application',
+            'activeMenu'    => 'sms',
+            'user'          => $user,
+            'content'       => view('user/sms_api_docs', [
+                'user'      => $user,
+                'smsClient' => $smsClient,
+                'packages'  => $packages,
+                'baseUrl'   => $baseUrl,
+            ]),
+        ]);
+    }
     public function passwords()
     {
         $user = $this->currentUser();

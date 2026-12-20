@@ -5,6 +5,7 @@ require_once dirname(__DIR__) . '/sms_manager.php';
 
 $conn = sms_pdo();
 sms_ensure_tables($conn);
+sms_expire_clients($conn);
 
 $page_title   = 'SMS Logs';
 $current_page = 'sms_logs.php';

@@ -127,8 +127,31 @@
     font-size: 13px;
     line-height: 1.6;
     color: #9ca3af;
-    margin: 0 0 18px;
+    margin: 0 0 14px;
     flex: 1;
+}
+
+.sms-sub-validity {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    margin-bottom: 14px;
+    border-radius: 10px;
+    background: rgba(29, 191, 115, 0.07);
+    border: 1px solid rgba(29, 191, 115, 0.18);
+    font-size: 12px;
+    color: #cbd5e1;
+}
+
+.sms-sub-validity i {
+    color: #1dbf73;
+    font-size: 13px;
+}
+
+.sms-sub-validity strong {
+    color: #fff;
+    font-weight: 600;
 }
 
 .sms-sub-cta {
@@ -197,6 +220,16 @@ html[data-theme="light"] .sms-sub-price-row {
 
 html[data-theme="light"] .sms-sub-price {
     color: #10a35f;
+}
+
+html[data-theme="light"] .sms-sub-validity {
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+    color: #475569;
+}
+
+html[data-theme="light"] .sms-sub-validity strong {
+    color: #0f172a;
 }
 
 html[data-theme="light"] .svc-hero-title {
