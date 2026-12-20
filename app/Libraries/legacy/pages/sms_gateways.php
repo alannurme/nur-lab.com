@@ -333,11 +333,11 @@ require_once dirname(__DIR__) . '/includes/header.php';
                                 <td style="text-align: right; white-space: nowrap;">
                                     <div class="sms-actions" style="justify-content: flex-end;">
                                         <a href="<?php echo ADMIN_URL; ?>/pages/sms_gateways.php?edit=<?php echo (int) $g['id']; ?>" class="sms-btn sm"><i class="fas fa-edit"></i> Edit</a>
-                                        <form method="POST" class="sms-inline-form" style="display:inline-flex; gap:4px; align-items:center;">
+                                        <form method="POST" class="sms-inline-form sms-test-form" style="display:inline-flex; gap:5px; align-items:center;">
                                             <input type="hidden" name="action" value="test_gateway">
                                             <input type="hidden" name="gateway_id" value="<?php echo (int) $g['id']; ?>">
                                             <input type="hidden" name="csrf_test_name" value="<?php echo sms_h(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
-                                            <input type="text" name="test_to" class="sms-input" placeholder="8801..." title="Optional test mobile number to send a real test SMS" style="width:120px; padding:5px 8px; font-size:0.75rem;">
+                                            <input type="text" name="test_to" class="sms-input" placeholder="8801XXXXXXXXX" title="Enter a test mobile number to send a real test SMS" style="width:140px; padding:5px 8px; font-size:0.75rem;">
                                             <button type="submit" class="sms-btn sm"><i class="fas fa-vial"></i> Test</button>
                                         </form>
                                         <form method="POST" class="sms-inline-form">
@@ -402,6 +402,18 @@ require_once dirname(__DIR__) . '/includes/header.php';
         Object.keys(map).forEach(function (id) {
             var el = document.getElementById(id);
             if (el && typeof p[map[id]] !== 'undefined') el.value = p[map[id]];
+        });
+    });
+    document.querySelectorAll('.sms-test-form').forEach(function (form) {
+        form.addEventListener('submit', function (e) {
+            var input = form.querySelector('input[name="test_to"]');
+            if (!input || input.value.trim() !== '') return;
+            var num = window.prompt('Enter test mobile number (e.g. 88017XXXXXXXX) to send a real test SMS.\nLeave blank and click OK to only check endpoint reachability (GET).', '');
+            if (num === null) {
+                e.preventDefault();
+                return;
+            }
+            input.value = num.trim();
         });
     });
 })();
