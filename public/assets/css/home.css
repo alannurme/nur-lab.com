@@ -141,7 +141,7 @@
 .crystal-3 { width: 40px; height: 40px; top: 40%; left: 20%; }
 
 /* Content Styling */
-.heroSwiperV7 {
+.hero-v7 .heroSwiperV7 {
     width: 100%;
     height: calc(100vh - 100px);
     z-index: 15;
