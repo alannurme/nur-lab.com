@@ -1099,6 +1099,52 @@ class DashboardController extends BaseController
         ]);
     }
 
+    public function sms()
+    {
+        $user = $this->currentUser();
+
+        require_once APPPATH . 'Libraries/legacy/sms_manager.php';
+        $conn = sms_pdo();
+        sms_ensure_tables($conn);
+
+        $packages = [];
+        $smsClient = null;
+        $recentOrders = [];
+        try {
+            $packages = $conn->query("SELECT * FROM sms_packages WHERE status = 'active' ORDER BY display_order ASC, id ASC")->fetchAll();
+
+            $email = trim((string) ($user['email'] ?? ''));
+            if ($email !== '') {
+                $stmt = $conn->prepare('SELECT * FROM sms_clients WHERE email = ? ORDER BY id DESC LIMIT 1');
+                $stmt->execute([$email]);
+                $row = $stmt->fetch();
+                if ($row) {
+                    $smsClient = $row;
+                }
+            }
+            if ($smsClient) {
+                $ord = $conn->prepare('SELECT * FROM sms_orders WHERE client_id = ? ORDER BY id DESC LIMIT 10');
+                $ord->execute([(int) $smsClient['id']]);
+                $recentOrders = $ord->fetchAll();
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'User SMS page load failed: ' . $e->getMessage());
+        }
+
+        return view('layouts/user', [
+            'panelTitle'    => 'SMS Subscription',
+            'panelSubtitle' => 'View SMS packages and your SMS account details',
+            'activeMenu'    => 'sms',
+            'user'          => $user,
+            'content'       => view('user/sms', [
+                'user'         => $user,
+                'packages'     => $packages,
+                'smsClient'    => $smsClient,
+                'recentOrders' => $recentOrders,
+            ]),
+        ]);
+    }
+
     public function passwords()
     {
         $user = $this->currentUser();

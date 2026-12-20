@@ -88,6 +88,9 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
             <a href="<?= $h(site_url('user/saas-service')) ?>" class="rail-item <?= $activeMenu === 'saas-service' ? 'active' : '' ?>" title="SaaS Service">
                 <i class="fas fa-rocket"></i>
             </a>
+            <a href="<?= $h(site_url('user/sms')) ?>" class="rail-item <?= $activeMenu === 'sms' ? 'active' : '' ?>" title="SMS Subscription">
+                <i class="fas fa-comment-sms"></i>
+            </a>
             <a href="<?= $h(site_url('user/passwords')) ?>" class="rail-item <?= $activeMenu === 'passwords' ? 'active' : '' ?>" title="Password Manager">
                 <i class="fas fa-key"></i>
             </a>
@@ -166,6 +169,11 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
             <div class="nav-group">
                 <a href="<?= $h(site_url('user/saas-service')) ?>" class="nav-item <?= $activeMenu === 'saas-service' ? 'active' : '' ?>">
                     <i class="fas fa-rocket"></i><span>SaaS Service</span>
+                </a>
+            </div>
+            <div class="nav-group">
+                <a href="<?= $h(site_url('user/sms')) ?>" class="nav-item <?= $activeMenu === 'sms' ? 'active' : '' ?>">
+                    <i class="fas fa-comment-sms"></i><span>SMS Subscription</span>
                 </a>
             </div>
             <div class="nav-group">

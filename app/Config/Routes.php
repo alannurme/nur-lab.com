@@ -12,6 +12,8 @@ $routes->match(['GET', 'POST'], 'service/(:segment)', 'Pages::service/$1');
 $routes->get('saas-service', 'Pages::saasService');
 $routes->get('saas-service.php', 'Pages::saasService');
 $routes->get('resources', 'Pages::resources');
+$routes->get('sms-subscription', 'Pages::smsSubscription');
+$routes->get('sms-subscription.php', 'Pages::smsSubscription');
 $routes->match(['GET', 'POST'], 'resource/(:segment)', 'Pages::resource/$1');
 
 $routes->group('pages', static function (RouteCollection $routes) {
@@ -50,6 +52,8 @@ $routes->group('pages', static function (RouteCollection $routes) {
     $routes->get('careers.php', 'Pages::careers');
     $routes->get('pricing', 'Pages::pricing');
     $routes->get('pricing.php', 'Pages::pricing');
+    $routes->get('sms-subscription', 'Pages::smsSubscription');
+    $routes->get('sms-subscription.php', 'Pages::smsSubscription');
     $routes->get('dynamic.php', 'Pages::dynamicQuery');
     $routes->get('service_detail.php', 'Pages::serviceQuery');
     $routes->get('tool_detail.php', 'Pages::toolQuery');
@@ -110,6 +114,15 @@ $routes->group('api/chat', static function (RouteCollection $routes) {
     $routes->match(['GET', 'POST', 'OPTIONS'], 'admin/ai-models', 'Api\\ChatController::adminAiModels');
     $routes->match(['GET', 'POST', 'OPTIONS'], 'admin/ai-toggle', 'Api\\ChatController::adminAiToggle');
     $routes->match(['GET', 'POST', 'OPTIONS'], 'admin/ai-chat', 'Api\\ChatController::adminAiChat');
+});
+
+$routes->group('api/sms', static function (RouteCollection $routes) {
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'send', 'Api\\SmsController::send');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'send-bulk', 'Api\\SmsController::sendBulk');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'balance', 'Api\\SmsController::balance');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'packages', 'Api\\SmsController::packages');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'status/(:segment)', 'Api\\SmsController::status/$1');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'logs', 'Api\\SmsController::logs');
 });
 
 $routes->group('admin', static function (RouteCollection $routes) {
@@ -192,6 +205,7 @@ $routes->group('user', static function (RouteCollection $routes) {
         $routes->get('tools', 'User\\DashboardController::tools');
         $routes->get('tool/(:segment)', 'User\\DashboardController::tool/$1');
         $routes->get('saas-service', 'User\\DashboardController::saasService');
+        $routes->get('sms', 'User\\DashboardController::sms');
         $routes->get('passwords', 'User\\DashboardController::passwords');
         $routes->get('meetings', 'User\\DashboardController::meetings');
         $routes->get('resources', 'User\\DashboardController::resources');

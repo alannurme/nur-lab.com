@@ -185,6 +185,31 @@ foreach ($allResources as $res) {
 $loggedIn   = session('user_id') && session('username');
 $isAdmin    = $loggedIn && session('role') === 'admin';
 $impersonId = session('admin_impersonator_id');
+
+// Subscription mega menu — add a new entry here for each future subscription service.
+$subscriptionItems = [
+    [
+        'title'    => 'SMS Subscription',
+        'subtitle' => 'View SMS packages & pricing',
+        'url'      => site_url('sms-subscription'),
+        'icon'     => 'fas fa-comment-sms',
+        'category' => 'SMS Manager',
+    ],
+];
+$subscriptionCategories = [];
+foreach ($subscriptionItems as $subItem) {
+    $subscriptionCategories[$subItem['category']][] = $subItem;
+}
+foreach ($subscriptionItems as $subItem) {
+    $searchIndex[] = [
+        'title'  => (string) $subItem['title'],
+        'url'    => (string) $subItem['url'],
+        'type'   => 'Subscription',
+        'icon'   => (string) $subItem['icon'],
+        'meta'   => (string) $subItem['category'] . ' · ' . (string) $subItem['subtitle'],
+        'target' => '',
+    ];
+}
 ?>
 <?php if ($impersonId): ?>
 <div class="impersonation-banner">
@@ -505,6 +530,43 @@ $impersonId = session('admin_impersonator_id');
                     <a href="<?= site_url('pages/contact') ?>" class="<?= (isset($page) && $page === 'contact') ? 'active' : '' ?>">Contact</a>
                 <?php endif; ?>
             <?php endif ?>
+            <?php if (! empty($subscriptionCategories)): ?>
+                <div class="mega-menu-trigger">
+                    <a href="<?= $h(site_url('sms-subscription')) ?>" class="<?= (isset($page) && $page === 'sms-subscription') ? 'active' : '' ?>">
+                        Subscription <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i>
+                    </a>
+                    <div class="mega-menu-content sub-mega">
+                        <div class="mega-sidebar">
+                            <?php $subCatIndex = 0; foreach ($subscriptionCategories as $subCatName => $subCatItems): ?>
+                                <div class="mega-cat-item <?= $subCatIndex === 0 ? 'active' : '' ?>" data-target="sub-<?= md5((string) $subCatName) ?>">
+                                    <i class="fas fa-layer-group"></i>
+                                    <?= $h($subCatName) ?>
+                                </div>
+                            <?php $subCatIndex++; endforeach ?>
+                        </div>
+                        <div class="mega-main-container" style="flex: 1;">
+                            <?php $subCatIndex = 0; foreach ($subscriptionCategories as $subCatName => $subCatItems): ?>
+                                <div class="mega-main <?= $subCatIndex === 0 ? 'active' : '' ?>" id="sub-<?= md5((string) $subCatName) ?>">
+                                    <h4 style="color: var(--primary); margin-bottom: 1.5rem; border-bottom: 2px solid rgba(var(--primary-rgb), 0.2); padding-bottom: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px;">
+                                        <i class="fas fa-layer-group me-2"></i> <?= $h($subCatName) ?>
+                                    </h4>
+                                    <div class="mega-links" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px;">
+                                        <?php foreach ($subCatItems as $subItem): ?>
+                                            <a href="<?= $h($subItem['url']) ?>" style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,0.03); transition: all 0.3s; border: 1px solid rgba(255,255,255,0.05);">
+                                                <i class="<?= $h($subItem['icon']) ?>" style="font-size: 1.1rem; color: var(--primary);"></i>
+                                                <span style="display: flex; flex-direction: column; gap: 2px; text-align: left;">
+                                                    <span style="font-size: 0.8rem; font-weight: 700; line-height: 1.2;"><?= $h($subItem['title']) ?></span>
+                                                    <span style="font-size: 0.7rem; font-weight: 500; opacity: 0.7; line-height: 1.3;"><?= $h($subItem['subtitle']) ?></span>
+                                                </span>
+                                            </a>
+                                        <?php endforeach ?>
+                                    </div>
+                                </div>
+                            <?php $subCatIndex++; endforeach ?>
+                        </div>
+                    </div>
+                </div>
+            <?php endif ?>
         </nav>
 
         <div class="header-actions">
@@ -664,6 +726,23 @@ document.addEventListener('DOMContentLoaded', () => {
             <?php if ($contactEnabled): ?>
                 <a href="<?= site_url('pages/contact') ?>"><i class="fas fa-envelope" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Contact</a>
             <?php endif; ?>
+        <?php endif ?>
+        <?php if (! empty($subscriptionCategories)): ?>
+            <div class="mobile-dropdown">
+                <button class="mobile-dropdown-toggle">
+                    <span><i class="fas fa-layer-group" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Subscription</span> <i class="fas fa-chevron-down"></i>
+                </button>
+                <div class="mobile-dropdown-menu">
+                    <?php foreach ($subscriptionCategories as $subCatName => $subCatItems): ?>
+                        <div class="mobile-sub-cat-group">
+                            <span class="mobile-sub-cat-title"><i class="fas fa-layer-group"></i> <?= $h($subCatName) ?></span>
+                            <?php foreach ($subCatItems as $subItem): ?>
+                                <a href="<?= $h($subItem['url']) ?>" class="mobile-sub-link"><i class="<?= $h($subItem['icon']) ?>"></i> <?= $h($subItem['title']) ?></a>
+                            <?php endforeach ?>
+                        </div>
+                    <?php endforeach ?>
+                </div>
+            </div>
         <?php endif ?>
         <hr class="mobile-menu-divider">
         <?php if ($loggedIn): ?>

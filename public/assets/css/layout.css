@@ -1264,3 +1264,31 @@
         padding: 0.5rem 0.75rem;
     }
 }
+
+/* Subscription mega menu (compact variant) */
+.mega-menu-content.sub-mega {
+    width: 720px;
+}
+.mega-menu-content.sub-mega .mega-sidebar {
+    width: 220px;
+}
+.mega-menu-content.sub-mega .mega-main {
+    padding: 1.75rem 2rem;
+}
+.mega-menu-content.sub-mega .mega-main h4 {
+    font-size: 0.95rem;
+}
+@media (max-width: 820px) {
+    .mega-menu-content.sub-mega {
+        width: 94vw;
+    }
+    .mega-menu-content.sub-mega .mega-sidebar {
+        width: 170px;
+    }
+    .mega-menu-content.sub-mega .mega-main {
+        padding: 1.25rem;
+    }
+    .mega-menu-content.sub-mega .mega-links {
+        grid-template-columns: 1fr !important;
+    }
+}

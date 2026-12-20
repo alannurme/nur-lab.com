@@ -82,6 +82,7 @@ class Filters extends BaseFilters
                     'api/chat/*',
                     'api/license/*',
                     'api/tracker/*',
+                    'api/sms/*',
                     'pages/payment_webhook',
                     'pages/payment_webhook.php',
                     'payment_webhook',

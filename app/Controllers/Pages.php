@@ -306,6 +306,28 @@ class Pages extends BaseController
         ]), 'services.css');
     }
 
+    public function smsSubscription(): string
+    {
+        require_once APPPATH . 'Libraries/legacy/sms_manager.php';
+        $packages = [];
+        try {
+            $conn = sms_pdo();
+            sms_ensure_tables($conn);
+            $packages = $conn->query("SELECT * FROM sms_packages WHERE status = 'active' ORDER BY display_order ASC, id ASC")->fetchAll();
+        } catch (\Throwable $e) {
+            log_message('error', 'SMS subscription packages load failed: ' . $e->getMessage());
+        }
+
+        $seo = [
+            'description' => 'View all available SMS subscription packages and pricing.',
+            'canonical'   => site_url('sms-subscription'),
+        ];
+
+        return $this->render('sms-subscription', 'SMS Subscription', view('pages/sms_subscription', [
+            'packages' => $packages,
+        ]), 'sms-subscription.css', $seo);
+    }
+
     public function resource(string $slugOrId)
     {
         helper('resource');

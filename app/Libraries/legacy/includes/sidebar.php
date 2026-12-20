@@ -28,6 +28,7 @@ $railActive = [
     'drive'        => in_array($current_page, ['manage_drive.php', 'add_drive.php', 'list_drive.php', 'shared_links.php'], true),
     'visitors'     => in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true),
     'mobile_tracker' => $current_page === 'mobile_tracker.php',
+    'sms_manager'  => in_array($current_page, ['sms_manager.php', 'sms_packages.php', 'sms_gateways.php', 'sms_send.php', 'sms_logs.php', 'sms_clients.php', 'sms_api_docs.php'], true),
     'chat_manager' => $current_page === 'chat_manager.php',
     'passwords'    => in_array($current_page, ['password_manager.php', 'password_categories.php'], true),
     'resources'    => str_contains($reqPath, '/admin/resources'),
@@ -90,6 +91,9 @@ $logoIconPath = 'assets/images/logo-icon.png';
             </a>
             <a href="<?php echo ADMIN_URL; ?>/pages/mobile_tracker.php" class="rail-item <?php echo $railActive['mobile_tracker'] ? 'active' : ''; ?>" title="Mobile Tracker">
                 <i class="fas fa-mobile-screen-button"></i>
+            </a>
+            <a href="<?php echo ADMIN_URL; ?>/pages/sms_manager.php" class="rail-item <?php echo $railActive['sms_manager'] ? 'active' : ''; ?>" title="SMS Manager">
+                <i class="fas fa-comment-sms"></i>
             </a>
             <a href="<?php echo ADMIN_URL; ?>/pages/chat_manager.php" class="rail-item <?php echo $railActive['chat_manager'] ? 'active' : ''; ?>" title="Chat Manager">
                 <i class="fas fa-comments"></i>
@@ -233,6 +237,26 @@ $logoIconPath = 'assets/images/logo-icon.png';
                             <span style="margin-left:auto; background: var(--danger); color:#fff; border-radius:999px; font-size:0.68rem; font-weight:700; padding: 0.1rem 0.45rem; line-height:1.4;"><?php echo (int) $cmUnread; ?></span>
                         <?php endif; ?>
                     </a>
+                </div>
+            </div>
+
+            <div class="nav-section">
+                <div class="nav-section-title">Subscription Management</div>
+
+                <div class="nav-group">
+                    <div class="nav-item has-dropdown <?php echo in_array($current_page, ['sms_manager.php', 'sms_packages.php', 'sms_gateways.php', 'sms_send.php', 'sms_logs.php', 'sms_clients.php', 'sms_api_docs.php'], true) ? 'active' : ''; ?>">
+                        <i class="fas fa-comment-sms"></i><span>SMS Manager</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </div>
+                    <div class="dropdown-content" <?php echo in_array($current_page, ['sms_manager.php', 'sms_packages.php', 'sms_gateways.php', 'sms_send.php', 'sms_logs.php', 'sms_clients.php', 'sms_api_docs.php'], true) ? 'style="display: block;"' : ''; ?>>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/sms_manager.php" class="<?php echo $current_page == 'sms_manager.php' ? 'active-sub' : ''; ?>">Overview</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/sms_packages.php" class="<?php echo $current_page == 'sms_packages.php' ? 'active-sub' : ''; ?>">SMS Packages</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/sms_gateways.php" class="<?php echo $current_page == 'sms_gateways.php' ? 'active-sub' : ''; ?>">Upstream Gateways</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/sms_send.php" class="<?php echo $current_page == 'sms_send.php' ? 'active-sub' : ''; ?>">Send SMS</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/sms_logs.php" class="<?php echo $current_page == 'sms_logs.php' ? 'active-sub' : ''; ?>">SMS Logs</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/sms_clients.php" class="<?php echo $current_page == 'sms_clients.php' ? 'active-sub' : ''; ?>">API Clients</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/sms_api_docs.php" class="<?php echo $current_page == 'sms_api_docs.php' ? 'active-sub' : ''; ?>">API Docs</a>
+                    </div>
                 </div>
             </div>
 
