@@ -69,6 +69,135 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'Device deleted.'];
             header('Location: mobile_tracker.php');
             exit;
+        } elseif ($action === 'add_schedule' && $deviceId > 0) {
+            $label     = mb_substr(trim((string) ($_POST['label'] ?? '')), 0, 120) ?: 'Restriction Rule';
+            $schedAct  = (string) ($_POST['sched_action'] ?? 'lock');
+            $schedAct  = in_array($schedAct, ['lock', 'ring', 'vibrate'], true) ? $schedAct : 'lock';
+            $startTime = trim((string) ($_POST['start_time'] ?? '22:00'));
+            $endTime   = trim((string) ($_POST['end_time'] ?? '06:00'));
+            $daysArr   = array_values(array_intersect(array_map('strval', (array) ($_POST['days'] ?? [])), ['1','2','3','4','5','6','7']));
+            $daysStr   = $daysArr ? implode(',', $daysArr) : '1,2,3,4,5,6,7';
+            if (! preg_match('/^\d{2}:\d{2}$/', $startTime) || ! preg_match('/^\d{2}:\d{2}$/', $endTime)) {
+                $_SESSION['tracker_flash'] = ['type' => 'error', 'msg' => 'Start and end times must be in HH:MM format.'];
+            } else {
+                $conn->prepare('INSERT INTO tracker_schedules (device_id, label, action, days, start_time, end_time, enabled) VALUES (?, ?, ?, ?, ?, ?, 1)')
+                    ->execute([$deviceId, $label, $schedAct, $daysStr, $startTime, $endTime]);
+                tracker_log_event($conn, $deviceId, 'schedule_added', 'Added schedule "' . $label . '" (' . $startTime . '-' . $endTime . ' ' . strtoupper($schedAct) . ')');
+                $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'Schedule restriction added.'];
+            }
+        } elseif ($action === 'toggle_schedule' && $deviceId > 0) {
+            $sid = (int) ($_POST['schedule_id'] ?? 0);
+            if ($sid > 0) {
+                $conn->prepare('UPDATE tracker_schedules SET enabled = IF(enabled = 1, 0, 1) WHERE id = ? AND device_id = ?')->execute([$sid, $deviceId]);
+                $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'Schedule status updated.'];
+            }
+        } elseif ($action === 'delete_schedule' && $deviceId > 0) {
+            $sid = (int) ($_POST['schedule_id'] ?? 0);
+            if ($sid > 0) {
+                $conn->prepare('DELETE FROM tracker_schedules WHERE id = ? AND device_id = ?')->execute([$sid, $deviceId]);
+                $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'Schedule deleted.'];
+            }
+        } elseif ($action === 'save_sms_cmds' && $deviceId > 0) {
+            tracker_save_sms_cmd_config($conn, $deviceId, [
+                'enabled'         => ! empty($_POST['sms_cmd_enabled']),
+                'pin'             => (string) ($_POST['sms_cmd_pin'] ?? ''),
+                'allowed_numbers' => (string) ($_POST['sms_cmd_allowed'] ?? ''),
+                'reply_sms'       => ! empty($_POST['sms_cmd_reply']),
+            ]);
+            tracker_log_event($conn, $deviceId, 'sms_cmd_config', 'Updated SMS command settings');
+            $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'SMS command settings saved.'];
+        } elseif ($action === 'run_sms_cmd' && $deviceId > 0) {
+            $sender = trim((string) ($_POST['sms_sender'] ?? 'admin'));
+            $body   = trim((string) ($_POST['sms_body'] ?? ''));
+            $res    = tracker_process_sms_command($conn, $deviceId, $sender, $body);
+            $_SESSION['tracker_flash'] = ['type' => $res['ok'] ? 'success' : 'error', 'msg' => $res['message']];
+        } elseif ($action === 'save_call_sync_interval' && $deviceId > 0) {
+            $mins = tracker_save_call_log_sync_interval($conn, $deviceId, (int) ($_POST['call_sync_minutes'] ?? 0));
+            tracker_log_event($conn, $deviceId, 'call_sync_interval', $mins > 0 ? 'Auto call log sync set to every ' . $mins . ' min' : 'Auto call log sync set to manual');
+            $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => $mins > 0 ? 'Auto call log sync set to every ' . $mins . ' minutes.' : 'Auto call log sync set to manual.'];
+        } elseif ($action === 'export_call_logs' && $deviceId > 0) {
+            $snaps = tracker_get_snapshots($conn, $deviceId);
+            $items = is_array($snaps['call_log']['data']['items'] ?? null) ? $snaps['call_log']['data']['items'] : [];
+            while (ob_get_level() > 0) {
+                @ob_end_clean();
+            }
+            $csvName = 'device-' . $deviceId . '-call-logs-' . date('Ymd-His') . '.csv';
+            header('Content-Type: text/csv; charset=utf-8');
+            header('Content-Disposition: attachment; filename="' . $csvName . '"');
+            header('Cache-Control: no-store');
+            $out = fopen('php://output', 'w');
+            if ($out) {
+                fputcsv($out, ['Name', 'Number', 'Type', 'Duration (sec)', 'Duration', 'Date']);
+                foreach ($items as $it) {
+                    $sec = max(0, (int) ($it['duration'] ?? 0));
+                    $dur = $sec > 0 ? (intdiv($sec, 60) > 0 ? intdiv($sec, 60) . 'm ' : '') . ($sec % 60) . 's' : '0s';
+                    $ms  = (int) ($it['date'] ?? 0);
+                    if ($ms > 0 && $ms < 100000000000) {
+                        $ms *= 1000;
+                    }
+                    $dt = $ms > 0 ? date('Y-m-d H:i:s', (int) floor($ms / 1000)) : '';
+                    fputcsv($out, [
+                        (string) ($it['name'] ?? ''),
+                        (string) ($it['number'] ?? ''),
+                        ucfirst((string) ($it['type'] ?? 'call')),
+                        $sec,
+                        $dur,
+                        $dt,
+                    ]);
+                }
+                fclose($out);
+            }
+            exit;
+        } elseif ($action === 'download_selected_media' && $deviceId > 0) {
+            $idsRaw = (string) ($_POST['media_ids'] ?? '');
+            $ids    = array_values(array_unique(array_filter(array_map('intval', explode(',', $idsRaw)), static fn ($v) => $v > 0)));
+            if (! $ids) {
+                $_SESSION['tracker_flash'] = ['type' => 'error', 'msg' => 'Select at least one gallery item to download.'];
+            } elseif (! class_exists('ZipArchive')) {
+                $_SESSION['tracker_flash'] = ['type' => 'error', 'msg' => 'ZIP export is not available on this server.'];
+            } else {
+                $in   = implode(',', array_fill(0, count($ids), '?'));
+                $stmt = $conn->prepare("SELECT id, media_type, file_path FROM tracker_media WHERE device_id = ? AND id IN ($in)");
+                $stmt->execute(array_merge([$deviceId], $ids));
+                $rows = $stmt->fetchAll() ?: [];
+
+                $baseRoot = realpath(rtrim(FCPATH, '/\\') . DIRECTORY_SEPARATOR . 'uploads' . DIRECTORY_SEPARATOR . 'tracker');
+                $tmpZip   = tempnam(sys_get_temp_dir(), 'trk_media_');
+                $zip      = new ZipArchive();
+                $added    = 0;
+                if ($tmpZip && $zip->open($tmpZip, ZipArchive::OVERWRITE) === true) {
+                    foreach ($rows as $row) {
+                        $rel  = ltrim((string) ($row['file_path'] ?? ''), '/\\');
+                        $full = realpath(rtrim(FCPATH, '/\\') . DIRECTORY_SEPARATOR . str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $rel));
+                        if ($full && $baseRoot && str_starts_with($full, $baseRoot . DIRECTORY_SEPARATOR) && is_file($full)) {
+                            $ext  = pathinfo($full, PATHINFO_EXTENSION) ?: 'jpg';
+                            $name = preg_replace('/[^a-z0-9_\-]/i', '_', (string) $row['media_type']) . '_' . (int) $row['id'] . '.' . $ext;
+                            $zip->addFile($full, $name);
+                            $added++;
+                        }
+                    }
+                    $zip->close();
+                }
+
+                if ($added === 0 || ! $tmpZip || ! is_file($tmpZip)) {
+                    if ($tmpZip && is_file($tmpZip)) {
+                        @unlink($tmpZip);
+                    }
+                    $_SESSION['tracker_flash'] = ['type' => 'error', 'msg' => 'No downloadable files found for the selected items.'];
+                } else {
+                    while (ob_get_level() > 0) {
+                        @ob_end_clean();
+                    }
+                    $zipName = 'device-' . $deviceId . '-gallery-' . date('Ymd-His') . '.zip';
+                    header('Content-Type: application/zip');
+                    header('Content-Disposition: attachment; filename="' . $zipName . '"');
+                    header('Content-Length: ' . filesize($tmpZip));
+                    header('Cache-Control: no-store');
+                    readfile($tmpZip);
+                    @unlink($tmpZip);
+                    exit;
+                }
+            }
         }
     } catch (Throwable $e) {
         $_SESSION['tracker_flash'] = ['type' => 'error', 'msg' => 'Action failed: ' . $e->getMessage()];
@@ -124,6 +253,10 @@ $events    = [];
 $devicePub = null;
 $liveMedia = null;
 $snapshots = [];
+$schedules = [];
+$smsCmdCfg = [];
+$callSyncMinutes = 0;
+$callSummary = ['total' => 0, 'incoming' => 0, 'outgoing' => 0, 'missed' => 0, 'duration_sec' => 0];
 if ($device) {
     $devicePub = tracker_device_public($device);
 
@@ -148,6 +281,11 @@ if ($device) {
     $stmt = $conn->prepare('SELECT * FROM tracker_events WHERE device_id = ? ORDER BY id DESC LIMIT 15');
     $stmt->execute([$deviceId]);
     $events = $stmt->fetchAll();
+
+    $schedules = tracker_get_schedules($conn, $deviceId);
+    $smsCmdCfg = tracker_get_sms_cmd_config($conn, $deviceId);
+    $callSyncMinutes = tracker_call_log_sync_interval($conn, $deviceId);
+    $callSummary = tracker_call_log_summary($snapshots['call_log'] ?? null);
 }
 
 // ---- Snapshot rendering helpers (Messages / Call Logs / Apps) ----
@@ -520,7 +658,11 @@ require_once dirname(__DIR__) . '/includes/header.php';
     .trk-map-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--text-muted); font-size: 0.86rem; z-index: 2; background: var(--bg-input); text-align: center; padding: 1rem; }
     .trk-map-empty i { font-size: 2rem; color: var(--border-strong); }
     .trk-media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.85rem; }
-    .trk-media-item { border: 1px solid var(--border-color); border-radius: 12px; overflow: hidden; background: var(--bg-input); position: relative; }
+    .trk-media-item { border: 1px solid var(--border-color); border-radius: 12px; overflow: hidden; background: var(--bg-input); position: relative; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+    .trk-media-item.selected { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.35); }
+    .trk-media-check { position: absolute; top: 8px; left: 8px; z-index: 2; width: 20px; height: 20px; border-radius: 6px; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(255,255,255,0.28); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+    .trk-media-check input { width: 14px; height: 14px; cursor: pointer; accent-color: var(--primary); margin: 0; }
+    .trk-media-toolbar { display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; margin-left: auto; }
     .trk-media-item img { width: 100%; height: 120px; object-fit: cover; display: block; cursor: zoom-in; background: #000; }
     .trk-media-meta { padding: 7px 9px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
     .trk-media-meta span { font-size: 0.68rem; color: var(--text-muted); }
@@ -1014,13 +1156,26 @@ require_once dirname(__DIR__) . '/includes/header.php';
 
     <!-- Media gallery -->
     <div class="trk-card" id="trkMediaCard">
-        <h3><i class="fas fa-images"></i> Media Gallery <span class="trk-sub" style="font-weight:500; margin-left:4px;" id="mediaCount">(<?php echo count($mediaList); ?>)</span></h3>
+        <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap; margin-bottom:0.85rem;">
+            <h3 style="margin:0;"><i class="fas fa-images"></i> Media Gallery <span class="trk-sub" style="font-weight:500; margin-left:4px;" id="mediaCount">(<?php echo count($mediaList); ?>)</span></h3>
+            <div class="trk-media-toolbar">
+                <button type="button" class="trk-btn sm" id="trkMediaSelectAll"><i class="fas fa-check-double"></i> Select All</button>
+                <button type="button" class="trk-btn sm" id="trkMediaClearSel"><i class="fas fa-xmark"></i> Clear</button>
+                <form method="POST" id="trkMediaDownloadForm" style="display:inline;">
+                    <input type="hidden" name="action" value="download_selected_media">
+                    <input type="hidden" name="media_ids" id="trkMediaIdsInput" value="">
+                    <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+                    <button type="submit" class="trk-btn sm primary" id="trkMediaDownloadBtn" disabled><i class="fas fa-download"></i> Save Selected (<span id="trkMediaSelCount">0</span>)</button>
+                </form>
+            </div>
+        </div>
         <div class="trk-media-grid" id="trkMediaGrid">
             <?php if (! $mediaList): ?>
                 <div class="trk-empty" style="grid-column:1/-1; padding:1.4rem 0.5rem;"><i class="fas fa-camera"></i>No photos, gallery images or screenshots yet. Tap Sync Gallery, Camera or Screenshot in Live Controls.</div>
             <?php else: ?>
                 <?php foreach ($mediaList as $m): ?>
                     <div class="trk-media-item" data-media-id="<?php echo (int) $m['id']; ?>">
+                        <label class="trk-media-check" title="Mark to save/download"><input type="checkbox" data-media-select="<?php echo (int) $m['id']; ?>"></label>
                         <a href="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" target="_blank" rel="noopener">
                             <img src="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" alt="<?php echo htmlspecialchars($m['media_type']); ?>" loading="lazy">
                         </a>
@@ -1070,6 +1225,41 @@ require_once dirname(__DIR__) . '/includes/header.php';
             </div>
         </div>
         <div class="trk-snap-panel" data-snap-panel="call_log" style="display:none;">
+            <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center; margin-bottom:0.75rem;">
+                <span class="trk-badge neutral">Total: <?php echo (int) $callSummary['total']; ?></span>
+                <span class="trk-badge completed">Incoming: <?php echo (int) $callSummary['incoming']; ?></span>
+                <span class="trk-badge sent">Outgoing: <?php echo (int) $callSummary['outgoing']; ?></span>
+                <span class="trk-badge failed">Missed: <?php echo (int) $callSummary['missed']; ?></span>
+                <span class="trk-badge neutral">Duration: <?php echo htmlspecialchars(trk_fmt_secs($callSummary['duration_sec'])); ?></span>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center; justify-content:space-between; margin-bottom:0.75rem;">
+                <div style="display:flex; flex-wrap:wrap; gap:0.45rem; align-items:center;">
+                    <input type="text" id="trkCallSearch" class="trk-input" placeholder="Search name or number..." style="width:200px; padding:6px 10px; font-size:0.78rem;">
+                    <select id="trkCallTypeFilter" class="trk-input" style="width:130px; padding:6px 8px; font-size:0.78rem;">
+                        <option value="">All Types</option>
+                        <option value="incoming">Incoming</option>
+                        <option value="outgoing">Outgoing</option>
+                        <option value="missed">Missed</option>
+                    </select>
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:0.45rem; align-items:center;">
+                    <form method="POST" style="display:inline-flex; gap:0.4rem; align-items:center;">
+                        <input type="hidden" name="action" value="save_call_sync_interval">
+                        <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+                        <select name="call_sync_minutes" class="trk-input" style="width:120px; padding:6px 8px; font-size:0.76rem;" title="Auto-sync call logs interval">
+                            <?php foreach ([0 => 'Manual', 5 => 'Every 5m', 15 => 'Every 15m', 30 => 'Every 30m', 60 => 'Every 60m'] as $mv => $ml): ?>
+                                <option value="<?php echo $mv; ?>" <?php echo $callSyncMinutes === $mv ? 'selected' : ''; ?>><?php echo $ml; ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <button type="submit" class="trk-btn sm"><i class="fas fa-clock"></i> Save</button>
+                    </form>
+                    <form method="POST" style="display:inline;">
+                        <input type="hidden" name="action" value="export_call_logs">
+                        <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+                        <button type="submit" class="trk-btn sm primary"><i class="fas fa-file-csv"></i> Export CSV</button>
+                    </form>
+                </div>
+            </div>
             <div class="trk-table-wrap" style="max-height:420px; overflow-y:auto;">
                 <table class="trk-table">
                     <thead><tr><th>Name / Number</th><th>Type</th><th>Duration</th><th>Time</th></tr></thead>
@@ -1176,6 +1366,119 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <?php endif; ?>
                     </tbody>
                 </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Schedule Restriction & SMS Commands -->
+    <div class="trk-grid-2">
+        <div class="trk-card" id="trkScheduleCard">
+            <h3><i class="fas fa-calendar-check"></i> Schedule Restriction</h3>
+            <form method="POST" style="margin-bottom:1rem; display:grid; gap:0.65rem;">
+                <input type="hidden" name="action" value="add_schedule">
+                <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+                <div style="display:grid; grid-template-columns:1.5fr 1fr; gap:0.6rem;">
+                    <input type="text" name="label" class="trk-input" required placeholder="Rule name (e.g. Night Lock)">
+                    <select name="sched_action" class="trk-input">
+                        <option value="lock">Lock Screen</option>
+                        <option value="ring">Ring Alarm</option>
+                        <option value="vibrate">Vibrate</option>
+                    </select>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
+                    <label class="trk-muted" style="font-size:0.75rem;">Start Time
+                        <input type="time" name="start_time" class="trk-input" value="22:00" required>
+                    </label>
+                    <label class="trk-muted" style="font-size:0.75rem;">End Time
+                        <input type="time" name="end_time" class="trk-input" value="06:00" required>
+                    </label>
+                </div>
+                <div style="display:flex; flex-wrap:wrap; gap:0.45rem; font-size:0.76rem; color:#cbd5e1;">
+                    <?php foreach (['1'=>'Mon','2'=>'Tue','3'=>'Wed','4'=>'Thu','5'=>'Fri','6'=>'Sat','7'=>'Sun'] as $dk => $dl): ?>
+                        <label style="display:inline-flex; align-items:center; gap:4px; background:rgba(148,163,184,0.08); padding:4px 8px; border-radius:6px; cursor:pointer;">
+                            <input type="checkbox" name="days[]" value="<?php echo $dk; ?>" checked> <?php echo $dl; ?>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+                <div>
+                    <button type="submit" class="trk-btn primary"><i class="fas fa-plus"></i> Add Schedule</button>
+                </div>
+            </form>
+            <div class="trk-table-wrap" style="max-height:260px; overflow-y:auto;">
+                <table class="trk-table">
+                    <thead><tr><th>Rule</th><th>Window</th><th>Action</th><th>Status</th><th></th></tr></thead>
+                    <tbody>
+                    <?php if (! $schedules): ?>
+                        <tr><td colspan="5" class="trk-muted" style="text-align:center; padding:1rem;">No schedule rules yet.</td></tr>
+                    <?php else: ?>
+                        <?php $dayLabels = ['1'=>'M','2'=>'T','3'=>'W','4'=>'T','5'=>'F','6'=>'S','7'=>'S']; ?>
+                        <?php foreach ($schedules as $sc): ?>
+                            <?php $dOut = implode(' ', array_map(static fn ($d) => $dayLabels[trim($d)] ?? $d, array_filter(explode(',', (string) $sc['days'])))); ?>
+                            <tr>
+                                <td><strong style="color:#fff;"><?php echo htmlspecialchars((string) $sc['label']); ?></strong><div class="trk-sub"><?php echo htmlspecialchars($dOut); ?></div></td>
+                                <td><?php echo htmlspecialchars((string) $sc['start_time']); ?> – <?php echo htmlspecialchars((string) $sc['end_time']); ?></td>
+                                <td><span class="trk-badge sent"><?php echo htmlspecialchars(strtoupper((string) $sc['action'])); ?></span></td>
+                                <td><span class="trk-badge <?php echo ! empty($sc['enabled']) ? 'completed' : 'neutral'; ?>"><?php echo ! empty($sc['enabled']) ? 'Active' : 'Paused'; ?></span></td>
+                                <td style="white-space:nowrap; text-align:right;">
+                                    <form method="POST" style="display:inline;">
+                                        <input type="hidden" name="action" value="toggle_schedule">
+                                        <input type="hidden" name="schedule_id" value="<?php echo (int) $sc['id']; ?>">
+                                        <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+                                        <button type="submit" class="trk-btn" style="padding:4px 8px; font-size:0.72rem;"><?php echo ! empty($sc['enabled']) ? 'Pause' : 'Enable'; ?></button>
+                                    </form>
+                                    <form method="POST" style="display:inline;" onsubmit="return confirm('Delete this schedule?');">
+                                        <input type="hidden" name="action" value="delete_schedule">
+                                        <input type="hidden" name="schedule_id" value="<?php echo (int) $sc['id']; ?>">
+                                        <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+                                        <button type="submit" class="trk-btn danger" style="padding:4px 8px; font-size:0.72rem;"><i class="fas fa-trash"></i></button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="trk-card" id="trkSmsCmdCard">
+            <h3><i class="fas fa-paper-plane"></i> SMS Commands</h3>
+            <form method="POST" style="display:grid; gap:0.65rem; margin-bottom:1rem;">
+                <input type="hidden" name="action" value="save_sms_cmds">
+                <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+                <div style="display:flex; gap:1rem; flex-wrap:wrap; font-size:0.8rem; color:#cbd5e1;">
+                    <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                        <input type="checkbox" name="sms_cmd_enabled" value="1" <?php echo ! empty($smsCmdCfg['enabled']) ? 'checked' : ''; ?>> Enable SMS Commands
+                    </label>
+                    <label style="display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
+                        <input type="checkbox" name="sms_cmd_reply" value="1" <?php echo ! empty($smsCmdCfg['reply_sms']) ? 'checked' : ''; ?>> Reply Confirmation SMS
+                    </label>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1.5fr; gap:0.6rem;">
+                    <label class="trk-muted" style="font-size:0.75rem;">Secret PIN (optional)
+                        <input type="text" name="sms_cmd_pin" class="trk-input" placeholder="e.g. 4829" value="<?php echo htmlspecialchars((string) ($smsCmdCfg['pin'] ?? '')); ?>">
+                    </label>
+                    <label class="trk-muted" style="font-size:0.75rem;">Allowed Numbers (comma separated)
+                        <input type="text" name="sms_cmd_allowed" class="trk-input" placeholder="88017..., 88018..." value="<?php echo htmlspecialchars((string) ($smsCmdCfg['allowed_numbers'] ?? '')); ?>">
+                    </label>
+                </div>
+                <div class="trk-muted" style="font-size:0.74rem; line-height:1.5;">
+                    Format: <code>CMD PIN</code> — Supported: <code>LOCATE</code>, <code>LOCK</code>, <code>RING</code>, <code>STOP</code>, <code>VIBRATE</code>, <code>INFO</code>, <code>REFRESH</code>
+                </div>
+                <div>
+                    <button type="submit" class="trk-btn primary"><i class="fas fa-save"></i> Save SMS Settings</button>
+                </div>
+            </form>
+
+            <div id="trkSmsCmdTest" style="border-top:1px dashed var(--border-color); padding-top:0.85rem;">
+                <div class="trk-muted" style="font-size:0.76rem; font-weight:700; margin-bottom:0.5rem; text-transform:uppercase; letter-spacing:0.6px;">Run / Test SMS Command</div>
+                <form method="POST" style="display:grid; grid-template-columns:1fr 1.4fr auto; gap:0.5rem; align-items:end;">
+                    <input type="hidden" name="action" value="run_sms_cmd">
+                    <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+                    <input type="text" name="sms_sender" class="trk-input" placeholder="Sender number">
+                    <input type="text" name="sms_body" class="trk-input" required placeholder="e.g. LOCATE 4829">
+                    <button type="submit" class="trk-btn"><i class="fas fa-play"></i> Run</button>
+                </form>
             </div>
         </div>
     </div>
@@ -1671,12 +1974,15 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 var mh = '';
                 data.media.forEach(function (m) {
                     var mIcon = m.media_type === 'screenshot' ? 'fa-crop-simple' : (m.media_type === 'gallery' ? 'fa-images' : 'fa-camera');
-                    mh += '<div class="trk-media-item" data-media-id="' + m.id + '">' +
+                    var isSel = selectedMediaIds.has(String(m.id));
+                    mh += '<div class="trk-media-item' + (isSel ? ' selected' : '') + '" data-media-id="' + m.id + '">' +
+                        '<label class="trk-media-check" title="Mark to save/download"><input type="checkbox" data-media-select="' + m.id + '"' + (isSel ? ' checked' : '') + '></label>' +
                         '<a href="' + esc(m.url) + '" target="_blank" rel="noopener"><img src="' + esc(m.url) + '" alt="' + esc(m.media_type) + '" loading="lazy"></a>' +
                         '<div class="trk-media-meta"><span><i class="fas ' + mIcon + '"></i> ' + esc(m.media_type.charAt(0).toUpperCase() + m.media_type.slice(1)) + ' · ' + esc(timeAgo(m.created_at)) + '</span>' +
                         '<button type="button" class="trk-media-del" data-media-delete="' + m.id + '" title="Delete media"><i class="fas fa-trash"></i></button></div></div>';
                 });
                 grid.innerHTML = mh;
+                syncMediaSelectionUi();
             }
         }
 
@@ -1864,6 +2170,77 @@ require_once dirname(__DIR__) . '/includes/header.php';
     });
     var filterClear = document.getElementById('trkSnapFilterClear');
     if (filterClear) filterClear.addEventListener('click', function () { setChatFilter(''); });
+
+    // Call log client-side filter
+    function applyCallLogFilter() {
+        var q = (document.getElementById('trkCallSearch') ? document.getElementById('trkCallSearch').value : '').toLowerCase().trim();
+        var t = (document.getElementById('trkCallTypeFilter') ? document.getElementById('trkCallTypeFilter').value : '').toLowerCase().trim();
+        document.querySelectorAll('#trkCallBody tr').forEach(function (tr) {
+            if (tr.children.length < 4) return;
+            var txt = (tr.textContent || '').toLowerCase();
+            var typeTxt = (tr.children[1].textContent || '').toLowerCase();
+            var ok = (!q || txt.indexOf(q) >= 0) && (!t || typeTxt.indexOf(t) >= 0);
+            tr.style.display = ok ? '' : 'none';
+        });
+    }
+    var callSearchEl = document.getElementById('trkCallSearch');
+    var callTypeEl = document.getElementById('trkCallTypeFilter');
+    if (callSearchEl) callSearchEl.addEventListener('input', applyCallLogFilter);
+    if (callTypeEl) callTypeEl.addEventListener('change', applyCallLogFilter);
+
+    // Media selection & ZIP save
+    var selectedMediaIds = new Set();
+    function syncMediaSelectionUi() {
+        var ids = Array.from(selectedMediaIds);
+        var countEl = document.getElementById('trkMediaSelCount');
+        var btn = document.getElementById('trkMediaDownloadBtn');
+        var input = document.getElementById('trkMediaIdsInput');
+        if (countEl) countEl.textContent = String(ids.length);
+        if (btn) btn.disabled = ids.length === 0;
+        if (input) input.value = ids.join(',');
+    }
+    document.addEventListener('change', function (e) {
+        var cb = e.target && e.target.getAttribute ? e.target : null;
+        if (!cb || !cb.hasAttribute('data-media-select')) return;
+        var id = String(cb.getAttribute('data-media-select'));
+        var card = cb.closest ? cb.closest('.trk-media-item') : null;
+        if (cb.checked) {
+            selectedMediaIds.add(id);
+            if (card) card.classList.add('selected');
+        } else {
+            selectedMediaIds.delete(id);
+            if (card) card.classList.remove('selected');
+        }
+        syncMediaSelectionUi();
+    });
+    var selAllBtn = document.getElementById('trkMediaSelectAll');
+    if (selAllBtn) selAllBtn.addEventListener('click', function () {
+        document.querySelectorAll('[data-media-select]').forEach(function (cb) {
+            cb.checked = true;
+            selectedMediaIds.add(String(cb.getAttribute('data-media-select')));
+            var card = cb.closest ? cb.closest('.trk-media-item') : null;
+            if (card) card.classList.add('selected');
+        });
+        syncMediaSelectionUi();
+    });
+    var clearSelBtn = document.getElementById('trkMediaClearSel');
+    if (clearSelBtn) clearSelBtn.addEventListener('click', function () {
+        selectedMediaIds.clear();
+        document.querySelectorAll('[data-media-select]').forEach(function (cb) {
+            cb.checked = false;
+            var card = cb.closest ? cb.closest('.trk-media-item') : null;
+            if (card) card.classList.remove('selected');
+        });
+        syncMediaSelectionUi();
+    });
+    var dlForm = document.getElementById('trkMediaDownloadForm');
+    if (dlForm) dlForm.addEventListener('submit', function (e) {
+        syncMediaSelectionUi();
+        if (selectedMediaIds.size === 0) {
+            e.preventDefault();
+            toast('Select at least one image first.', false);
+        }
+    });
 
     // Media delete (delegated)
     document.addEventListener('click', function (e) {

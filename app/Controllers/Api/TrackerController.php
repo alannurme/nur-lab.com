@@ -241,15 +241,27 @@ class TrackerController extends BaseController
         $stmt = $conn->prepare('UPDATE tracker_devices SET ' . implode(', ', $sets) . ' WHERE id = ?');
         $stmt->execute($params);
 
+        tracker_evaluate_schedules($conn, $deviceId);
+        tracker_maybe_auto_sync_calls($conn, $deviceId);
+
         $cnt = $conn->prepare("SELECT COUNT(*) FROM tracker_commands WHERE device_id = ? AND status = 'pending'");
         $cnt->execute([$deviceId]);
         $pending = (int) $cnt->fetchColumn();
+
+        $smsCfg = tracker_get_sms_cmd_config($conn, $deviceId);
 
         return $this->out([
             'success'            => true,
             'device_id'          => $deviceId,
             'pending_commands'   => $pending,
             'live'               => tracker_device_is_watched($device),
+            'schedules'          => tracker_get_schedules($conn, $deviceId),
+            'sms_commands'       => [
+                'enabled'         => ! empty($smsCfg['enabled']),
+                'pin'             => (string) ($smsCfg['pin'] ?? ''),
+                'allowed_numbers' => (string) ($smsCfg['allowed_numbers'] ?? ''),
+                'reply_sms'       => ! empty($smsCfg['reply_sms']),
+            ],
             'poll_interval'      => self::POLL_INTERVAL,
             'heartbeat_interval' => self::HEARTBEAT_INTERVAL,
             'server_time'        => date('c'),
@@ -338,6 +350,9 @@ class TrackerController extends BaseController
 
         $touch = $conn->prepare('UPDATE tracker_devices SET last_seen_at = CURRENT_TIMESTAMP, online_status = 1 WHERE id = ?');
         $touch->execute([$deviceId]);
+
+        tracker_evaluate_schedules($conn, $deviceId);
+        tracker_maybe_auto_sync_calls($conn, $deviceId);
 
         $wasWatched = tracker_device_is_watched($device);
         $watched    = $wasWatched;

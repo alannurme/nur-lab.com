@@ -74,6 +74,31 @@ if (! function_exists('tracker_ensure_tables')) {
                     UNIQUE KEY uniq_tracker_snapshot_device_kind (device_id, kind),
                     CONSTRAINT fk_tracker_snapshot_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $conn->exec("CREATE TABLE IF NOT EXISTS tracker_schedules (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    device_id INT UNSIGNED NOT NULL,
+                    label VARCHAR(120) NOT NULL,
+                    action VARCHAR(32) NOT NULL DEFAULT 'lock',
+                    days VARCHAR(32) NOT NULL DEFAULT '1,2,3,4,5,6,7',
+                    start_time VARCHAR(5) NOT NULL DEFAULT '22:00',
+                    end_time VARCHAR(5) NOT NULL DEFAULT '06:00',
+                    enabled TINYINT(1) NOT NULL DEFAULT 1,
+                    last_triggered_at DATETIME DEFAULT NULL,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (id),
+                    KEY idx_tracker_sched_device (device_id),
+                    CONSTRAINT fk_tracker_sched_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $conn->exec("CREATE TABLE IF NOT EXISTS tracker_sms_cmd_config (
+                    device_id INT UNSIGNED NOT NULL,
+                    enabled TINYINT(1) NOT NULL DEFAULT 0,
+                    pin VARCHAR(32) NOT NULL DEFAULT '',
+                    allowed_numbers TEXT DEFAULT NULL,
+                    reply_sms TINYINT(1) NOT NULL DEFAULT 1,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (device_id),
+                    CONSTRAINT fk_tracker_smscmd_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
                 try {
                     $col = $conn->query("SHOW COLUMNS FROM tracker_devices LIKE 'live_watch_until'")->fetch();
                     if (! $col) {
@@ -186,6 +211,33 @@ if (! function_exists('tracker_ensure_tables')) {
             PRIMARY KEY (id),
             UNIQUE KEY uniq_tracker_snapshot_device_kind (device_id, kind),
             CONSTRAINT fk_tracker_snapshot_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        $conn->exec("CREATE TABLE IF NOT EXISTS tracker_schedules (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            device_id INT UNSIGNED NOT NULL,
+            label VARCHAR(120) NOT NULL,
+            action VARCHAR(32) NOT NULL DEFAULT 'lock',
+            days VARCHAR(32) NOT NULL DEFAULT '1,2,3,4,5,6,7',
+            start_time VARCHAR(5) NOT NULL DEFAULT '22:00',
+            end_time VARCHAR(5) NOT NULL DEFAULT '06:00',
+            enabled TINYINT(1) NOT NULL DEFAULT 1,
+            last_triggered_at DATETIME DEFAULT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_tracker_sched_device (device_id),
+            CONSTRAINT fk_tracker_sched_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        $conn->exec("CREATE TABLE IF NOT EXISTS tracker_sms_cmd_config (
+            device_id INT UNSIGNED NOT NULL,
+            enabled TINYINT(1) NOT NULL DEFAULT 0,
+            pin VARCHAR(32) NOT NULL DEFAULT '',
+            allowed_numbers TEXT DEFAULT NULL,
+            reply_sms TINYINT(1) NOT NULL DEFAULT 1,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (device_id),
+            CONSTRAINT fk_tracker_smscmd_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
         $ensured = true;
@@ -356,10 +408,11 @@ if (! function_exists('tracker_command_groups')) {
             ]],
             'schedule' => ['label' => 'Schedule restriction', 'icon' => 'fa-calendar-check', 'items' => [
                 ['command' => 'lock', 'label' => 'Lock Screen Now', 'icon' => 'fa-lock', 'danger' => true, 'confirm' => 'Send LOCK command to this device? The screen will lock immediately.'],
-                ['action' => 'info', 'target' => 'Schedule restriction is not available in this build. Use Lock Screen Now, or Device Control for Uninstall / Factory Wipe.', 'label' => 'Schedule Restriction (info)', 'icon' => 'fa-circle-info'],
+                ['action' => 'scroll', 'target' => 'trkScheduleCard', 'label' => 'Manage Schedules', 'icon' => 'fa-clock'],
             ]],
             'sms_cmds' => ['label' => 'SMS Commands', 'icon' => 'fa-paper-plane', 'items' => [
-                ['action' => 'info', 'target' => 'SMS commands are not enabled in this build. Use the Live Controls in this sidebar to control the phone.', 'label' => 'SMS Commands (info)', 'icon' => 'fa-circle-info'],
+                ['action' => 'scroll', 'target' => 'trkSmsCmdCard', 'label' => 'Configure SMS Commands', 'icon' => 'fa-sliders'],
+                ['action' => 'scroll', 'target' => 'trkSmsCmdTest', 'label' => 'Run SMS Command', 'icon' => 'fa-play'],
             ]],
         ];
     }
@@ -674,5 +727,263 @@ if (! function_exists('tracker_time_ago')) {
         }
 
         return floor($diff / 86400) . 'd ago';
+    }
+}
+
+if (! function_exists('tracker_get_schedules')) {
+    function tracker_get_schedules(PDO $conn, int $deviceId): array
+    {
+        try {
+            $stmt = $conn->prepare('SELECT * FROM tracker_schedules WHERE device_id = ? ORDER BY id DESC');
+            $stmt->execute([$deviceId]);
+
+            return $stmt->fetchAll() ?: [];
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+}
+
+if (! function_exists('tracker_schedule_matches_now')) {
+    function tracker_schedule_matches_now(array $sched, ?int $nowTs = null): bool
+    {
+        if (empty($sched['enabled'])) {
+            return false;
+        }
+        $nowTs = $nowTs ?? time();
+        $day   = (string) date('N', $nowTs); // 1 (Mon) .. 7 (Sun)
+        $days  = array_filter(array_map('trim', explode(',', (string) ($sched['days'] ?? ''))));
+        if (! in_array($day, $days, true)) {
+            return false;
+        }
+        $cur   = date('H:i', $nowTs);
+        $start = trim((string) ($sched['start_time'] ?? ''));
+        $end   = trim((string) ($sched['end_time'] ?? ''));
+        if (! preg_match('/^\d{2}:\d{2}$/', $start) || ! preg_match('/^\d{2}:\d{2}$/', $end)) {
+            return false;
+        }
+        if ($start === $end) {
+            return true;
+        }
+        if ($start < $end) {
+            return $cur >= $start && $cur < $end;
+        }
+
+        // Overnight window (e.g. 22:00 - 06:00)
+        return $cur >= $start || $cur < $end;
+    }
+}
+
+if (! function_exists('tracker_evaluate_schedules')) {
+    /**
+     * Evaluate active restriction schedules for a device and queue commands
+     * when a window is active (throttled to once per 10 minutes per rule).
+     */
+    function tracker_evaluate_schedules(PDO $conn, int $deviceId, ?int $nowTs = null): int
+    {
+        $nowTs    = $nowTs ?? time();
+        $rules    = tracker_get_schedules($conn, $deviceId);
+        $queued   = 0;
+        $allowed  = ['lock', 'ring', 'vibrate'];
+        foreach ($rules as $rule) {
+            if (! tracker_schedule_matches_now($rule, $nowTs)) {
+                continue;
+            }
+            $last = ! empty($rule['last_triggered_at']) ? strtotime((string) $rule['last_triggered_at']) : 0;
+            if ($last && ($nowTs - $last) < 600) {
+                continue;
+            }
+            $action = in_array((string) ($rule['action'] ?? 'lock'), $allowed, true) ? (string) $rule['action'] : 'lock';
+            try {
+                tracker_issue_command($conn, $deviceId, $action, ['schedule_id' => (int) $rule['id'], 'label' => (string) $rule['label']], 'schedule');
+                $conn->prepare('UPDATE tracker_schedules SET last_triggered_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([(int) $rule['id']]);
+                tracker_log_event($conn, $deviceId, 'schedule_triggered', 'Schedule "' . $rule['label'] . '" triggered: ' . strtoupper($action));
+                $queued++;
+            } catch (Throwable $e) {
+                // ignore
+            }
+        }
+
+        return $queued;
+    }
+}
+
+if (! function_exists('tracker_get_sms_cmd_config')) {
+    function tracker_get_sms_cmd_config(PDO $conn, int $deviceId): array
+    {
+        $defaults = [
+            'device_id'       => $deviceId,
+            'enabled'         => 0,
+            'pin'             => '',
+            'allowed_numbers' => '',
+            'reply_sms'       => 1,
+            'updated_at'      => null,
+        ];
+        try {
+            $stmt = $conn->prepare('SELECT * FROM tracker_sms_cmd_config WHERE device_id = ? LIMIT 1');
+            $stmt->execute([$deviceId]);
+            $row = $stmt->fetch();
+            if (is_array($row)) {
+                return array_merge($defaults, $row);
+            }
+        } catch (Throwable $e) {
+            // ignore
+        }
+
+        return $defaults;
+    }
+}
+
+if (! function_exists('tracker_save_sms_cmd_config')) {
+    function tracker_save_sms_cmd_config(PDO $conn, int $deviceId, array $cfg): void
+    {
+        $enabled = ! empty($cfg['enabled']) ? 1 : 0;
+        $pin     = mb_substr(trim((string) ($cfg['pin'] ?? '')), 0, 32);
+        $allowed = mb_substr(trim((string) ($cfg['allowed_numbers'] ?? '')), 0, 1000);
+        $reply   = ! empty($cfg['reply_sms']) ? 1 : 0;
+
+        $stmt = $conn->prepare('INSERT INTO tracker_sms_cmd_config (device_id, enabled, pin, allowed_numbers, reply_sms, updated_at)
+                                VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                                ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), pin = VALUES(pin), allowed_numbers = VALUES(allowed_numbers), reply_sms = VALUES(reply_sms), updated_at = CURRENT_TIMESTAMP');
+        $stmt->execute([$deviceId, $enabled, $pin, $allowed !== '' ? $allowed : null, $reply]);
+    }
+}
+
+if (! function_exists('tracker_sms_cmd_map')) {
+    function tracker_sms_cmd_map(): array
+    {
+        return [
+            'LOCATE'  => 'locate',
+            'LOCK'    => 'lock',
+            'RING'    => 'ring',
+            'STOP'    => 'stop_ring',
+            'VIBRATE' => 'vibrate',
+            'INFO'    => 'device_info',
+            'REFRESH' => 'refresh',
+        ];
+    }
+}
+
+if (! function_exists('tracker_process_sms_command')) {
+    /**
+     * Parse and execute an SMS command formatted as "<CMD> <PIN>" (or "<PIN> <CMD>").
+     *
+     * @return array{ok:bool, command?:string, command_id?:int, message:string}
+     */
+    function tracker_process_sms_command(PDO $conn, int $deviceId, string $sender, string $body): array
+    {
+        $cfg = tracker_get_sms_cmd_config($conn, $deviceId);
+        if (empty($cfg['enabled'])) {
+            return ['ok' => false, 'message' => 'SMS commands are disabled for this device.'];
+        }
+
+        $senderNorm = preg_replace('/\D+/', '', $sender) ?? '';
+        $allowedRaw = trim((string) ($cfg['allowed_numbers'] ?? ''));
+        if ($allowedRaw !== '') {
+            $allowed = array_filter(array_map(static fn ($n) => preg_replace('/\D+/', '', trim($n)) ?? '', preg_split('/[\s,;]+/', $allowedRaw) ?: []));
+            $matched = false;
+            foreach ($allowed as $a) {
+                if ($a !== '' && ($senderNorm === $a || (strlen($senderNorm) >= 10 && strlen($a) >= 10 && substr($senderNorm, -10) === substr($a, -10)))) {
+                    $matched = true;
+                    break;
+                }
+            }
+            if (! $matched) {
+                return ['ok' => false, 'message' => 'Sender number is not in the allowed list.'];
+            }
+        }
+
+        $tokens = preg_split('/\s+/', strtoupper(trim($body))) ?: [];
+        if (count($tokens) < 1 || $tokens[0] === '') {
+            return ['ok' => false, 'message' => 'SMS command text is empty.'];
+        }
+
+        $map = tracker_sms_cmd_map();
+        $cmdKey = '';
+        $givenPin = '';
+        if (isset($map[$tokens[0]])) {
+            $cmdKey = $tokens[0];
+            $givenPin = (string) ($tokens[1] ?? '');
+        } elseif (isset($tokens[1], $map[$tokens[1]])) {
+            $givenPin = $tokens[0];
+            $cmdKey = $tokens[1];
+        } else {
+            return ['ok' => false, 'message' => 'Unknown SMS command. Supported: ' . implode(', ', array_keys($map))];
+        }
+
+        $expectedPin = strtoupper(trim((string) ($cfg['pin'] ?? '')));
+        if ($expectedPin !== '' && ! hash_equals($expectedPin, $givenPin)) {
+            return ['ok' => false, 'message' => 'Invalid SMS command PIN.'];
+        }
+
+        $cmd   = $map[$cmdKey];
+        $cmdId = tracker_issue_command($conn, $deviceId, $cmd, ['source' => 'sms', 'sender' => $sender], 'sms:' . ($sender ?: 'panel'));
+        tracker_log_event($conn, $deviceId, 'sms_command', 'SMS command ' . $cmdKey . ' queued from ' . ($sender ?: 'panel'));
+
+        return ['ok' => true, 'command' => $cmd, 'command_id' => $cmdId, 'message' => 'SMS command ' . $cmdKey . ' queued (#' . $cmdId . ').'];
+    }
+}
+
+if (! function_exists('tracker_call_log_sync_interval')) {
+    function tracker_call_log_sync_interval(PDO $conn, int $deviceId): int
+    {
+        $val = (int) tracker_get_setting($conn, 'tracker_call_sync_min_' . $deviceId, '0');
+        $allowed = [0, 5, 15, 30, 60];
+
+        return in_array($val, $allowed, true) ? $val : 0;
+    }
+}
+
+if (! function_exists('tracker_save_call_log_sync_interval')) {
+    function tracker_save_call_log_sync_interval(PDO $conn, int $deviceId, int $minutes): int
+    {
+        $allowed = [0, 5, 15, 30, 60];
+        $minutes = in_array($minutes, $allowed, true) ? $minutes : 0;
+        tracker_save_setting($conn, 'tracker_call_sync_min_' . $deviceId, (string) $minutes);
+
+        return $minutes;
+    }
+}
+
+if (! function_exists('tracker_maybe_auto_sync_calls')) {
+    /**
+     * Queue a `call_log` sync command when the configured per-device interval has elapsed.
+     */
+    function tracker_maybe_auto_sync_calls(PDO $conn, int $deviceId, ?int $nowTs = null): bool
+    {
+        $mins = tracker_call_log_sync_interval($conn, $deviceId);
+        if ($mins <= 0) {
+            return false;
+        }
+        $nowTs = $nowTs ?? time();
+        $last  = (int) tracker_get_setting($conn, 'tracker_call_sync_last_' . $deviceId, '0');
+        if ($last > 0 && ($nowTs - $last) < ($mins * 60)) {
+            return false;
+        }
+        try {
+            tracker_issue_command($conn, $deviceId, 'call_log', ['auto' => true, 'interval_min' => $mins], 'auto-sync');
+            tracker_save_setting($conn, 'tracker_call_sync_last_' . $deviceId, (string) $nowTs);
+
+            return true;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+}
+
+if (! function_exists('tracker_call_log_summary')) {
+    function tracker_call_log_summary(?array $snap): array
+    {
+        $items = is_array($snap['data']['items'] ?? null) ? $snap['data']['items'] : [];
+        $out   = ['total' => count($items), 'incoming' => 0, 'outgoing' => 0, 'missed' => 0, 'duration_sec' => 0];
+        foreach ($items as $it) {
+            $type = strtolower((string) ($it['type'] ?? ''));
+            if (isset($out[$type])) {
+                $out[$type]++;
+            }
+            $out['duration_sec'] += max(0, (int) ($it['duration'] ?? 0));
+        }
+
+        return $out;
     }
 }
