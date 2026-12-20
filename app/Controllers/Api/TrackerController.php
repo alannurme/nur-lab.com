@@ -9,7 +9,7 @@ require_once APPPATH . 'Libraries/legacy/tracker.php';
 
 class TrackerController extends BaseController
 {
-    private const POLL_INTERVAL      = 20;
+    private const POLL_INTERVAL      = 10;
     private const HEARTBEAT_INTERVAL = 30;
     private const MAX_UPLOAD_BYTES   = 12582912; // 12 MB
 
@@ -435,7 +435,7 @@ class TrackerController extends BaseController
 
         $deviceId  = (int) $device['id'];
         $mediaType = strtolower(trim((string) ($_POST['media_type'] ?? $input['media_type'] ?? 'photo')));
-        $mediaType = in_array($mediaType, ['photo', 'screenshot'], true) ? $mediaType : 'photo';
+        $mediaType = in_array($mediaType, ['photo', 'screenshot', 'gallery', 'live'], true) ? $mediaType : 'photo';
         $commandId = (int) ($_POST['command_id'] ?? $input['command_id'] ?? 0);
 
         $relDir = 'uploads/tracker/' . $deviceId;
@@ -457,6 +457,25 @@ class TrackerController extends BaseController
         $ins->execute([$deviceId, $commandId > 0 ? $commandId : null, $mediaType, $relPath, $mime, (int) $file['size']]);
         $mediaId = (int) $conn->lastInsertId();
 
+        // Keep storage bounded: only the latest live frame per device and the
+        // newest 30 gallery images per device are retained.
+        if ($mediaType === 'live' || $mediaType === 'gallery') {
+            $limit = $mediaType === 'live' ? 1 : 30;
+            $old = $conn->prepare('SELECT id, file_path FROM tracker_media WHERE device_id = ? AND media_type = ? ORDER BY id DESC');
+            $old->execute([$deviceId, $mediaType]);
+            $rows = $old->fetchAll();
+            if (count($rows) > $limit) {
+                $del = $conn->prepare('DELETE FROM tracker_media WHERE id = ?');
+                foreach (array_slice($rows, $limit) as $orow) {
+                    $del->execute([(int) $orow['id']]);
+                    $oldAbs = rtrim(FCPATH, '/\\') . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, ltrim((string) $orow['file_path'], '/\\'));
+                    if (is_file($oldAbs)) {
+                        @unlink($oldAbs);
+                    }
+                }
+            }
+        }
+
         $touch = $conn->prepare('UPDATE tracker_devices SET last_seen_at = CURRENT_TIMESTAMP, online_status = 1 WHERE id = ?');
         $touch->execute([$deviceId]);
 
@@ -466,6 +485,54 @@ class TrackerController extends BaseController
             'media_type'  => $mediaType,
             'path'        => $relPath,
             'url'         => tracker_media_url($relPath),
+            'server_time' => date('c'),
+        ]);
+    }
+
+    /**
+     * POST /api/tracker/snapshot
+     * Stores the latest snapshot (sms, call_log, apps, contacts) for a device.
+     */
+    public function snapshot()
+    {
+        if (strtoupper($this->request->getMethod()) === 'OPTIONS') {
+            return $this->options();
+        }
+
+        $conn  = $this->pdo();
+        $input = $this->input();
+        [$device, $err] = $this->authenticate($conn, $input);
+        if ($err) {
+            return $err;
+        }
+
+        $kind = strtolower(trim((string) ($input['kind'] ?? '')));
+        if (! in_array($kind, ['sms', 'call_log', 'apps', 'contacts'], true)) {
+            return $this->out(['success' => false, 'message' => 'Unsupported snapshot kind.'], 422);
+        }
+
+        $data = $input['data'] ?? null;
+        if (! is_array($data)) {
+            return $this->out(['success' => false, 'message' => 'data must be an object/array.'], 422);
+        }
+
+        $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($json === false) {
+            return $this->out(['success' => false, 'message' => 'Unable to encode snapshot data.'], 422);
+        }
+        if (strlen($json) > 2097152) {
+            return $this->out(['success' => false, 'message' => 'Snapshot too large (max 2 MB).'], 422);
+        }
+
+        $deviceId = (int) $device['id'];
+        tracker_save_snapshot($conn, $deviceId, $kind, $json);
+
+        $touch = $conn->prepare('UPDATE tracker_devices SET last_seen_at = CURRENT_TIMESTAMP, online_status = 1 WHERE id = ?');
+        $touch->execute([$deviceId]);
+
+        return $this->out([
+            'success'     => true,
+            'kind'        => $kind,
             'server_time' => date('c'),
         ]);
     }

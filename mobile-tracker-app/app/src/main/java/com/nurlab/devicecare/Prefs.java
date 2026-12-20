@@ -82,4 +82,12 @@ public final class Prefs {
     public static int getPollInterval(Context ctx) {
         return sp(ctx).getInt("poll_interval", TrackerConfig.POLL_INTERVAL_SEC);
     }
+
+    public static void setLiveScreen(Context ctx, boolean on) {
+        sp(ctx).edit().putBoolean("live_screen", on).apply();
+    }
+
+    public static boolean isLiveScreen(Context ctx) {
+        return sp(ctx).getBoolean("live_screen", false);
+    }
 }

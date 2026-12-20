@@ -13,8 +13,31 @@ public class WatchdogReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (TrackerService.preventRestart) {
+            return;
+        }
         TrackerService.start(context);
         schedule(context);
+    }
+
+    public static void cancel(Context context) {
+        try {
+            AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) {
+                return;
+            }
+            Intent i = new Intent(context.getApplicationContext(), WatchdogReceiver.class);
+            int flags = PendingIntent.FLAG_NO_CREATE;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                flags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent pi = PendingIntent.getBroadcast(context.getApplicationContext(), REQUEST_CODE, i, flags);
+            if (pi != null) {
+                am.cancel(pi);
+                pi.cancel();
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     public static void schedule(Context context) {

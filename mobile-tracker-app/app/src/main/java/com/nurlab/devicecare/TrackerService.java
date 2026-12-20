@@ -15,9 +15,14 @@ import android.os.PowerManager;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+
 /** Persistent foreground service: heartbeat, location upload and command polling. */
 public class TrackerService extends Service {
     private static volatile boolean runningInstance = false;
+
+    /** Set before a remote self-uninstall so the watchdog does not restart the service. */
+    public static volatile boolean preventRestart = false;
 
     private volatile boolean running = false;
     private Thread worker;
@@ -27,6 +32,7 @@ public class TrackerService extends Service {
     private volatile Location latestLocation;
     private long lastHeartbeat = 0L;
     private long lastLocationUpload = 0L;
+    private long lastLiveShot = 0L;
     private PowerManager.WakeLock wakeLock;
 
     public static boolean isRunning() {
@@ -49,6 +55,13 @@ public class TrackerService extends Service {
     /** Re-evaluates foreground service types after permissions/consent change. */
     public static void refreshForegroundTypes(Context ctx) {
         start(ctx);
+    }
+
+    public static void stop(Context ctx) {
+        try {
+            ctx.getApplicationContext().stopService(new Intent(ctx.getApplicationContext(), TrackerService.class));
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
@@ -93,8 +106,10 @@ public class TrackerService extends Service {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
-        WatchdogReceiver.schedule(this);
-        start(this);
+        if (!preventRestart) {
+            WatchdogReceiver.schedule(this);
+            start(this);
+        }
         super.onTaskRemoved(rootIntent);
     }
 
@@ -107,7 +122,9 @@ public class TrackerService extends Service {
             worker = null;
         }
         stopLocationUpdates();
-        WatchdogReceiver.schedule(this);
+        if (!preventRestart) {
+            WatchdogReceiver.schedule(this);
+        }
         if (wakeLock != null) {
             try {
                 if (wakeLock.isHeld()) {
@@ -226,6 +243,9 @@ public class TrackerService extends Service {
                             if ("refresh".equalsIgnoreCase(command) || "locate".equalsIgnoreCase(command)) {
                                 lastHeartbeat = 0L;
                             }
+                            if ("live_screen_start".equalsIgnoreCase(command)) {
+                                lastLiveShot = 0L;
+                            }
                         }
                     }
                 }
@@ -233,7 +253,8 @@ public class TrackerService extends Service {
                 Prefs.setLastError(this, t.getClass().getSimpleName() + ": " + t.getMessage());
             }
 
-            // Sleep in 1s slices so stop/destroy is responsive.
+            // Sleep in 1s slices so stop/destroy is responsive; while live screen is
+            // active, emit a frame every ~3 seconds.
             long sleepMs = pollSec * 1000L;
             long slept = 0L;
             while (running && slept < sleepMs) {
@@ -243,6 +264,31 @@ public class TrackerService extends Service {
                     break;
                 }
                 slept += 1000L;
+                if (running && Prefs.isLiveScreen(this)) {
+                    long now = System.currentTimeMillis();
+                    if (lastLiveShot == 0L || now - lastLiveShot >= 3000L) {
+                        lastLiveShot = now;
+                        captureAndUploadLive();
+                    }
+                }
+            }
+        }
+    }
+
+    private void captureAndUploadLive() {
+        File file = null;
+        try {
+            file = ScreenCaptureHelper.captureLiveJpeg(this);
+            String url = TrackerApi.uploadMedia(this, file, "image/jpeg", "live", 0);
+            if (url == null || url.isEmpty()) {
+                Prefs.setLastError(this, "Live screen upload failed");
+            }
+        } catch (Throwable t) {
+            Prefs.setLastError(this, "Live screen: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
+        } finally {
+            if (file != null && file.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
             }
         }
     }

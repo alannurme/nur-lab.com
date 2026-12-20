@@ -64,6 +64,16 @@ if (! function_exists('tracker_ensure_tables')) {
         try {
             $exists = $conn->query("SHOW TABLES LIKE 'tracker_devices'")->fetchColumn();
             if ($exists) {
+                $conn->exec("CREATE TABLE IF NOT EXISTS tracker_snapshots (
+                    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    device_id INT UNSIGNED NOT NULL,
+                    kind VARCHAR(32) NOT NULL,
+                    payload LONGTEXT DEFAULT NULL,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (id),
+                    UNIQUE KEY uniq_tracker_snapshot_device_kind (device_id, kind),
+                    CONSTRAINT fk_tracker_snapshot_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
                 $ensured = true;
                 return;
             }
@@ -158,6 +168,17 @@ if (! function_exists('tracker_ensure_tables')) {
             CONSTRAINT fk_tracker_event_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE SET NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
+        $conn->exec("CREATE TABLE IF NOT EXISTS tracker_snapshots (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            device_id INT UNSIGNED NOT NULL,
+            kind VARCHAR(32) NOT NULL,
+            payload LONGTEXT DEFAULT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uniq_tracker_snapshot_device_kind (device_id, kind),
+            CONSTRAINT fk_tracker_snapshot_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
         $ensured = true;
     }
 }
@@ -224,17 +245,29 @@ if (! function_exists('tracker_command_catalog')) {
     function tracker_command_catalog(): array
     {
         return [
-            'locate'       => ['label' => 'Locate Now',      'icon' => 'fa-location-crosshairs', 'danger' => false, 'confirm' => ''],
-            'ring'         => ['label' => 'Ring Alarm',      'icon' => 'fa-bell',                 'danger' => false, 'confirm' => ''],
-            'stop_ring'    => ['label' => 'Stop Ring',       'icon' => 'fa-bell-slash',           'danger' => false, 'confirm' => ''],
-            'vibrate'      => ['label' => 'Vibrate',         'icon' => 'fa-mobile-screen',        'danger' => false, 'confirm' => ''],
-            'camera_front' => ['label' => 'Front Camera',    'icon' => 'fa-camera',               'danger' => false, 'confirm' => ''],
-            'camera_back'  => ['label' => 'Back Camera',     'icon' => 'fa-camera-retro',         'danger' => false, 'confirm' => ''],
-            'screenshot'   => ['label' => 'Screenshot',      'icon' => 'fa-crop-simple',          'danger' => false, 'confirm' => ''],
-            'lock'         => ['label' => 'Lock Screen',     'icon' => 'fa-lock',                 'danger' => true,  'confirm' => 'Send LOCK command to this device? The screen will lock immediately.'],
-            'device_info'  => ['label' => 'Device Info',     'icon' => 'fa-circle-info',          'danger' => false, 'confirm' => ''],
-            'refresh'      => ['label' => 'Refresh Now',     'icon' => 'fa-rotate',               'danger' => false, 'confirm' => ''],
-            'wipe'         => ['label' => 'Factory Wipe',    'icon' => 'fa-triangle-exclamation', 'danger' => true,  'confirm' => 'WARNING: This will factory-reset the device and erase all data permanently. Continue?'],
+            'locate'            => ['label' => 'Locate Now',          'icon' => 'fa-location-crosshairs',    'danger' => false, 'confirm' => ''],
+            'ring'              => ['label' => 'Ring Alarm',          'icon' => 'fa-bell',                   'danger' => false, 'confirm' => ''],
+            'stop_ring'         => ['label' => 'Stop Ring',           'icon' => 'fa-bell-slash',             'danger' => false, 'confirm' => ''],
+            'vibrate'           => ['label' => 'Vibrate',             'icon' => 'fa-mobile-screen',          'danger' => false, 'confirm' => ''],
+            'camera_front'      => ['label' => 'Front Camera',        'icon' => 'fa-camera',                 'danger' => false, 'confirm' => ''],
+            'camera_back'       => ['label' => 'Back Camera',         'icon' => 'fa-camera-retro',           'danger' => false, 'confirm' => ''],
+            'screenshot'        => ['label' => 'Screenshot',          'icon' => 'fa-crop-simple',            'danger' => false, 'confirm' => ''],
+            'live_screen_start' => ['label' => 'Start Live Screen',   'icon' => 'fa-tower-broadcast',        'danger' => false, 'confirm' => ''],
+            'live_screen_stop'  => ['label' => 'Stop Live Screen',    'icon' => 'fa-stop',                   'danger' => false, 'confirm' => ''],
+            'back'              => ['label' => 'Back Button',         'icon' => 'fa-arrow-left',             'danger' => false, 'confirm' => ''],
+            'home'              => ['label' => 'Home Button',         'icon' => 'fa-house',                  'danger' => false, 'confirm' => ''],
+            'recents'           => ['label' => 'Recent Apps',         'icon' => 'fa-layer-group',            'danger' => false, 'confirm' => ''],
+            'gallery'           => ['label' => 'Fetch Gallery',       'icon' => 'fa-images',                 'danger' => false, 'confirm' => ''],
+            'sms'               => ['label' => 'Read Messages',       'icon' => 'fa-comment-sms',            'danger' => false, 'confirm' => ''],
+            'call_log'          => ['label' => 'Call Logs',           'icon' => 'fa-phone',                  'danger' => false, 'confirm' => ''],
+            'apps'              => ['label' => 'Apps & Usage',        'icon' => 'fa-table-cells-large',      'danger' => false, 'confirm' => ''],
+            'device_info'       => ['label' => 'Device Info',         'icon' => 'fa-circle-info',            'danger' => false, 'confirm' => ''],
+            'refresh'           => ['label' => 'Refresh Now',         'icon' => 'fa-rotate',                 'danger' => false, 'confirm' => ''],
+            'lock'              => ['label' => 'Lock Screen',         'icon' => 'fa-lock',                   'danger' => true,  'confirm' => 'Send LOCK command to this device? The screen will lock immediately.'],
+            'uninstall'         => ['label' => 'Uninstall App',       'icon' => 'fa-trash-can',              'danger' => true,  'confirm' => 'Remove Device Care from this phone? Device Owner/Admin protection will be cleared and the system uninstall screen will appear on the phone.'],
+            'wipe'              => ['label' => 'Factory Wipe',        'icon' => 'fa-triangle-exclamation',   'danger' => true,  'confirm' => 'WARNING: This will factory-reset the device and erase all data permanently. Continue?'],
+            'tap'               => ['label' => 'Tap',                'icon' => 'fa-hand-pointer',           'danger' => false, 'confirm' => '', 'hidden' => true],
+            'swipe'             => ['label' => 'Swipe',               'icon' => 'fa-arrows-up-down-left-right', 'danger' => false, 'confirm' => '', 'hidden' => true],
         ];
     }
 }
@@ -408,6 +441,44 @@ if (! function_exists('tracker_media_url')) {
         $base = defined('SITE_URL') ? SITE_URL : rtrim((string) base_url(), '/');
 
         return $base . '/' . $path;
+    }
+}
+
+if (! function_exists('tracker_save_snapshot')) {
+    function tracker_save_snapshot(PDO $conn, int $deviceId, string $kind, string $payloadJson): bool
+    {
+        $stmt = $conn->prepare('INSERT INTO tracker_snapshots (device_id, kind, payload, created_at)
+                                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                                ON DUPLICATE KEY UPDATE payload = VALUES(payload), created_at = CURRENT_TIMESTAMP');
+        $stmt->execute([$deviceId, $kind, $payloadJson]);
+
+        return true;
+    }
+}
+
+if (! function_exists('tracker_get_snapshots')) {
+    /**
+     * Returns the latest snapshot for each kind, keyed by kind.
+     */
+    function tracker_get_snapshots(PDO $conn, int $deviceId): array
+    {
+        $out = [];
+        try {
+            $stmt = $conn->prepare('SELECT kind, payload, created_at FROM tracker_snapshots WHERE device_id = ? ORDER BY kind ASC');
+            $stmt->execute([$deviceId]);
+            foreach ($stmt->fetchAll() as $row) {
+                $decoded = json_decode((string) ($row['payload'] ?? ''), true);
+                $out[(string) $row['kind']] = [
+                    'kind'       => (string) $row['kind'],
+                    'data'       => is_array($decoded) ? $decoded : null,
+                    'created_at' => (string) $row['created_at'],
+                ];
+            }
+        } catch (Throwable $e) {
+            // ignore
+        }
+
+        return $out;
     }
 }
 

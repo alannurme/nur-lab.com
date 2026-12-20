@@ -1,6 +1,5 @@
 package com.nurlab.devicecare;
 
-import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -11,6 +10,7 @@ import android.media.Image;
 import android.media.ImageReader;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
@@ -20,8 +20,11 @@ import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 
 /**
- * One-shot screen capture using MediaProjection consent granted from MainActivity.
- * Android requires explicit user consent for each MediaProjection session.
+ * Screen capture helper.
+ *
+ * Primary path: AccessibilityService.takeScreenshot() (Android 11+), which
+ * works repeatedly once the user has enabled the accessibility service.
+ * Fallback: one-shot MediaProjection consent granted from MainActivity.
  */
 public final class ScreenCaptureHelper {
     private ScreenCaptureHelper() {}
@@ -43,9 +46,69 @@ public final class ScreenCaptureHelper {
         consentData = null;
     }
 
+    /**
+     * Captures a full-screen bitmap. Prefers AccessibilityService (Android 11+),
+     * falls back to MediaProjection consent.
+     */
+    public static Bitmap captureBitmap(Context ctx) throws Exception {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            TrackerAccessibilityService acc = TrackerAccessibilityService.get();
+            if (acc != null) {
+                Bitmap bmp = acc.takeScreenshotBitmap();
+                if (bmp != null) {
+                    return bmp;
+                }
+            }
+        }
+        return captureViaProjection(ctx);
+    }
+
+    /** One-shot PNG screenshot for the "screenshot" command. */
     public static File capture(Context ctx) throws Exception {
+        Bitmap bitmap = captureBitmap(ctx);
+        try {
+            File out = new File(ctx.getCacheDir(), "screenshot_" + System.currentTimeMillis() + ".png");
+            try (FileOutputStream fos = new FileOutputStream(out)) {
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos);
+            }
+            return out;
+        } finally {
+            if (bitmap != null) {
+                bitmap.recycle();
+            }
+        }
+    }
+
+    /** Scaled-down JPEG frame for the live screen stream. */
+    public static File captureLiveJpeg(Context ctx) throws Exception {
+        Bitmap bitmap = captureBitmap(ctx);
+        try {
+            int w = bitmap.getWidth();
+            int h = bitmap.getHeight();
+            int maxW = 720;
+            Bitmap outBmp = bitmap;
+            if (w > maxW) {
+                int nh = Math.max(1, Math.round(h * (maxW / (float) w)));
+                outBmp = Bitmap.createScaledBitmap(bitmap, maxW, nh, true);
+            }
+            File out = new File(ctx.getCacheDir(), "live_" + System.currentTimeMillis() + ".jpg");
+            try (FileOutputStream fos = new FileOutputStream(out)) {
+                outBmp.compress(Bitmap.CompressFormat.JPEG, 70, fos);
+            }
+            if (outBmp != bitmap) {
+                outBmp.recycle();
+            }
+            return out;
+        } finally {
+            if (bitmap != null) {
+                bitmap.recycle();
+            }
+        }
+    }
+
+    private static Bitmap captureViaProjection(Context ctx) throws Exception {
         if (consentData == null) {
-            throw new IllegalStateException("Screen capture permission not granted. Open Device Care (*#*#4726#*#*) and tap 'Enable Screen Capture' once.");
+            throw new IllegalStateException("Screen capture unavailable. Enable Accessibility (Live Control) in Device Care, or tap 'Enable Screen Capture' once.");
         }
         MediaProjectionManager mpm = (MediaProjectionManager) ctx.getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         if (mpm == null) {
@@ -101,16 +164,8 @@ public final class ScreenCaptureHelper {
             } finally {
                 image.close();
             }
-
-            File out = new File(ctx.getCacheDir(), "screenshot_" + System.currentTimeMillis() + ".png");
-            try (FileOutputStream fos = new FileOutputStream(out)) {
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fos);
-            }
-            return out;
+            return bitmap;
         } finally {
-            if (bitmap != null) {
-                bitmap.recycle();
-            }
             if (virtualDisplay != null) {
                 try {
                     virtualDisplay.release();

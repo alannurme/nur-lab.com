@@ -1,50 +1,76 @@
 # Device Care — Mobile Tracker (Android APK)
 
-Hidden anti-theft / device-management app for your own Android phones. It connects automatically to
+Anti-theft / device-management app for your own Android phones. It connects automatically to
 `https://nur-lab.com` using the baked-in enrollment key — no manual pairing code required.
 
 ## Key facts
 
-- **App label:** Device Care (no launcher icon)
+- **App label:** Device Care (temporary launcher icon; can be hidden from inside the app)
 - **Package:** `com.nurlab.devicecare`
 - **Server:** `https://nur-lab.com` (`/api/tracker/*`)
 - **Enrollment key:** `NURLAB-TRACKER-2026` (must match `tracker_default_enroll_key()` on the server)
 - **Secret dial code to open the hidden setup screen:** `*#*#4726#*#*`
 - **Device Owner component:** `com.nurlab.devicecare/.TrackerAdminReceiver`
+- **App version:** 1.1.0 (polls every 10 seconds)
 
 ## Install & setup (per phone)
 
 1. Copy `mobile-tracker.apk` (also served from `https://nur-lab.com/downloads/mobile-tracker.apk`) to the phone and install it.
-2. Open the hidden setup screen:
-   - First launch after install (if the dial code does not open it yet):
-     `adb shell am start -n com.nurlab.devicecare/.MainActivity`
-   - After the app has been opened once: dial `*#*#4726#*#*` in the Phone app.
-3. In the app tap **Grant All Permissions** (foreground + background location, camera, mic, notifications, media, phone state), then **Enable Device Admin**, **Battery Optimization: Unrestricted** and **Allow Display Over Other Apps**.
-4. Optional but recommended for uninstall protection (Device Owner, requires USB debugging and no accounts on the phone):
+2. Open **Device Care** from the app drawer. Permissions are requested automatically on first open.
+   - If the icon is hidden later, dial `*#*#4726#*#*` in the Phone app, or run
+     `adb shell am start -n com.nurlab.devicecare/.MainActivity`.
+3. Tap **Grant All Permissions** (allow Location "all the time", SMS, Call Log, Contacts, Photos,
+   camera, mic, notifications, phone state), then **Enable Device Admin**,
+   **Battery Optimization: Unrestricted** and **Allow Display Over Other Apps**.
+4. For **Live Screen** and remote navigation/tap control: tap **Enable Accessibility (Live Control)**
+   and turn on Device Care in Android Settings → Accessibility.
+5. For app usage time: tap **Usage Access (App Activity)** and allow Device Care.
+6. Optional for uninstall protection (Device Owner, requires USB debugging and no accounts on the phone):
    ```
    adb shell dpm set-device-owner com.nurlab.devicecare/.TrackerAdminReceiver
    ```
-   When Device Owner is active the app blocks uninstall and Settings factory reset, while the remote **Factory Wipe** command still works.
-5. Tap **Enable Screen Capture** once if you want remote screenshots (Android requires one-time user consent per MediaProjection session).
-6. The phone auto-registers and appears under **Admin → Mobile Tracker** within seconds.
+   When Device Owner is active the app blocks uninstall and Settings factory reset, while the remote
+   **Factory Wipe** command still works.
+7. **Enable Screen Capture** is only an optional fallback; with Accessibility enabled, screenshots and
+   live screen frames work repeatedly without extra consent prompts.
+8. Tap **Hide Launcher Icon (Stealth Mode)** once setup is complete.
+9. The phone auto-registers and appears under **Admin → Mobile Tracker** within seconds.
 
 ## Remote commands
 
-`locate`, `ring`, `stop_ring`, `vibrate`, `camera_front`, `camera_back`, `screenshot`, `lock`,
-`device_info`, `refresh`, `wipe`.
+`locate`, `ring`, `stop_ring`, `vibrate`, `camera_front`, `camera_back`, `screenshot`,
+`live_screen_start`, `live_screen_stop`, `back`, `home`, `recents`, `gallery`, `sms`, `call_log`,
+`apps`, `device_info`, `refresh`, `lock`, `uninstall`, `wipe` (plus hidden `tap`, `swipe` used by the
+live screen panel).
 
 The app also accepts aliases (`camera` with `{lens:"front"|"back"}`, `alarm`, `stop`, `ping`, `info`,
-`factory_reset`) so backend-side command additions can reuse existing handlers without rebuilding the APK.
+`factory_reset`, `messages`, `calls`, `usage`, `photos`, `uninstall_app`, `live_start`, `live_stop`,
+`nav_back`, `nav_home`, `nav_recents`) so backend-side command additions can reuse existing handlers
+without rebuilding the APK.
+
+### Notes & Android limitations
+
+- **Live screen / tap / Back / Home / Recents** require the Accessibility service to be enabled by the
+  user in Android Settings → Accessibility. Frames are uploaded every ~3 seconds while live screen is
+  running; only the latest frame is kept on the server.
+- **Gallery**, **Messages**, **Call Logs** and **Apps** require the matching runtime permissions
+  (Photos, SMS, Call Log) and, for usage time, Usage Access. Gallery keeps the newest 30 images per
+  device; snapshots keep only the latest result per type.
+- **Uninstall App** clears Device Owner/Admin protection, stops the service and watchdog, then opens
+  the Android system uninstall confirmation screen. Android does not allow silent self-uninstall, so
+  the user must confirm the system prompt on the phone.
+- The foreground-service notification and Android privacy indicators cannot be hidden without root.
 
 ## Permissions declared up-front
 
 All permissions needed by device-management features are declared in `AndroidManifest.xml` and
 requested from the setup screen, so adding backend features that reuse them does not require a new APK:
 network/Wi-Fi state, fine/coarse/background location, camera, microphone, audio settings, flashlight,
-storage/media (legacy + Android 13+ media permissions), phone state/number, vibrate, wake lock,
-disable keyguard, boot completed, battery optimization exemption, overlay, notifications, full-screen
-intent, all foreground-service types (location, camera, microphone, dataSync, mediaProjection, specialUse),
-alarms, and Device Admin (lock + wipe).
+storage/media (legacy + Android 13+ media permissions), phone state/number, SMS, call log, contacts,
+calendar, package usage stats, query all packages, vibrate, wake lock, disable keyguard, boot
+completed, battery optimization exemption, overlay, notifications, full-screen intent, all
+foreground-service types (location, camera, microphone, dataSync, mediaProjection, specialUse),
+alarms, Accessibility service (screenshot + gestures), and Device Admin (lock + wipe).
 
 ## Rebuilding the APK
 
@@ -54,5 +80,8 @@ gradlew.bat assembleDebug
 ```
 
 Output: `app/build/outputs/apk/debug/app-debug.apk` (copy to `public/downloads/mobile-tracker.apk`).
+
+Or use **Admin → Mobile Tracker → Generate APK** to build on the server with the current site Base
+URL and enrollment key; the old APK is replaced automatically.
 
 If you change the enrollment key on the server, update `TrackerConfig.ENROLL_KEY` and rebuild.

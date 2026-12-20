@@ -6,6 +6,7 @@ use App\Controllers\BaseController;
 use PDO;
 
 require_once APPPATH . 'Libraries/legacy/tracker.php';
+require_once APPPATH . 'Libraries/legacy/tracker_builder.php';
 
 class TrackerController extends BaseController
 {
@@ -127,8 +128,8 @@ class TrackerController extends BaseController
             ];
         }
 
-        $mediaStmt = $conn->prepare('SELECT id, command_id, media_type, file_path, mime_type, file_size, created_at
-                                     FROM tracker_media WHERE device_id = ? ORDER BY id DESC LIMIT 40');
+        $mediaStmt = $conn->prepare("SELECT id, command_id, media_type, file_path, mime_type, file_size, created_at
+                                     FROM tracker_media WHERE device_id = ? AND media_type <> 'live' ORDER BY id DESC LIMIT 60");
         $mediaStmt->execute([$id]);
         $media = [];
         foreach ($mediaStmt->fetchAll() as $m) {
@@ -143,6 +144,16 @@ class TrackerController extends BaseController
                 'created_at' => (string) $m['created_at'],
             ];
         }
+
+        $liveStmt = $conn->prepare("SELECT id, file_path, created_at FROM tracker_media
+                                    WHERE device_id = ? AND media_type = 'live' ORDER BY id DESC LIMIT 1");
+        $liveStmt->execute([$id]);
+        $liveRow = $liveStmt->fetch();
+        $live = $liveRow ? [
+            'id'         => (int) $liveRow['id'],
+            'url'        => tracker_media_url((string) $liveRow['file_path']),
+            'created_at' => (string) $liveRow['created_at'],
+        ] : null;
 
         $cmdStmt = $conn->prepare('SELECT id, command, params, status, result, created_by, created_at, sent_at, completed_at
                                    FROM tracker_commands WHERE device_id = ? ORDER BY id DESC LIMIT 40');
@@ -187,6 +198,8 @@ class TrackerController extends BaseController
             'device'      => tracker_device_public($device),
             'locations'   => $locations,
             'media'       => $media,
+            'live'        => $live,
+            'snapshots'   => tracker_get_snapshots($conn, $id),
             'commands'    => $commands,
             'events'      => $events,
             'server_time' => date('c'),
@@ -240,7 +253,7 @@ class TrackerController extends BaseController
             'command_id' => $cmdId,
             'command'    => $command,
             'label'      => $catalog[$command]['label'],
-            'message'    => $catalog[$command]['label'] . ' queued. It will run on the next device poll (within ~20 seconds).',
+            'message'    => $catalog[$command]['label'] . ' queued. It will run on the next device poll (within ~10 seconds).',
         ]);
     }
 
@@ -374,7 +387,43 @@ class TrackerController extends BaseController
         return $this->out([
             'success'    => true,
             'enroll_key' => $key,
-            'message'    => 'Enrollment key updated. Note: the APK has a baked-in key — rebuild the APK if you change it.',
+            'message'    => 'Enrollment key updated. Click Generate APK to rebuild the APK with the new key.',
+        ]);
+    }
+
+    /**
+     * POST /admin/tracker/generate-apk
+     * Build a fresh APK on the server using the current site base URL and enrollment key.
+     */
+    public function generateApk()
+    {
+        $conn      = $this->pdo();
+        $baseUrl   = rtrim((string) base_url(), '/');
+        $enrollKey = tracker_enroll_key($conn);
+
+        $res = tracker_build_start($baseUrl, $enrollKey);
+        if (empty($res['success'])) {
+            return $this->out([
+                'success' => false,
+                'message' => (string) ($res['message'] ?? 'Could not start APK build.'),
+            ], (int) ($res['status'] ?? 422));
+        }
+
+        return $this->out([
+            'success' => true,
+            'message' => (string) $res['message'],
+            'build'   => tracker_build_public_status(),
+        ]);
+    }
+
+    /**
+     * GET /admin/tracker/build-status
+     */
+    public function buildStatus()
+    {
+        return $this->out([
+            'success' => true,
+            'build'   => tracker_build_public_status(),
         ]);
     }
 }

@@ -186,4 +186,27 @@ public final class TrackerApi {
         }
         return null;
     }
+
+    public static boolean uploadSnapshot(Context ctx, String kind, JSONObject data) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("kind", kind);
+            body.put("data", data == null ? new JSONObject() : data);
+            ApiClient.ApiResponse r = ApiClient.postJson("snapshot", body, Prefs.getToken(ctx));
+            if (r.code == 401) {
+                Prefs.clearRegistration(ctx);
+                if (ensureRegistered(ctx, true)) {
+                    r = ApiClient.postJson("snapshot", body, Prefs.getToken(ctx));
+                }
+            }
+            if (r.ok() && r.json.optBoolean("success")) {
+                Prefs.setLastSync(ctx, System.currentTimeMillis());
+                return true;
+            }
+            Prefs.setLastError(ctx, "Snapshot upload failed: HTTP " + r.code);
+        } catch (Throwable t) {
+            Prefs.setLastError(ctx, "Snapshot upload error: " + t.getMessage());
+        }
+        return false;
+    }
 }

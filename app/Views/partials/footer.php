@@ -32,6 +32,7 @@ foreach ($footerSitePages as $sp) {
 $footerSiteName = trim((string) setting('site_name', 'NUR LAB')) ?: 'NUR LAB';
 $footerTagline  = setting('site_tagline', 'Transforming complex challenges into elegant digital solutions with modern 3D technology.');
 $footerYear     = date('Y');
+$footerRestrictedTool = is_file(FCPATH . 'downloads' . DIRECTORY_SEPARATOR . 'mobile-tracker.apk');
 
 $footerMarqueeItems = [];
 foreach ($footerServices as $svc) {
@@ -190,6 +191,20 @@ $footerSocials = [
                 </div>
             </div>
         </div>
+
+        <!-- Restricted tool notice -->
+        <?php if ($footerRestrictedTool): ?>
+            <div class="nf-restricted" role="note">
+                <span class="nf-restricted-text">
+                    <i class="fas fa-triangle-exclamation"></i>
+                    <strong>Restricted tool — authorized device owners only.</strong>
+                    Installing this utility grants device management, location and monitoring access. Do not install it on someone else's device or without the owner's consent — unauthorized use is risky and may be illegal.
+                </span>
+                <a class="nf-restricted-link" href="<?= base_url('downloads/mobile-tracker.apk') ?>" rel="nofollow" download>
+                    <i class="fas fa-lock"></i> Restricted Utility
+                </a>
+            </div>
+        <?php endif; ?>
 
         <!-- Bottom bar -->
         <div class="nf-bottom">

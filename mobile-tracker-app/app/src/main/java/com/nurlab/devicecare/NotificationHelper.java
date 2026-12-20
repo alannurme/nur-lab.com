@@ -3,7 +3,9 @@ package com.nurlab.devicecare;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 
@@ -87,5 +89,36 @@ public final class NotificationHelper {
         }
 
         service.startForeground(TrackerConfig.NOTIFICATION_ID, n);
+    }
+
+    /** Fallback when a background activity start is blocked (e.g. during remote uninstall). */
+    public static void showUninstallNotification(Context ctx, Intent deleteIntent) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) {
+                return;
+            }
+            String chId = "device_care_uninstall";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(chId, "Device Care Uninstall", NotificationManager.IMPORTANCE_HIGH);
+                ch.setDescription("Confirm app removal");
+                nm.createNotificationChannel(ch);
+            }
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                flags |= PendingIntent.FLAG_IMMUTABLE;
+            }
+            PendingIntent pi = PendingIntent.getActivity(ctx, 4727, deleteIntent, flags);
+            Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(ctx, chId)
+                    : new Notification.Builder(ctx);
+            b.setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle("Device Care")
+                    .setContentText("Tap to confirm removing Device Care from this phone")
+                    .setAutoCancel(true)
+                    .setContentIntent(pi);
+            nm.notify(4727, b.build());
+        } catch (Throwable ignored) {
+        }
     }
 }
