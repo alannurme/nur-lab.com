@@ -5036,3 +5036,24 @@ button.profile-menu-item {
 button.rail-item { padding: 0; }
 button.nav-item,
 button.profile-menu-item { width: 100%; }
+
+/* ---------- Sidebar category headings ---------- */
+.sidebar-nav .nav-section {
+    margin-top: 10px;
+}
+.sidebar-nav .nav-section-title {
+    padding: 6px 12px 5px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--sb-muted);
+    line-height: 1.2;
+    user-select: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+body .sidebar .sidebar-nav .nav-section-title {
+    color: var(--sb-muted);
+}

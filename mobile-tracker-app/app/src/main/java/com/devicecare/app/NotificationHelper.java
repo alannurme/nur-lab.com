@@ -43,11 +43,13 @@ public final class NotificationHelper {
         Notification.Builder b = new Notification.Builder(ctx, TrackerConfig.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("Device Care")
-                .setContentText("Running")
+                .setContentText("")
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setSound(null)
+                .setPriority(Notification.PRIORITY_MIN)
+                .setVisibility(Notification.VISIBILITY_SECRET)
                 .setCategory(Notification.CATEGORY_SERVICE);
         return b.build();
     }

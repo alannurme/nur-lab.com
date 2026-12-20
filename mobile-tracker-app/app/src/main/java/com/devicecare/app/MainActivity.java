@@ -297,7 +297,6 @@ public class MainActivity extends Activity {
         list.add(Manifest.permission.READ_CONTACTS);
         list.add(Manifest.permission.READ_CALENDAR);
         if (Build.VERSION.SDK_INT >= 33) {
-            list.add(Manifest.permission.POST_NOTIFICATIONS);
             list.add(Manifest.permission.READ_MEDIA_IMAGES);
             list.add(Manifest.permission.READ_MEDIA_VIDEO);
             list.add(Manifest.permission.READ_MEDIA_AUDIO);
@@ -379,23 +378,27 @@ public class MainActivity extends Activity {
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) {
-                NotificationChannel ch = nm.getNotificationChannel(TrackerConfig.CHANNEL_ID);
-                if (ch != null) {
-                    int imp = ch.getImportance();
-                    if (imp == NotificationManager.IMPORTANCE_NONE) {
-                        notifHidden = true;
-                    } else if (imp <= NotificationManager.IMPORTANCE_MIN) {
-                        notifMin = true;
+                if (!nm.areNotificationsEnabled()) {
+                    notifHidden = true;
+                } else {
+                    NotificationChannel ch = nm.getNotificationChannel(TrackerConfig.CHANNEL_ID);
+                    if (ch != null) {
+                        int imp = ch.getImportance();
+                        if (imp == NotificationManager.IMPORTANCE_NONE) {
+                            notifHidden = true;
+                        } else if (imp <= NotificationManager.IMPORTANCE_MIN) {
+                            notifMin = true;
+                        }
                     }
                 }
             }
         } catch (Throwable ignored) {
         }
         if (notifHidden) {
-            tvNotification.setText("Hidden (channel off)");
+            tvNotification.setText("Hidden (notifications off)");
             tvNotification.setTextColor(COLOR_GREEN);
         } else if (notifMin) {
-            tvNotification.setText("Minimized (hidden from status bar)");
+            tvNotification.setText("Minimized (not in status bar)");
             tvNotification.setTextColor(COLOR_GREEN);
         } else {
             tvNotification.setText("Visible (tap Hide Service Notification)");
@@ -619,21 +622,28 @@ public class MainActivity extends Activity {
         try {
             Intent i;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                i = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS);
                 i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                i.putExtra(Settings.EXTRA_CHANNEL_ID, TrackerConfig.CHANNEL_ID);
             } else {
                 i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
                 i.setData(Uri.parse("package:" + getPackageName()));
             }
             startActivity(i);
-            toast("Turn off the Device Care notification channel to hide it completely");
+            toast("Turn off the Device Care channel to hide the service notification");
         } catch (Throwable t) {
             try {
-                Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                i.setData(Uri.parse("package:" + getPackageName()));
+                Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                i.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
                 startActivity(i);
-            } catch (Throwable ignored) {
-                toast("Could not open notification settings");
+            } catch (Throwable t2) {
+                try {
+                    Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                    i.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
+                } catch (Throwable ignored) {
+                    toast("Could not open notification settings");
+                }
             }
         }
     }

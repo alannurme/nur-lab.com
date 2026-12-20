@@ -190,197 +190,225 @@ $logoIconPath = 'assets/images/logo-icon.png';
         </div>
 
         <nav class="sidebar-nav">
-            <a href="<?php echo ADMIN_URL; ?>/dashboard.php" class="nav-item <?php echo $current_page == 'dashboard.php' ? 'active' : ''; ?>">
-                <i class="fas fa-gauge-high"></i><span>Dashboard</span>
-            </a>
-
             <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true) ? 'active' : ''; ?>">
-                    <i class="fas fa-chart-line"></i><span>Visitor Tracking</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
-                </div>
-                <div class="dropdown-content" <?php echo in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true) ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/visitor_ips.php" class="<?php echo $current_page == 'visitor_ips.php' ? 'active-sub' : ''; ?>">IP List</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/visitor_pages.php" class="<?php echo $current_page == 'visitor_pages.php' ? 'active-sub' : ''; ?>">Visited Pages</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/visitor_countries.php" class="<?php echo $current_page == 'visitor_countries.php' ? 'active-sub' : ''; ?>">Countries</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/visitor_details.php" class="<?php echo $current_page == 'visitor_details.php' ? 'active-sub' : ''; ?>">Visitor Details</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/visitor_report.php" class="<?php echo $current_page == 'visitor_report.php' ? 'active-sub' : ''; ?>">Visitor Report</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/ip_ban.php" class="<?php echo $current_page == 'ip_ban.php' ? 'active-sub' : ''; ?>">IP Ban Tracking</a>
-                </div>
-            </div>
-
-            <div class="nav-group">
-                <a href="<?php echo ADMIN_URL; ?>/pages/mobile_tracker.php" class="nav-item <?php echo $current_page == 'mobile_tracker.php' ? 'active' : ''; ?>">
-                    <i class="fas fa-mobile-screen-button"></i><span>Mobile Tracker</span>
+                <a href="<?php echo ADMIN_URL; ?>/dashboard.php" class="nav-item <?php echo $current_page == 'dashboard.php' ? 'active' : ''; ?>">
+                    <i class="fas fa-gauge-high"></i><span>Dashboard</span>
                 </a>
             </div>
 
             <div class="nav-group">
-                <a href="<?php echo ADMIN_URL; ?>/pages/chat_manager.php" class="nav-item <?php echo $current_page == 'chat_manager.php' ? 'active' : ''; ?>">
-                    <i class="fas fa-comments"></i><span>Chat Manager</span>
-                    <?php $cmUnread = chat_total_unread(); if ($cmUnread > 0): ?>
-                        <span style="margin-left:auto; background: var(--danger); color:#fff; border-radius:999px; font-size:0.68rem; font-weight:700; padding: 0.1rem 0.45rem; line-height:1.4;"><?php echo (int) $cmUnread; ?></span>
-                    <?php endif; ?>
+                <a href="<?php echo SITE_URL; ?>" target="_blank" class="nav-item">
+                    <i class="fas fa-globe"></i><span>Visit Website</span>
                 </a>
             </div>
 
-            <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo $current_page == 'users.php' ? 'active' : ''; ?>">
-                    <i class="fas fa-user-group"></i><span>Users Manage</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
+            <div class="nav-section">
+                <div class="nav-section-title">Monitoring</div>
+
+                <div class="nav-group">
+                    <div class="nav-item has-dropdown <?php echo in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true) ? 'active' : ''; ?>">
+                        <i class="fas fa-chart-line"></i><span>Visitor Tracking</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </div>
+                    <div class="dropdown-content" <?php echo in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true) ? 'style="display: block;"' : ''; ?>>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/visitor_ips.php" class="<?php echo $current_page == 'visitor_ips.php' ? 'active-sub' : ''; ?>">IP List</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/visitor_pages.php" class="<?php echo $current_page == 'visitor_pages.php' ? 'active-sub' : ''; ?>">Visited Pages</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/visitor_countries.php" class="<?php echo $current_page == 'visitor_countries.php' ? 'active-sub' : ''; ?>">Countries</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/visitor_details.php" class="<?php echo $current_page == 'visitor_details.php' ? 'active-sub' : ''; ?>">Visitor Details</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/visitor_report.php" class="<?php echo $current_page == 'visitor_report.php' ? 'active-sub' : ''; ?>">Visitor Report</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/ip_ban.php" class="<?php echo $current_page == 'ip_ban.php' ? 'active-sub' : ''; ?>">IP Ban Tracking</a>
+                    </div>
                 </div>
-                <div class="dropdown-content" <?php echo $current_page == 'users.php' ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/users.php" class="<?php echo $current_page == 'users.php' && !isset($_GET['action']) ? 'active-sub' : ''; ?>">Users List</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/users.php?action=add" class="<?php echo $current_page == 'users.php' && isset($_GET['action']) && $_GET['action'] == 'add' ? 'active-sub' : ''; ?>">Add User</a>
+
+                <div class="nav-group">
+                    <a href="<?php echo ADMIN_URL; ?>/pages/mobile_tracker.php" class="nav-item <?php echo $current_page == 'mobile_tracker.php' ? 'active' : ''; ?>">
+                        <i class="fas fa-mobile-screen-button"></i><span>Mobile Tracker</span>
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <a href="<?php echo ADMIN_URL; ?>/pages/chat_manager.php" class="nav-item <?php echo $current_page == 'chat_manager.php' ? 'active' : ''; ?>">
+                        <i class="fas fa-comments"></i><span>Chat Manager</span>
+                        <?php $cmUnread = chat_total_unread(); if ($cmUnread > 0): ?>
+                            <span style="margin-left:auto; background: var(--danger); color:#fff; border-radius:999px; font-size:0.68rem; font-weight:700; padding: 0.1rem 0.45rem; line-height:1.4;"><?php echo (int) $cmUnread; ?></span>
+                        <?php endif; ?>
+                    </a>
                 </div>
             </div>
 
-            <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['administration.php', 'role_manager.php', 'permission_manager.php']) ? 'active' : ''; ?>">
-                    <i class="fas fa-user-shield"></i><span>Administration</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
+            <div class="nav-section">
+                <div class="nav-section-title">Users &amp; Access</div>
+
+                <div class="nav-group">
+                    <div class="nav-item has-dropdown <?php echo $current_page == 'users.php' ? 'active' : ''; ?>">
+                        <i class="fas fa-user-group"></i><span>Users Manage</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </div>
+                    <div class="dropdown-content" <?php echo $current_page == 'users.php' ? 'style="display: block;"' : ''; ?>>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/users.php" class="<?php echo $current_page == 'users.php' && !isset($_GET['action']) ? 'active-sub' : ''; ?>">Users List</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/users.php?action=add" class="<?php echo $current_page == 'users.php' && isset($_GET['action']) && $_GET['action'] == 'add' ? 'active-sub' : ''; ?>">Add User</a>
+                    </div>
                 </div>
-                <div class="dropdown-content" <?php echo in_array($current_page, ['administration.php', 'role_manager.php', 'permission_manager.php']) ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/administration.php" class="<?php echo $current_page == 'administration.php' && !isset($_GET['action']) ? 'active-sub' : ''; ?>">Administration Users</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/role_manager.php" class="<?php echo $current_page == 'role_manager.php' ? 'active-sub' : ''; ?>">Role Manager</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/permission_manager.php" class="<?php echo $current_page == 'permission_manager.php' ? 'active-sub' : ''; ?>">Permission Manager</a>
+
+                <div class="nav-group">
+                    <div class="nav-item has-dropdown <?php echo in_array($current_page, ['administration.php', 'role_manager.php', 'permission_manager.php']) ? 'active' : ''; ?>">
+                        <i class="fas fa-user-shield"></i><span>Administration</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </div>
+                    <div class="dropdown-content" <?php echo in_array($current_page, ['administration.php', 'role_manager.php', 'permission_manager.php']) ? 'style="display: block;"' : ''; ?>>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/administration.php" class="<?php echo $current_page == 'administration.php' && !isset($_GET['action']) ? 'active-sub' : ''; ?>">Administration Users</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/role_manager.php" class="<?php echo $current_page == 'role_manager.php' ? 'active-sub' : ''; ?>">Role Manager</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/permission_manager.php" class="<?php echo $current_page == 'permission_manager.php' ? 'active-sub' : ''; ?>">Permission Manager</a>
+                    </div>
                 </div>
             </div>
 
-            <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo $current_page == 'file_manager.php' ? 'active' : ''; ?>">
-                    <i class="fas fa-folder-open"></i><span>File Manager</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
+            <div class="nav-section">
+                <div class="nav-section-title">Content Management</div>
+
+                <div class="nav-group">
+                    <div class="nav-item has-dropdown <?php echo in_array($current_page, ['blogs.php', 'blog_categories.php']) ? 'active' : ''; ?>">
+                        <i class="fas fa-feather-pointed"></i><span>Blogs</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </div>
+                    <div class="dropdown-content" <?php echo in_array($current_page, ['blogs.php', 'blog_categories.php']) ? 'style="display: block;"' : ''; ?>>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/blogs.php" class="<?php echo $current_page == 'blogs.php' && !isset($_GET['action']) ? 'active-sub' : ''; ?>">All Posts</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/blog_categories.php" class="<?php echo $current_page == 'blog_categories.php' ? 'active-sub' : ''; ?>">Blog Categories</a>
+                    </div>
                 </div>
-                <div class="dropdown-content" <?php echo $current_page == 'file_manager.php' ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/file_manager.php" class="<?php echo $current_page == 'file_manager.php' ? 'active-sub' : ''; ?>">All Files</a>
+
+                <div class="nav-group">
+                    <a href="<?php echo ADMIN_URL; ?>/pages/page_manager.php" class="nav-item <?php echo $current_page == 'page_manager.php' ? 'active' : ''; ?>">
+                        <i class="fas fa-file-lines"></i><span>Page Manager</span>
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-item has-dropdown <?php echo in_array($current_page, ['appearance.php', 'hero_settings.php', 'top_bar.php', 'theme_settings.php']) ? 'active' : ''; ?>">
+                        <i class="fas fa-paint-brush"></i><span>Appearance</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </div>
+                    <div class="dropdown-content" <?php echo in_array($current_page, ['appearance.php', 'hero_settings.php', 'top_bar.php', 'theme_settings.php']) ? 'style="display: block;"' : ''; ?>>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/appearance.php" class="<?php echo $current_page == 'appearance.php' ? 'active-sub' : ''; ?>">Menus</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/hero_settings.php" class="<?php echo $current_page == 'hero_settings.php' ? 'active-sub' : ''; ?>">Hero Section</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/top_bar.php" class="<?php echo $current_page == 'top_bar.php' ? 'active-sub' : ''; ?>">Top Bar</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/theme_settings.php" class="<?php echo $current_page == 'theme_settings.php' ? 'active-sub' : ''; ?>">Theme Settings</a>
+                    </div>
+                </div>
+
+                <div class="nav-group">
+                    <a href="<?php echo ADMIN_URL; ?>/pages/ads_manager.php" class="nav-item <?php echo $current_page == 'ads_manager.php' ? 'active' : ''; ?>">
+                        <i class="fas fa-rectangle-ad"></i><span>Ads Manager</span>
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <a href="<?php echo ADMIN_URL; ?>/pages/testimonials.php" class="nav-item <?php echo $current_page == 'testimonials.php' ? 'active' : ''; ?>">
+                        <i class="fas fa-quote-left"></i><span>Testimonials</span>
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <a href="<?php echo ADMIN_URL; ?>/pages/team.php" class="nav-item <?php echo $current_page == 'team.php' ? 'active' : ''; ?>">
+                        <i class="fas fa-users"></i><span>Team Members</span>
+                    </a>
                 </div>
             </div>
 
-            <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['services.php', 'service_categories.php']) ? 'active' : ''; ?>">
-                    <i class="fas fa-briefcase"></i><span>Services</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
+            <div class="nav-section">
+                <div class="nav-section-title">Services &amp; Resources</div>
+
+                <div class="nav-group">
+                    <div class="nav-item has-dropdown <?php echo in_array($current_page, ['services.php', 'service_categories.php']) ? 'active' : ''; ?>">
+                        <i class="fas fa-briefcase"></i><span>Services</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </div>
+                    <div class="dropdown-content" <?php echo in_array($current_page, ['services.php', 'service_categories.php']) ? 'style="display: block;"' : ''; ?>>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/services.php" class="<?php echo $current_page == 'services.php' ? 'active-sub' : ''; ?>">All Services</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/service_categories.php" class="<?php echo $current_page == 'service_categories.php' ? 'active-sub' : ''; ?>">Service Categories</a>
+                    </div>
                 </div>
-                <div class="dropdown-content" <?php echo in_array($current_page, ['services.php', 'service_categories.php']) ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/services.php" class="<?php echo $current_page == 'services.php' ? 'active-sub' : ''; ?>">All Services</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/service_categories.php" class="<?php echo $current_page == 'service_categories.php' ? 'active-sub' : ''; ?>">Service Categories</a>
+
+                <div class="nav-group">
+                    <div class="nav-item has-dropdown <?php echo in_array($current_page, ['tools.php', 'tool_categories.php']) ? 'active' : ''; ?>">
+                        <i class="fas fa-tools"></i><span>Tools Manager</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </div>
+                    <div class="dropdown-content" <?php echo in_array($current_page, ['tools.php', 'tool_categories.php']) ? 'style="display: block;"' : ''; ?>>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/tools.php" class="<?php echo $current_page == 'tools.php' ? 'active-sub' : ''; ?>">All Tools</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/tool_categories.php" class="<?php echo $current_page == 'tool_categories.php' ? 'active-sub' : ''; ?>">Tool Categories</a>
+                    </div>
+                </div>
+
+                <div class="nav-group">
+                    <a href="<?php echo ADMIN_URL; ?>/pages/saas-service.php" class="nav-item <?php echo $current_page == 'saas-service.php' ? 'active' : ''; ?>">
+                        <i class="fas fa-rocket"></i><span>SaaS Service</span>
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <a href="<?php echo ADMIN_URL; ?>/orders" class="nav-item <?php echo ($current_page == 'orders.php' || str_contains($reqPath, '/admin/orders')) ? 'active' : ''; ?>">
+                        <i class="fas fa-shopping-cart"></i><span>Service Orders</span>
+                    </a>
+                </div>
+
+                <div class="nav-group">
+                    <div class="nav-item has-dropdown <?php echo $railActive['resources'] ? 'active' : ''; ?>">
+                        <i class="fas fa-cubes"></i><span>Resource</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </div>
+                    <div class="dropdown-content" <?php echo $railActive['resources'] ? 'style="display: block;"' : ''; ?>>
+                        <a href="<?php echo ADMIN_URL; ?>/resources" class="<?php echo str_contains($reqPath, '/admin/resources') && ! str_contains($reqPath, '/licenses') && ! str_contains($reqPath, '/orders') && ! str_contains($reqPath, '/api-docs') && ! str_contains($reqPath, '/create') && ! str_contains($reqPath, '/edit') ? 'active-sub' : ''; ?>">All Resources</a>
+                        <a href="<?php echo ADMIN_URL; ?>/resources/create" class="<?php echo str_contains($reqPath, '/admin/resources/create') ? 'active-sub' : ''; ?>">Add Resource</a>
+                        <a href="<?php echo ADMIN_URL; ?>/resources/orders" class="<?php echo str_contains($reqPath, '/admin/resources/orders') ? 'active-sub' : ''; ?>">Resource Orders</a>
+                        <a href="<?php echo ADMIN_URL; ?>/resources/licenses" class="<?php echo str_contains($reqPath, '/admin/resources/licenses') ? 'active-sub' : ''; ?>">Licenses</a>
+                        <a href="<?php echo ADMIN_URL; ?>/resources/api-docs" class="<?php echo str_contains($reqPath, '/admin/resources/api-docs') ? 'active-sub' : ''; ?>">API Docs</a>
+                    </div>
                 </div>
             </div>
 
-            <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['tools.php', 'tool_categories.php']) ? 'active' : ''; ?>">
-                    <i class="fas fa-tools"></i><span>Tools Manager</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
-                </div>
-                <div class="dropdown-content" <?php echo in_array($current_page, ['tools.php', 'tool_categories.php']) ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/tools.php" class="<?php echo $current_page == 'tools.php' ? 'active-sub' : ''; ?>">All Tools</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/tool_categories.php" class="<?php echo $current_page == 'tool_categories.php' ? 'active-sub' : ''; ?>">Tool Categories</a>
-                </div>
-            </div>
+            <div class="nav-section">
+                <div class="nav-section-title">Workspace</div>
 
-            <div class="nav-group">
-                <a href="<?php echo ADMIN_URL; ?>/pages/saas-service.php" class="nav-item <?php echo $current_page == 'saas-service.php' ? 'active' : ''; ?>">
-                    <i class="fas fa-rocket"></i><span>SaaS Service</span>
-                </a>
-            </div>
-
-            <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['appearance.php', 'hero_settings.php', 'top_bar.php', 'theme_settings.php']) ? 'active' : ''; ?>">
-                    <i class="fas fa-paint-brush"></i><span>Appearance</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
+                <div class="nav-group">
+                    <div class="nav-item has-dropdown <?php echo $current_page == 'file_manager.php' ? 'active' : ''; ?>">
+                        <i class="fas fa-folder-open"></i><span>File Manager</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </div>
+                    <div class="dropdown-content" <?php echo $current_page == 'file_manager.php' ? 'style="display: block;"' : ''; ?>>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/file_manager.php" class="<?php echo $current_page == 'file_manager.php' ? 'active-sub' : ''; ?>">All Files</a>
+                    </div>
                 </div>
-                <div class="dropdown-content" <?php echo in_array($current_page, ['appearance.php', 'hero_settings.php', 'top_bar.php', 'theme_settings.php']) ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/appearance.php" class="<?php echo $current_page == 'appearance.php' ? 'active-sub' : ''; ?>">Menus</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/hero_settings.php" class="<?php echo $current_page == 'hero_settings.php' ? 'active-sub' : ''; ?>">Hero Section</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/top_bar.php" class="<?php echo $current_page == 'top_bar.php' ? 'active-sub' : ''; ?>">Top Bar</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/theme_settings.php" class="<?php echo $current_page == 'theme_settings.php' ? 'active-sub' : ''; ?>">Theme Settings</a>
+
+                <div class="nav-group">
+                    <div class="nav-item has-dropdown <?php echo in_array($current_page, ['manage_drive.php', 'add_drive.php', 'list_drive.php', 'shared_links.php']) ? 'active' : ''; ?>">
+                        <i class="fas fa-hard-drive"></i><span>Drive</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </div>
+                    <div class="dropdown-content" <?php echo in_array($current_page, ['manage_drive.php', 'add_drive.php', 'list_drive.php', 'shared_links.php']) ? 'style="display: block;"' : ''; ?>>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/manage_drive.php" class="<?php echo $current_page == 'manage_drive.php' ? 'active-sub' : ''; ?>">Manage Drive</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/add_drive.php" class="<?php echo $current_page == 'add_drive.php' ? 'active-sub' : ''; ?>">Add Drive</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/list_drive.php" class="<?php echo $current_page == 'list_drive.php' ? 'active-sub' : ''; ?>">List Drive</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/shared_links.php" class="<?php echo $current_page == 'shared_links.php' ? 'active-sub' : ''; ?>">Shared Links</a>
+                    </div>
                 </div>
-            </div>
 
-            <div class="nav-group">
-                <a href="<?php echo ADMIN_URL; ?>/pages/team.php" class="nav-item <?php echo $current_page == 'team.php' ? 'active' : ''; ?>">
-                    <i class="fas fa-users"></i><span>Team Members</span>
-                </a>
-            </div>
-
-            <div class="nav-group">
-                <a href="<?php echo ADMIN_URL; ?>/pages/testimonials.php" class="nav-item <?php echo $current_page == 'testimonials.php' ? 'active' : ''; ?>">
-                    <i class="fas fa-quote-left"></i><span>Testimonials</span>
-                </a>
-            </div>
-
-            <div class="nav-group">
-                <a href="<?php echo ADMIN_URL; ?>/orders" class="nav-item <?php echo ($current_page == 'orders.php' || str_contains($reqPath, '/admin/orders')) ? 'active' : ''; ?>">
-                    <i class="fas fa-shopping-cart"></i><span>Service Orders</span>
-                </a>
-            </div>
-
-            <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['blogs.php', 'blog_categories.php']) ? 'active' : ''; ?>">
-                    <i class="fas fa-feather-pointed"></i><span>Blogs</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
+                <div class="nav-group">
+                    <div class="nav-item has-dropdown <?php echo in_array($current_page, ['password_manager.php', 'password_categories.php'], true) ? 'active' : ''; ?>">
+                        <i class="fas fa-key"></i><span>Password Manager</span>
+                        <i class="fas fa-chevron-down dropdown-arrow"></i>
+                    </div>
+                    <div class="dropdown-content" <?php echo in_array($current_page, ['password_manager.php', 'password_categories.php'], true) ? 'style="display: block;"' : ''; ?>>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/password_manager.php" class="<?php echo $current_page == 'password_manager.php' ? 'active-sub' : ''; ?>">All Passwords</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/password_categories.php" class="<?php echo $current_page == 'password_categories.php' ? 'active-sub' : ''; ?>">Password Categories</a>
+                    </div>
                 </div>
-                <div class="dropdown-content" <?php echo in_array($current_page, ['blogs.php', 'blog_categories.php']) ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/blogs.php" class="<?php echo $current_page == 'blogs.php' && !isset($_GET['action']) ? 'active-sub' : ''; ?>">All Posts</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/blog_categories.php" class="<?php echo $current_page == 'blog_categories.php' ? 'active-sub' : ''; ?>">Blog Categories</a>
-                </div>
-            </div>
 
-            <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['manage_drive.php', 'add_drive.php', 'list_drive.php', 'shared_links.php']) ? 'active' : ''; ?>">
-                    <i class="fas fa-hard-drive"></i><span>Drive</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
+                <div class="nav-group">
+                    <a href="<?php echo ADMIN_URL; ?>/pages/meetings.php" class="nav-item <?php echo $current_page == 'meetings.php' ? 'active' : ''; ?>">
+                        <i class="fas fa-video"></i><span>Live Meetings</span>
+                    </a>
                 </div>
-                <div class="dropdown-content" <?php echo in_array($current_page, ['manage_drive.php', 'add_drive.php', 'list_drive.php', 'shared_links.php']) ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/manage_drive.php" class="<?php echo $current_page == 'manage_drive.php' ? 'active-sub' : ''; ?>">Manage Drive</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/add_drive.php" class="<?php echo $current_page == 'add_drive.php' ? 'active-sub' : ''; ?>">Add Drive</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/list_drive.php" class="<?php echo $current_page == 'list_drive.php' ? 'active-sub' : ''; ?>">List Drive</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/shared_links.php" class="<?php echo $current_page == 'shared_links.php' ? 'active-sub' : ''; ?>">Shared Links</a>
-                </div>
-            </div>
-
-            <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo in_array($current_page, ['password_manager.php', 'password_categories.php'], true) ? 'active' : ''; ?>">
-                    <i class="fas fa-key"></i><span>Password Manager</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
-                </div>
-                <div class="dropdown-content" <?php echo in_array($current_page, ['password_manager.php', 'password_categories.php'], true) ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/password_manager.php" class="<?php echo $current_page == 'password_manager.php' ? 'active-sub' : ''; ?>">All Passwords</a>
-                    <a href="<?php echo ADMIN_URL; ?>/pages/password_categories.php" class="<?php echo $current_page == 'password_categories.php' ? 'active-sub' : ''; ?>">Password Categories</a>
-                </div>
-            </div>
-
-            <div class="nav-group">
-                <div class="nav-item has-dropdown <?php echo $railActive['resources'] ? 'active' : ''; ?>">
-                    <i class="fas fa-cubes"></i><span>Resource</span>
-                    <i class="fas fa-chevron-down dropdown-arrow"></i>
-                </div>
-                <div class="dropdown-content" <?php echo $railActive['resources'] ? 'style="display: block;"' : ''; ?>>
-                    <a href="<?php echo ADMIN_URL; ?>/resources" class="<?php echo str_contains($reqPath, '/admin/resources') && ! str_contains($reqPath, '/licenses') && ! str_contains($reqPath, '/orders') && ! str_contains($reqPath, '/api-docs') && ! str_contains($reqPath, '/create') && ! str_contains($reqPath, '/edit') ? 'active-sub' : ''; ?>">All Resources</a>
-                    <a href="<?php echo ADMIN_URL; ?>/resources/create" class="<?php echo str_contains($reqPath, '/admin/resources/create') ? 'active-sub' : ''; ?>">Add Resource</a>
-                    <a href="<?php echo ADMIN_URL; ?>/resources/orders" class="<?php echo str_contains($reqPath, '/admin/resources/orders') ? 'active-sub' : ''; ?>">Resource Orders</a>
-                    <a href="<?php echo ADMIN_URL; ?>/resources/licenses" class="<?php echo str_contains($reqPath, '/admin/resources/licenses') ? 'active-sub' : ''; ?>">Licenses</a>
-                    <a href="<?php echo ADMIN_URL; ?>/resources/api-docs" class="<?php echo str_contains($reqPath, '/admin/resources/api-docs') ? 'active-sub' : ''; ?>">API Docs</a>
-                </div>
-            </div>
-
-            <div class="nav-group">
-                <a href="<?php echo ADMIN_URL; ?>/pages/meetings.php" class="nav-item <?php echo $current_page == 'meetings.php' ? 'active' : ''; ?>">
-                    <i class="fas fa-video"></i><span>Live Meetings</span>
-                </a>
-            </div>
-
-            <div class="nav-group">
-                <a href="<?php echo ADMIN_URL; ?>/pages/ads_manager.php" class="nav-item <?php echo $current_page == 'ads_manager.php' ? 'active' : ''; ?>">
-                    <i class="fas fa-rectangle-ad"></i><span>Ads Manager</span>
-                </a>
-            </div>
-
-            <div class="nav-group">
-                <a href="<?php echo ADMIN_URL; ?>/pages/page_manager.php" class="nav-item <?php echo $current_page == 'page_manager.php' ? 'active' : ''; ?>">
-                    <i class="fas fa-file-lines"></i><span>Page Manager</span>
-                </a>
             </div>
 
             <div class="nav-group">
@@ -402,25 +430,23 @@ $logoIconPath = 'assets/images/logo-icon.png';
                 </div>
             </div>
 
-            <div class="nav-group">
-                <a href="<?php echo SITE_URL; ?>" target="_blank" class="nav-item">
-                    <i class="fas fa-globe"></i><span>Visit Website</span>
-                </a>
-            </div>
+            <div class="nav-section">
+                <div class="nav-section-title">Account</div>
 
-            <div class="nav-group">
-                <a href="<?php echo ADMIN_URL; ?>/profile" class="nav-item <?php echo $current_page === 'profile' ? 'active' : ''; ?>">
-                    <i class="fas fa-user"></i><span>My Profile</span>
-                </a>
-            </div>
+                <div class="nav-group">
+                    <a href="<?php echo ADMIN_URL; ?>/profile" class="nav-item <?php echo $current_page === 'profile' ? 'active' : ''; ?>">
+                        <i class="fas fa-user"></i><span>My Profile</span>
+                    </a>
+                </div>
 
-            <div class="nav-group sidebar-signout">
-                <form method="post" action="<?php echo ADMIN_URL; ?>/logout.php" class="logout-form">
-                    <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars((string) (function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
-                    <button type="submit" class="nav-item sidebar-signout-link">
-                        <i class="fas fa-right-from-bracket"></i><span>Sign Out</span>
-                    </button>
-                </form>
+                <div class="nav-group sidebar-signout">
+                    <form method="post" action="<?php echo ADMIN_URL; ?>/logout.php" class="logout-form">
+                        <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars((string) (function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>">
+                        <button type="submit" class="nav-item sidebar-signout-link">
+                            <i class="fas fa-right-from-bracket"></i><span>Sign Out</span>
+                        </button>
+                    </form>
+                </div>
             </div>
         </nav>
 
@@ -465,7 +491,7 @@ document.querySelectorAll('.has-dropdown').forEach(item => {
 
         if (!isNested) {
             // Close other top-level dropdowns
-            document.querySelectorAll('.sidebar-nav > .nav-group > .dropdown-content').forEach(content => {
+            document.querySelectorAll('.sidebar-nav .nav-group > .dropdown-content').forEach(content => {
                 if (content !== dropdown) {
                     content.style.display = 'none';
                     const prevArrow = content.previousElementSibling.querySelector('.dropdown-arrow');

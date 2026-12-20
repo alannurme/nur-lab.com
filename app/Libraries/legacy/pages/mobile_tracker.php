@@ -565,6 +565,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <button type="button" class="trk-btn" id="trkRefreshList"><i class="fas fa-rotate"></i> Refresh</button>
             <?php if ($apkExists): ?>
                 <a href="<?php echo htmlspecialchars($apkUrl); ?>" class="trk-btn primary" download><i class="fas fa-download"></i> Download APK</a>
+                <button type="button" class="trk-btn" data-copy-apk-link data-apk-url="<?php echo htmlspecialchars($apkUrl); ?>"><i class="fas fa-link"></i> Copy Link</button>
             <?php endif; ?>
         </div>
     </div>
@@ -695,7 +696,10 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <div style="font-weight:700; color:#fff; font-size:0.88rem;"><i class="fas fa-file-arrow-down" style="color:var(--primary-light);"></i> mobile-tracker.apk</div>
                         <div class="trk-sub"><?php echo number_format($apkSize / 1048576, 2); ?> MB · Updated <?php echo htmlspecialchars($apkMtime); ?></div>
                     </div>
-                    <a href="<?php echo htmlspecialchars($apkUrl); ?>" class="trk-btn primary sm" download><i class="fas fa-download"></i> Download</a>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                        <a href="<?php echo htmlspecialchars($apkUrl); ?>" class="trk-btn primary sm" download><i class="fas fa-download"></i> Download</a>
+                        <button type="button" class="trk-btn sm" data-copy-apk-link data-apk-url="<?php echo htmlspecialchars($apkUrl); ?>"><i class="fas fa-link"></i> Copy Link</button>
+                    </div>
                 </div>
             <?php else: ?>
                 <div class="trk-alert" style="margin-bottom:0.9rem; background:var(--bg-input); border:1px solid var(--border-color); color:var(--text-secondary);"><i class="fas fa-circle-info"></i> No APK uploaded yet. Build it locally and upload <code class="trk-code">public/downloads/mobile-tracker.apk</code>.</div>
@@ -798,6 +802,39 @@ require_once dirname(__DIR__) . '/includes/header.php';
             if (navigator.clipboard && key) {
                 navigator.clipboard.writeText(key).then(function () { toast('Enrollment key copied.', true); }).catch(function () { toast('Copy failed.', false); });
             }
+        });
+
+        // Copy APK download link (share via link)
+        function copyText(text) {
+            if (navigator.clipboard && window.isSecureContext) {
+                return navigator.clipboard.writeText(text);
+            }
+            return new Promise(function (resolve, reject) {
+                try {
+                    var ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.setAttribute('readonly', '');
+                    ta.style.position = 'fixed';
+                    ta.style.top = '-1000px';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    var ok = document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    if (ok) resolve(); else reject(new Error('copy failed'));
+                } catch (err) { reject(err); }
+            });
+        }
+        document.addEventListener('click', function (e) {
+            var btn = e.target.closest ? e.target.closest('[data-copy-apk-link]') : null;
+            if (!btn) return;
+            var url = btn.getAttribute('data-apk-url') || '';
+            if (!url) { toast('APK link unavailable.', false); return; }
+            copyText(url).then(function () {
+                toast('APK download link copied. Share it with anyone.', true);
+            }).catch(function () {
+                window.prompt('Copy APK download link:', url);
+            });
         });
 
         // Device delete (delegated)
