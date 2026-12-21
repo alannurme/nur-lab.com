@@ -49,12 +49,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ]);
         $flashMsg = 'AI Agent settings saved successfully.';
     } elseif ($action === 'create_site') {
-        $res = chat_create_site((string) ($_POST['site_name'] ?? ''), (string) ($_POST['domain'] ?? ''));
+        $res = chat_create_site((string) ($_POST['site_name'] ?? ''), (string) ($_POST['domain'] ?? ''), [
+            'db_host' => (string) ($_POST['db_host'] ?? ''),
+            'db_port' => (int) ($_POST['db_port'] ?? 3306),
+            'db_name' => (string) ($_POST['db_name'] ?? ''),
+            'db_user' => (string) ($_POST['db_user'] ?? ''),
+            'db_pass' => (string) ($_POST['db_pass'] ?? ''),
+        ]);
         if (! empty($res['ok'])) {
-            $flashMsg = 'External site created and API key generated.';
+            $flashMsg = 'External site created, database details saved, and API key generated.';
         } else {
             $flashType = 'error';
             $flashMsg  = (string) ($res['error'] ?? 'Could not create site.');
+        }
+    } elseif ($action === 'test_site_db') {
+        $siteId = (int) ($_POST['site_id'] ?? 0);
+        $stmt   = $conn->prepare("SELECT * FROM chat_sites WHERE id = ? LIMIT 1");
+        $stmt->execute([$siteId]);
+        $siteRow = $stmt->fetch();
+        if (! $siteRow) {
+            $flashType = 'error';
+            $flashMsg  = 'Site not found.';
+        } else {
+            $res = chat_test_site_db($siteRow);
+            $flashType = ! empty($res['ok']) ? 'success' : 'error';
+            $flashMsg  = (string) ($res['message'] ?? 'Test failed.');
         }
     } elseif ($action === 'toggle_site') {
         $siteId = (int) ($_POST['site_id'] ?? 0);
@@ -823,15 +842,35 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <button type="button" class="cm-btn cm-btn-soft cm-btn-sm" onclick="cmCopy(document.getElementById('cmApiBaseUrl').textContent, this)"><i class="fas fa-copy"></i> Copy Base URL</button>
         </div>
 
-        <form method="post" action="" class="cm-site-form">
+        <form method="post" action="" class="cm-site-form" style="display:grid; gap:0.75rem; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); align-items:end; margin-bottom:1.25rem;">
             <input type="hidden" name="action" value="create_site">
             <div class="cm-field">
-                <label for="site_name">Website Name</label>
+                <label for="site_name">Website Name *</label>
                 <input type="text" id="site_name" name="site_name" placeholder="e.g. My Business Website" required maxlength="150">
             </div>
             <div class="cm-field">
                 <label for="domain">Domain (optional)</label>
                 <input type="text" id="domain" name="domain" placeholder="e.g. example.com" maxlength="255">
+            </div>
+            <div class="cm-field">
+                <label for="db_host">Database Host *</label>
+                <input type="text" id="db_host" name="db_host" placeholder="e.g. localhost or db.example.com" required maxlength="190">
+            </div>
+            <div class="cm-field">
+                <label for="db_port">DB Port *</label>
+                <input type="number" id="db_port" name="db_port" value="3306" required min="1" max="65535">
+            </div>
+            <div class="cm-field">
+                <label for="db_name">Database Name *</label>
+                <input type="text" id="db_name" name="db_name" placeholder="e.g. client_site_db" required maxlength="128">
+            </div>
+            <div class="cm-field">
+                <label for="db_user">Database Username *</label>
+                <input type="text" id="db_user" name="db_user" placeholder="e.g. readonly_user" required maxlength="128" autocomplete="off">
+            </div>
+            <div class="cm-field">
+                <label for="db_pass">Database Password *</label>
+                <input type="password" id="db_pass" name="db_pass" placeholder="Database password" required maxlength="255" autocomplete="new-password">
             </div>
             <button type="submit" class="cm-btn cm-btn-primary"><i class="fas fa-plus"></i> Create Site &amp; API Key</button>
         </form>
@@ -845,6 +884,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <tr>
                             <th>Site</th>
                             <th>Domain</th>
+                            <th>Database</th>
                             <th>API Key</th>
                             <th>Conversations</th>
                             <th>Status</th>
@@ -857,6 +897,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                             <tr>
                                 <td><strong><?php echo $e($site['site_name']); ?></strong><br><small style="color:var(--text-muted);">#<?php echo (int) $site['id']; ?> &middot; <?php echo $e(date('M d, Y', strtotime((string) $site['created_at']))); ?></small></td>
                                 <td><?php echo $e($site['domain'] ?: '—'); ?></td>
+                                <td><?php echo ! empty($site['db_name']) ? $e($site['db_name'] . ' @ ' . ($site['db_host'] ?? '') . ':' . ($site['db_port'] ?? 3306)) : '<span style="color:#f87171;">Not configured</span>'; ?></td>
                                 <td><span class="cm-key"><?php echo $e($site['site_key']); ?></span></td>
                                 <td><?php echo (int) $site['conversations_count']; ?><?php if ((int) $site['unread_conversations'] > 0): ?> <span class="cm-unread"><?php echo (int) $site['unread_conversations']; ?></span><?php endif; ?></td>
                                 <td>
@@ -867,6 +908,11 @@ require_once dirname(__DIR__) . '/includes/header.php';
                                     <div class="cm-inline-actions">
                                         <button type="button" class="cm-btn cm-btn-soft cm-btn-sm" onclick="cmCopy('<?php echo $e($site['site_key']); ?>', this)"><i class="fas fa-copy"></i> Key</button>
                                         <button type="button" class="cm-btn cm-btn-soft cm-btn-sm" data-site-key="<?php echo $e($site['site_key']); ?>" onclick="cmCopyEmbed(this.getAttribute('data-site-key'), this)"><i class="fas fa-code"></i> Embed</button>
+                                        <form method="post" action="" style="margin:0;">
+                                            <input type="hidden" name="action" value="test_site_db">
+                                            <input type="hidden" name="site_id" value="<?php echo (int) $site['id']; ?>">
+                                            <button type="submit" class="cm-btn cm-btn-soft cm-btn-sm"><i class="fas fa-database"></i> Test DB</button>
+                                        </form>
                                         <form method="post" action="" style="margin:0;">
                                             <input type="hidden" name="action" value="toggle_site">
                                             <input type="hidden" name="site_id" value="<?php echo (int) $site['id']; ?>">
@@ -892,6 +938,21 @@ require_once dirname(__DIR__) . '/includes/header.php';
         data-site-key="YOUR_SITE_KEY"
         data-api-base="<?php echo $e(SITE_URL); ?>/api/chat"&gt;&lt;/script&gt;</div>
         <button type="button" class="cm-btn cm-btn-soft cm-btn-sm" style="margin-bottom:1.25rem;" onclick="cmCopy(document.getElementById('cmEmbedSnippet').textContent, this)"><i class="fas fa-copy"></i> Copy Embed Code</button>
+
+        <h3 style="font-size:0.95rem; font-weight:700; color:var(--text-primary); margin:0 0 0.5rem;">Mandatory Requirement: External Database Access (Read-Only)</h3>
+        <div class="cm-code" style="white-space:pre-wrap; margin-bottom:1.25rem; line-height:1.6;">To allow Chat Manager AI to read the connected website's database schema and table data, providing database credentials is MANDATORY when creating an external site:
+• db_host (Required) — MySQL server host / IP
+• db_port (Required) — Default: 3306
+• db_name (Required) — Target website database name
+• db_user (Required) — Read-only MySQL username
+• db_pass (Required) — MySQL password
+
+Recommended read-only user setup on the external website's MySQL server:
+CREATE USER 'chat_reader'@'%' IDENTIFIED BY 'STRONG_PASSWORD';
+GRANT SELECT ON your_database.* TO 'chat_reader'@'%';
+FLUSH PRIVILEGES;
+
+Note: AI only performs read-only SELECT queries and automatically skips sensitive columns (password, secret, token, api_key, hash, otp, pin, card, cvv). Make sure this server's IP is allowed in Remote MySQL / firewall on the external website.</div>
 
         <h3 style="font-size:0.95rem; font-weight:700; color:var(--text-primary); margin:0 0 0.5rem;">REST API Endpoints</h3>
         <div class="cm-api-list">
