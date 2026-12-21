@@ -210,6 +210,51 @@ foreach ($subscriptionItems as $subItem) {
         'target' => '',
     ];
 }
+
+// More Pages mega menu (placed after Subscription) — Blogs, About, Contact.
+$morePageSlugs = ['blogs', 'blog', 'about', 'contact', 'contact us'];
+$morePageItems = [
+    [
+        'title'    => 'Blogs',
+        'subtitle' => 'Articles, guides & updates',
+        'url'      => site_url('pages/blogs'),
+        'icon'     => 'fas fa-newspaper',
+        'page'     => 'blogs',
+    ],
+];
+if ($aboutEnabled) {
+    $morePageItems[] = [
+        'title'    => 'About',
+        'subtitle' => 'Learn more about us',
+        'url'      => site_url('pages/about'),
+        'icon'     => 'fas fa-info-circle',
+        'page'     => 'about',
+    ];
+}
+if ($contactEnabled) {
+    $morePageItems[] = [
+        'title'    => 'Contact',
+        'subtitle' => 'Get in touch with us',
+        'url'      => site_url('pages/contact'),
+        'icon'     => 'fas fa-envelope',
+        'page'     => 'contact',
+    ];
+}
+if ($menuTree !== []) {
+    $menuTree = array_values(array_filter($menuTree, static function (array $item) use ($morePageSlugs): bool {
+        $t = strtolower(trim((string) ($item['title'] ?? '')));
+        if (in_array($t, $morePageSlugs, true)) {
+            return false;
+        }
+        $u = strtolower(trim((string) ($item['url'] ?? '')));
+        if (preg_match('#(^|/)pages/(blogs|about|contact)(\.php)?$#', $u)) {
+            return false;
+        }
+
+        return true;
+    }));
+}
+$morePageActive = isset($page) && in_array($page, ['blogs', 'blog', 'about', 'contact'], true);
 ?>
 <?php if ($impersonId): ?>
 <div class="impersonation-banner">
@@ -523,12 +568,6 @@ foreach ($subscriptionItems as $subItem) {
                 <?php if ($faqEnabled): ?>
                     <a href="<?= site_url('pages/faq') ?>" class="<?= (isset($page) && $page === 'faq') ? 'active' : '' ?>">FAQ</a>
                 <?php endif; ?>
-                <?php if ($aboutEnabled): ?>
-                    <a href="<?= site_url('pages/about') ?>" class="<?= (isset($page) && $page === 'about') ? 'active' : '' ?>">About</a>
-                <?php endif; ?>
-                <?php if ($contactEnabled): ?>
-                    <a href="<?= site_url('pages/contact') ?>" class="<?= (isset($page) && $page === 'contact') ? 'active' : '' ?>">Contact</a>
-                <?php endif; ?>
             <?php endif ?>
             <?php if (! empty($subscriptionCategories)): ?>
                 <div class="mega-menu-trigger">
@@ -560,6 +599,36 @@ foreach ($subscriptionItems as $subItem) {
                                     </div>
                                 </div>
                             <?php $subCatIndex++; endforeach ?>
+                        </div>
+                    </div>
+                </div>
+            <?php endif ?>
+            <?php if (! empty($morePageItems)): ?>
+                <div class="mega-menu-trigger">
+                    <a href="#" class="<?= $morePageActive ? 'active' : '' ?>" onclick="return false;">
+                        More Pages <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i>
+                    </a>
+                    <div class="mega-menu-content sub-mega">
+                        <div class="mega-sidebar">
+                            <div class="mega-cat-item active" data-target="more-pages-panel">
+                                <i class="fas fa-file-lines"></i>
+                                More Pages
+                            </div>
+                        </div>
+                        <div class="mega-main-container" style="flex: 1;">
+                            <div class="mega-main active" id="more-pages-panel">
+                                <h4 style="color: var(--primary); margin-bottom: 1.5rem; border-bottom: 2px solid rgba(var(--primary-rgb), 0.2); padding-bottom: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px;">
+                                    <i class="fas fa-file-lines me-2"></i> More Pages
+                                </h4>
+                                <div class="mega-links" style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 15px;">
+                                    <?php foreach ($morePageItems as $mpItem): ?>
+                                        <a href="<?= $h($mpItem['url']) ?>" style="display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 12px 5px; border-radius: 12px; background: rgba(255,255,255,0.03); transition: all 0.3s; border: 1px solid rgba(255,255,255,0.05); height: 100%;">
+                                            <i class="<?= $h($mpItem['icon']) ?>" style="font-size: 1.2rem; color: var(--primary);"></i>
+                                            <span style="font-size: 0.75rem; font-weight: 600; line-height: 1.2;"><?= $h($mpItem['title']) ?></span>
+                                        </a>
+                                    <?php endforeach ?>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -730,12 +799,6 @@ document.addEventListener('DOMContentLoaded', () => {
             <?php if ($faqEnabled): ?>
                 <a href="<?= site_url('pages/faq') ?>"><i class="fas fa-circle-question" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>FAQ</a>
             <?php endif; ?>
-            <?php if ($aboutEnabled): ?>
-                <a href="<?= site_url('pages/about') ?>"><i class="fas fa-info-circle" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>About</a>
-            <?php endif; ?>
-            <?php if ($contactEnabled): ?>
-                <a href="<?= site_url('pages/contact') ?>"><i class="fas fa-envelope" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>Contact</a>
-            <?php endif; ?>
         <?php endif ?>
         <?php if (! empty($subscriptionCategories)): ?>
             <div class="mobile-dropdown">
@@ -751,6 +814,20 @@ document.addEventListener('DOMContentLoaded', () => {
                             <?php endforeach ?>
                         </div>
                     <?php endforeach ?>
+                </div>
+            </div>
+        <?php endif ?>
+        <?php if (! empty($morePageItems)): ?>
+            <div class="mobile-dropdown">
+                <button class="mobile-dropdown-toggle">
+                    <span><i class="fas fa-file-lines" style="margin-right: 12px; width: 20px; color: var(--primary);"></i>More Pages</span> <i class="fas fa-chevron-down"></i>
+                </button>
+                <div class="mobile-dropdown-menu">
+                    <div class="mobile-sub-cat-group">
+                        <?php foreach ($morePageItems as $mpItem): ?>
+                            <a href="<?= $h($mpItem['url']) ?>" class="mobile-sub-link"><i class="<?= $h($mpItem['icon']) ?>"></i> <?= $h($mpItem['title']) ?></a>
+                        <?php endforeach ?>
+                    </div>
                 </div>
             </div>
         <?php endif ?>
