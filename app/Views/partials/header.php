@@ -304,13 +304,13 @@ $morePageActive = isset($page) && in_array($page, ['blogs', 'blog', 'about', 'co
             <div class="top-right d-flex align-items-center gap-3">
                 <div class="top-social d-flex gap-3 me-3 border-end pe-3 border-white-10">
                     <?php if ($fb = setting('top_bar_fb')): ?>
-                        <a href="<?= $h($fb) ?>" target="_blank" rel="noopener"><i class="fab fa-facebook-f"></i></a>
+                        <a href="<?= $h($fb) ?>" target="_blank" rel="noopener" aria-label="Facebook"><i class="fab fa-facebook-f" aria-hidden="true"></i></a>
                     <?php endif ?>
                     <?php if ($ig = setting('top_bar_ig')): ?>
-                        <a href="<?= $h($ig) ?>" target="_blank" rel="noopener"><i class="fab fa-instagram"></i></a>
+                        <a href="<?= $h($ig) ?>" target="_blank" rel="noopener" aria-label="Instagram"><i class="fab fa-instagram" aria-hidden="true"></i></a>
                     <?php endif ?>
                     <?php if ($wa = setting('top_bar_wa')): ?>
-                        <a href="https://wa.me/<?= $h(preg_replace('/[^0-9]/', '', (string) $wa)) ?>" target="_blank" rel="noopener"><i class="fab fa-whatsapp"></i></a>
+                        <a href="https://wa.me/<?= $h(preg_replace('/[^0-9]/', '', (string) $wa)) ?>" target="_blank" rel="noopener" aria-label="WhatsApp"><i class="fab fa-whatsapp" aria-hidden="true"></i></a>
                     <?php endif ?>
                 </div>
                 <div class="top-actions d-flex align-items-center gap-2">
