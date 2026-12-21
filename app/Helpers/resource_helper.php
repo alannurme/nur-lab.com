@@ -13,7 +13,7 @@ if (! function_exists('resource_ensure_schema')) {
         }
         $done = true;
 
-        if (function_exists('site_schema_checked') && site_schema_checked('resources_v1')) {
+        if (function_exists('site_schema_checked') && site_schema_checked('resources_v2')) {
             return;
         }
 
@@ -39,6 +39,11 @@ if (! function_exists('resource_ensure_schema')) {
                 . 'version VARCHAR(40) NOT NULL DEFAULT \'1.0.0\', '
                 . 'tags VARCHAR(500) NULL, '
                 . 'features TEXT NULL, '
+                . 'meta_title VARCHAR(255) NULL, '
+                . 'meta_description VARCHAR(500) NULL, '
+                . 'meta_keywords VARCHAR(500) NULL, '
+                . 'meta_robots VARCHAR(100) NULL, '
+                . 'og_image VARCHAR(500) NULL, '
                 . 'status ENUM(\'active\',\'inactive\') NOT NULL DEFAULT \'active\', '
                 . 'display_order INT NOT NULL DEFAULT 0, '
                 . 'created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, '
@@ -55,9 +60,35 @@ if (! function_exists('resource_ensure_schema')) {
                 if ($hasResourceUrl === []) {
                     $db->query('ALTER TABLE resources ADD COLUMN resource_url VARCHAR(1000) NULL AFTER demo_url');
                 }
+                foreach ([
+                    'meta_title'       => 'VARCHAR(255) NULL AFTER features',
+                    'meta_description' => 'VARCHAR(500) NULL AFTER meta_title',
+                    'meta_keywords'    => 'VARCHAR(500) NULL AFTER meta_description',
+                    'meta_robots'      => 'VARCHAR(100) NULL AFTER meta_keywords',
+                    'og_image'         => 'VARCHAR(500) NULL AFTER meta_robots',
+                ] as $seoCol => $seoDef) {
+                    $hasCol = $db->query("SHOW COLUMNS FROM resources LIKE '" . $seoCol . "'")->getResultArray();
+                    if ($hasCol === []) {
+                        $db->query("ALTER TABLE resources ADD COLUMN {$seoCol} {$seoDef}");
+                    }
+                }
             } catch (\Throwable $e) {
                 log_message('error', 'Resource schema migration failed: ' . $e->getMessage());
             }
+
+            $db->query(
+                'CREATE TABLE IF NOT EXISTS resource_categories ('
+                . 'id INT UNSIGNED NOT NULL AUTO_INCREMENT, '
+                . 'name VARCHAR(120) NOT NULL, '
+                . 'slug VARCHAR(140) NOT NULL, '
+                . 'icon VARCHAR(80) NULL DEFAULT \'fas fa-folder\', '
+                . 'display_order INT NOT NULL DEFAULT 0, '
+                . 'is_active TINYINT(1) NOT NULL DEFAULT 1, '
+                . 'created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, '
+                . 'PRIMARY KEY (id), '
+                . 'UNIQUE KEY uniq_resource_cat_slug (slug)'
+                . ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
+            );
 
             $db->query(
                 'CREATE TABLE IF NOT EXISTS resource_orders ('
@@ -133,7 +164,7 @@ if (! function_exists('resource_ensure_schema')) {
             );
 
             if (function_exists('site_schema_mark_checked')) {
-                site_schema_mark_checked('resources_v1');
+                site_schema_mark_checked('resources_v2');
             }
         } catch (\Throwable $e) {
             log_message('error', 'Resource schema check failed: ' . $e->getMessage());
@@ -258,12 +289,48 @@ if (! function_exists('resource_all')) {
     }
 }
 
+if (! function_exists('resource_category_rows')) {
+    function resource_category_rows(bool $onlyActive = false): array
+    {
+        resource_ensure_schema();
+        try {
+            $builder = db_connect()->table('resource_categories');
+            if ($onlyActive) {
+                $builder->where('is_active', 1);
+            }
+            $rows = $builder->orderBy('display_order', 'ASC')->orderBy('name', 'ASC')->get()->getResultArray();
+
+            return is_array($rows) ? $rows : [];
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+}
+
 if (! function_exists('resource_categories')) {
     function resource_categories(): array
     {
         resource_ensure_schema();
         try {
             $loader = static function (): array {
+                $cats = [];
+                try {
+                    $managed = db_connect()->table('resource_categories')
+                        ->select('name')
+                        ->where('is_active', 1)
+                        ->orderBy('display_order', 'ASC')
+                        ->orderBy('name', 'ASC')
+                        ->get()
+                        ->getResultArray();
+                    foreach ($managed as $row) {
+                        $cat = trim((string) ($row['name'] ?? ''));
+                        if ($cat !== '' && ! in_array($cat, $cats, true)) {
+                            $cats[] = $cat;
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    // ignore
+                }
                 try {
                     $rows = db_connect()->table('resources')
                         ->select('category')
@@ -272,19 +339,17 @@ if (! function_exists('resource_categories')) {
                         ->orderBy('category', 'ASC')
                         ->get()
                         ->getResultArray();
-
-                    $cats = [];
                     foreach ($rows as $row) {
                         $cat = trim((string) ($row['category'] ?? ''));
-                        if ($cat !== '') {
+                        if ($cat !== '' && ! in_array($cat, $cats, true)) {
                             $cats[] = $cat;
                         }
                     }
-
-                    return $cats;
                 } catch (\Throwable $e) {
-                    return [];
+                    // ignore
                 }
+
+                return $cats;
             };
 
             $cats = function_exists('site_cache_remember')
@@ -294,6 +359,89 @@ if (! function_exists('resource_categories')) {
             return is_array($cats) ? $cats : [];
         } catch (\Throwable $e) {
             return [];
+        }
+    }
+}
+
+if (! function_exists('resource_sync_sitemap_xml')) {
+    /**
+     * Rebuild public/sitemap.xml so all active services, tools, blogs, pages and resources are listed.
+     */
+    function resource_sync_sitemap_xml(): bool
+    {
+        try {
+            $base = rtrim(site_url('/'), '/');
+            $urls = [];
+            $add  = static function (string $loc, string $lastmod = '', string $freq = 'weekly', string $prio = '0.8') use (&$urls): void {
+                $loc = trim($loc);
+                if ($loc === '' || isset($urls[$loc])) {
+                    return;
+                }
+                $d = $lastmod !== '' ? substr($lastmod, 0, 10) : date('Y-m-d');
+                if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
+                    $d = date('Y-m-d');
+                }
+                $urls[$loc] = ['loc' => $loc, 'lastmod' => $d, 'changefreq' => $freq, 'priority' => $prio];
+            };
+
+            $add($base . '/', date('Y-m-d'), 'daily', '1.0');
+            foreach (['services', 'resources', 'saas-service', 'sms-subscription', 'pages/about', 'pages/blogs', 'pages/pricing', 'pages/team', 'pages/tools', 'pages/contact'] as $p) {
+                $add($base . '/' . $p, date('Y-m-d'), 'weekly', '0.8');
+            }
+
+            $db = db_connect();
+            try {
+                foreach ($db->table('services')->select('id, slug, updated_at')->where('status', 'active')->get()->getResultArray() as $s) {
+                    $add($base . '/service/' . ($s['slug'] ?: $s['id']), (string) ($s['updated_at'] ?? ''), 'weekly', '0.8');
+                }
+            } catch (\Throwable $e) {
+            }
+            try {
+                foreach ($db->table('resources')->select('id, slug, updated_at')->where('status', 'active')->get()->getResultArray() as $r) {
+                    $add($base . '/resource/' . ($r['slug'] ?: $r['id']), (string) ($r['updated_at'] ?? ''), 'weekly', '0.8');
+                }
+            } catch (\Throwable $e) {
+            }
+            try {
+                foreach ($db->table('tools')->select('id, slug, external_url, updated_at')->where('status', 'active')->get()->getResultArray() as $t) {
+                    if (empty($t['external_url'])) {
+                        $add($base . '/pages/tool/' . ($t['slug'] ?: $t['id']), (string) ($t['updated_at'] ?? ''), 'weekly', '0.7');
+                    }
+                }
+            } catch (\Throwable $e) {
+            }
+            try {
+                foreach ($db->table('blog_posts')->select('slug, updated_at')->where('status', 'published')->get()->getResultArray() as $b) {
+                    if (! empty($b['slug'])) {
+                        $add($base . '/pages/blog/' . $b['slug'], (string) ($b['updated_at'] ?? ''), 'monthly', '0.7');
+                    }
+                }
+            } catch (\Throwable $e) {
+            }
+            try {
+                foreach ($db->table('dynamic_pages')->select('slug, updated_at')->where('status', 'Published')->get()->getResultArray() as $dp) {
+                    if (! empty($dp['slug'])) {
+                        $add($base . '/pages/page/' . $dp['slug'], (string) ($dp['updated_at'] ?? ''), 'monthly', '0.6');
+                    }
+                }
+            } catch (\Throwable $e) {
+            }
+
+            $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+            $xml .= "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
+            foreach ($urls as $u) {
+                $xml .= "  <url>\n";
+                $xml .= '    <loc>' . htmlspecialchars($u['loc'], ENT_XML1 | ENT_QUOTES, 'UTF-8') . "</loc>\n";
+                $xml .= '    <lastmod>' . $u['lastmod'] . "</lastmod>\n";
+                $xml .= '    <changefreq>' . $u['changefreq'] . "</changefreq>\n";
+                $xml .= '    <priority>' . $u['priority'] . "</priority>\n";
+                $xml .= "  </url>\n";
+            }
+            $xml .= "</urlset>\n";
+
+            return @file_put_contents(rtrim(FCPATH, '/\\') . DIRECTORY_SEPARATOR . 'sitemap.xml', $xml) !== false;
+        } catch (\Throwable $e) {
+            return false;
         }
     }
 }

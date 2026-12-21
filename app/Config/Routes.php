@@ -73,6 +73,7 @@ $routes->group('pages', static function (RouteCollection $routes) {
 
 $routes->match(['GET', 'POST'], 'api/gemini_proxy.php', 'Api\\GeminiProxyController::index');
 $routes->match(['GET', 'POST'], 'api/logout.php', 'Api\\LogoutController::index');
+$routes->get('sitemap.xml', 'Pages::sitemapXml');
 $routes->get('sitemap.php', 'Pages::sitemap');
 $routes->get('sitemap', 'Pages::sitemap');
 $routes->get('ads.txt', 'AdsTxt::index');
@@ -149,6 +150,8 @@ $routes->group('admin', static function (RouteCollection $routes) {
         $routes->post('orders/(:num)/delete', 'Admin\\OrderController::delete/$1');
         $routes->get('resources', 'Admin\\ResourceController::index');
         $routes->match(['GET', 'POST'], 'resources/create', 'Admin\\ResourceController::create');
+        $routes->match(['GET', 'POST'], 'resources/categories', 'Admin\\ResourceController::categories');
+        $routes->post('resources/categories/delete/(:num)', 'Admin\\ResourceController::categoryDelete/$1');
         $routes->get('resources/orders', 'Admin\\ResourceController::orders');
         $routes->get('resources/orders/(:num)', 'Admin\\ResourceController::orderShow/$1');
         $routes->post('resources/orders/(:num)/status', 'Admin\\ResourceController::orderStatus/$1');

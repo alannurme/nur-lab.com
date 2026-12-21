@@ -125,6 +125,11 @@ class ResourceController extends BaseController
             'version'           => '1.0.0',
             'tags'              => '',
             'features'          => '',
+            'meta_title'        => '',
+            'meta_description'  => '',
+            'meta_keywords'     => '',
+            'meta_robots'       => '',
+            'og_image'          => '',
             'status'            => 'active',
             'display_order'     => 0,
         ];
@@ -227,6 +232,11 @@ class ResourceController extends BaseController
             'version'           => trim((string) $this->request->getPost('version')),
             'tags'              => trim((string) $this->request->getPost('tags')),
             'features'          => $featuresText,
+            'meta_title'        => trim((string) $this->request->getPost('meta_title')),
+            'meta_description'  => trim((string) $this->request->getPost('meta_description')),
+            'meta_keywords'     => trim((string) $this->request->getPost('meta_keywords')),
+            'meta_robots'       => trim((string) $this->request->getPost('meta_robots')),
+            'og_image'          => trim((string) $this->request->getPost('og_image')),
             'status'            => strtolower(trim((string) $this->request->getPost('status'))) === 'inactive' ? 'inactive' : 'active',
             'display_order'     => (int) $this->request->getPost('display_order'),
         ];
@@ -401,6 +411,11 @@ class ResourceController extends BaseController
             'version'           => $old['version'],
             'tags'              => $old['tags'] !== '' ? mb_substr($old['tags'], 0, 500) : null,
             'features'          => $featuresJson,
+            'meta_title'        => $old['meta_title'] !== '' ? mb_substr($old['meta_title'], 0, 255) : null,
+            'meta_description'  => $old['meta_description'] !== '' ? mb_substr($old['meta_description'], 0, 500) : null,
+            'meta_keywords'     => $old['meta_keywords'] !== '' ? mb_substr($old['meta_keywords'], 0, 500) : null,
+            'meta_robots'       => $old['meta_robots'] !== '' ? mb_substr($old['meta_robots'], 0, 100) : null,
+            'og_image'          => $old['og_image'] !== '' ? mb_substr($old['og_image'], 0, 500) : null,
             'status'            => $old['status'],
             'display_order'     => (int) $old['display_order'],
             'updated_at'        => $now,
@@ -419,6 +434,9 @@ class ResourceController extends BaseController
 
         if (function_exists('site_cache_bump')) {
             site_cache_bump();
+        }
+        if (function_exists('resource_sync_sitemap_xml')) {
+            resource_sync_sitemap_xml();
         }
 
         if ($isEdit) {
@@ -572,6 +590,9 @@ class ResourceController extends BaseController
         if (function_exists('site_cache_bump')) {
             site_cache_bump();
         }
+        if (function_exists('resource_sync_sitemap_xml')) {
+            resource_sync_sitemap_xml();
+        }
         session()->setFlashdata('resource_msg', 'Resource "' . $resource['title'] . '" is now ' . $newStatus . '.');
 
         return redirect()->to(site_url('admin/resources'));
@@ -596,6 +617,9 @@ class ResourceController extends BaseController
         ]);
         if (function_exists('site_cache_bump')) {
             site_cache_bump();
+        }
+        if (function_exists('resource_sync_sitemap_xml')) {
+            resource_sync_sitemap_xml();
         }
         session()->setFlashdata('resource_msg', 'Display order for "' . $resource['title'] . '" set to ' . $displayOrder . '.');
 
@@ -1091,5 +1115,91 @@ class ResourceController extends BaseController
         return $this->renderAdmin('Resource License API Docs', 'admin/resources/api_docs', [
             'baseUrl' => rtrim(site_url('api/license'), '/'),
         ]);
+    }
+
+    public function categories()
+    {
+        helper('resource');
+        resource_ensure_schema();
+        $db = db_connect();
+
+        if ($this->request->getMethod() === 'POST') {
+            $id    = (int) $this->request->getPost('id');
+            $name  = mb_substr(trim((string) $this->request->getPost('name')), 0, 120);
+            $icon  = mb_substr(trim((string) $this->request->getPost('icon')), 0, 80) ?: 'fas fa-folder';
+            $order = (int) $this->request->getPost('display_order');
+            $active = $this->request->getPost('is_active') ? 1 : 0;
+
+            if ($name === '') {
+                session()->setFlashdata('resource_error', 'Category name is required.');
+            } else {
+                $slug = strtolower(trim((string) preg_replace('/[^a-z0-9]+/i', '-', $name), '-'));
+                if ($slug === '') {
+                    $slug = 'cat-' . time();
+                }
+                $data = [
+                    'name'          => $name,
+                    'slug'          => $slug,
+                    'icon'          => $icon,
+                    'display_order' => $order,
+                    'is_active'     => $active,
+                ];
+                try {
+                    if ($id > 0) {
+                        $db->table('resource_categories')->where('id', $id)->update($data);
+                        session()->setFlashdata('resource_msg', 'Category "' . $name . '" updated.');
+                    } else {
+                        $data['created_at'] = date('Y-m-d H:i:s');
+                        $db->table('resource_categories')->insert($data);
+                        session()->setFlashdata('resource_msg', 'Category "' . $name . '" created.');
+                    }
+                    if (function_exists('site_cache_bump')) {
+                        site_cache_bump();
+                    }
+                } catch (\Throwable $e) {
+                    session()->setFlashdata('resource_error', 'Could not save category: ' . $e->getMessage());
+                }
+            }
+
+            return redirect()->to(site_url('admin/resources/categories'));
+        }
+
+        $editId   = (int) ($this->request->getGet('edit') ?? 0);
+        $editRow  = null;
+        $cats     = resource_category_rows(false);
+        if ($editId > 0) {
+            foreach ($cats as $c) {
+                if ((int) ($c['id'] ?? 0) === $editId) {
+                    $editRow = $c;
+                    break;
+                }
+            }
+        }
+
+        return $this->renderAdmin('Resource Categories', 'admin/resources/categories', [
+            'categories' => $cats,
+            'editCat'    => $editRow,
+            'message'    => (string) session()->getFlashdata('resource_msg'),
+            'error'      => (string) session()->getFlashdata('resource_error'),
+        ]);
+    }
+
+    public function categoryDelete(int $id)
+    {
+        helper('resource');
+        resource_ensure_schema();
+        $db = db_connect();
+        $row = $db->table('resource_categories')->where('id', $id)->get()->getRowArray();
+        if (! $row) {
+            session()->setFlashdata('resource_error', 'Category not found.');
+        } else {
+            $db->table('resource_categories')->where('id', $id)->delete();
+            if (function_exists('site_cache_bump')) {
+                site_cache_bump();
+            }
+            session()->setFlashdata('resource_msg', 'Category "' . $row['name'] . '" deleted.');
+        }
+
+        return redirect()->to(site_url('admin/resources/categories'));
     }
 }

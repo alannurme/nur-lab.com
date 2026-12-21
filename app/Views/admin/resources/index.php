@@ -35,6 +35,7 @@ $tabs = [
             <p class="ao-subtitle">Add and manage CodeCanyon-style digital resources, pricing, licensing and buyer license keys.</p>
         </div>
         <div class="ao-actions">
+            <a href="<?= $h(site_url('admin/resources/categories')) ?>" class="ao-btn ghost"><i class="fas fa-folder"></i> Categories</a>
             <a href="<?= $h(site_url('admin/resources/api-docs')) ?>" class="ao-btn ghost"><i class="fas fa-book"></i> API Docs</a>
             <a href="<?= $h(site_url('admin/resources/orders')) ?>" class="ao-btn ghost"><i class="fas fa-cart-shopping"></i> Resource Orders</a>
             <a href="<?= $h(site_url('admin/resources/licenses')) ?>" class="ao-btn ghost"><i class="fas fa-key"></i> Licenses</a>

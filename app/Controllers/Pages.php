@@ -301,9 +301,15 @@ class Pages extends BaseController
             $grouped[$cat][] = $resource;
         }
 
+        $seo = [
+            'title'       => 'Resources - ' . setting('site_name', 'NUR LAB'),
+            'description' => 'Browse ready-to-use digital resources, scripts, templates and software from ' . setting('site_name', 'NUR LAB') . '.',
+            'canonical'   => site_url('resources'),
+        ];
+
         return $this->render('resources', 'Resources', view('pages/resources', [
             'groupedResources' => $grouped,
-        ]), 'services.css');
+        ]), 'services.css', $seo);
     }
 
     public function smsSubscription(): string
@@ -380,6 +386,60 @@ class Pages extends BaseController
             }
         }
 
+        $resTitle     = trim((string) ($resource['title'] ?? ''));
+        $metaTitle    = trim((string) ($resource['meta_title'] ?? ''));
+        $metaDesc     = trim((string) ($resource['meta_description'] ?? ''));
+        $metaKeywords = trim((string) ($resource['meta_keywords'] ?? ''));
+        $metaRobots   = trim((string) ($resource['meta_robots'] ?? ''));
+        $ogImageRaw   = trim((string) ($resource['og_image'] ?? ''));
+        if ($ogImageRaw === '') {
+            $ogImageRaw = trim((string) ($resource['image'] ?? ''));
+        }
+        if ($metaDesc === '') {
+            $fallbackDesc = trim((string) ($resource['short_description'] ?? ''));
+            if ($fallbackDesc === '') {
+                $fallbackDesc = trim((string) preg_replace('/\s+/', ' ', strip_tags((string) ($resource['description'] ?? ''))));
+            }
+            $metaDesc = mb_substr($fallbackDesc, 0, 160);
+        }
+        if ($metaKeywords === '' && ! empty($resource['tags'])) {
+            $metaKeywords = trim((string) $resource['tags']);
+        }
+        $canonicalUrl = site_url('resource/' . ($resource['slug'] ?: $resource['id']));
+        $ogImageUrl   = $ogImageRaw !== '' ? media_url($ogImageRaw) : '';
+        if ($ogImageUrl !== '' && str_starts_with($ogImageUrl, '/') && ! str_starts_with($ogImageUrl, '//')) {
+            $ogImageUrl = rtrim(base_url(), '/') . $ogImageUrl;
+        }
+        $seoSchema = [
+            '@context'    => 'https://schema.org',
+            '@type'       => 'Product',
+            'name'        => $resTitle,
+            'description' => $metaDesc,
+            'url'         => $canonicalUrl,
+            'category'    => (string) ($resource['category'] ?? 'General'),
+            'offers'      => [
+                '@type'         => 'Offer',
+                'price'         => (float) ($resource['price'] ?? 0),
+                'priceCurrency' => 'BDT',
+                'availability'  => 'https://schema.org/InStock',
+                'url'           => $canonicalUrl,
+            ],
+        ];
+        if ($ogImageUrl !== '') {
+            $seoSchema['image'] = $ogImageUrl;
+        }
+        $seo = [
+            'title'          => $metaTitle,
+            'description'    => $metaDesc,
+            'keywords'       => $metaKeywords,
+            'robots'         => $metaRobots,
+            'canonical'      => $canonicalUrl,
+            'og_title'       => $metaTitle !== '' ? $metaTitle : $resTitle,
+            'og_description' => $metaDesc,
+            'og_image'       => $ogImageUrl,
+            'json_ld'        => $seoSchema,
+        ];
+
         return $this->render('resources', (string) $resource['title'], view('pages/resource_detail', [
             'resource'     => $resource,
             'error_msg'    => $errorMsg,
@@ -387,7 +447,7 @@ class Pages extends BaseController
             'is_logged_in' => $currentUser !== null,
             'purchased'    => $purchased,
             'download_url' => $downloadUrl,
-        ]), 'services.css');
+        ]), 'services.css', $seo);
     }
 
     public function tools(): string
@@ -637,9 +697,12 @@ class Pages extends BaseController
 
     public function sitemap(): string
     {
+        helper('resource');
+        resource_ensure_schema();
         $services     = (new ServiceModel())->active(200);
         $tools        = (new ToolModel())->active(200);
         $blogs        = (new BlogModel())->allWithCategory();
+        $resources    = resource_all(true, 500);
         $dynamicPages = db_connect()->table('dynamic_pages')->where('status', 'Published')->get()->getResultArray();
         $sitePages    = array_values(array_filter(site_pages_all(), static fn ($p) => ($p['status'] ?? '') === 'enabled'));
 
@@ -647,9 +710,71 @@ class Pages extends BaseController
             'services'     => $services,
             'tools'        => $tools,
             'blogs'        => $blogs,
+            'resources'    => $resources,
             'dynamicPages' => $dynamicPages,
             'sitePages'    => $sitePages,
         ]));
+    }
+
+    public function sitemapXml()
+    {
+        helper('resource');
+        resource_ensure_schema();
+        $base = rtrim(site_url('/'), '/');
+        $urls = [];
+        $add  = static function (string $loc, string $lastmod = '', string $freq = 'weekly', string $prio = '0.8') use (&$urls): void {
+            if ($loc === '' || isset($urls[$loc])) {
+                return;
+            }
+            $d = $lastmod !== '' ? substr($lastmod, 0, 10) : date('Y-m-d');
+            if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) {
+                $d = date('Y-m-d');
+            }
+            $urls[$loc] = ['loc' => $loc, 'lastmod' => $d, 'changefreq' => $freq, 'priority' => $prio];
+        };
+
+        $add($base . '/', date('Y-m-d'), 'daily', '1.0');
+        foreach (['services', 'resources', 'saas-service', 'sms-subscription', 'pages/about', 'pages/blogs', 'pages/pricing', 'pages/team', 'pages/tools', 'pages/contact'] as $p) {
+            $add($base . '/' . $p, date('Y-m-d'), 'weekly', '0.8');
+        }
+        foreach ((new ServiceModel())->active(200) as $s) {
+            $add($base . '/service/' . ($s['slug'] ?: $s['id']), (string) ($s['updated_at'] ?? ''), 'weekly', '0.8');
+        }
+        foreach (resource_all(true, 500) as $r) {
+            $add($base . '/resource/' . ($r['slug'] ?: $r['id']), (string) ($r['updated_at'] ?? ''), 'weekly', '0.8');
+        }
+        foreach ((new ToolModel())->active(200) as $t) {
+            if (empty($t['external_url'])) {
+                $add($base . '/pages/tool/' . ($t['slug'] ?: $t['id']), (string) ($t['updated_at'] ?? ''), 'weekly', '0.7');
+            }
+        }
+        foreach ((new BlogModel())->allWithCategory() as $b) {
+            if (! empty($b['slug'])) {
+                $add($base . '/pages/blog/' . $b['slug'], (string) ($b['updated_at'] ?? ''), 'monthly', '0.7');
+            }
+        }
+        try {
+            foreach (db_connect()->table('dynamic_pages')->where('status', 'Published')->get()->getResultArray() as $dp) {
+                if (! empty($dp['slug'])) {
+                    $add($base . '/pages/page/' . $dp['slug'], (string) ($dp['updated_at'] ?? ''), 'monthly', '0.6');
+                }
+            }
+        } catch (\Throwable $e) {
+        }
+
+        $xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+        $xml .= "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n";
+        foreach ($urls as $u) {
+            $xml .= "  <url>\n";
+            $xml .= '    <loc>' . htmlspecialchars($u['loc'], ENT_XML1 | ENT_QUOTES, 'UTF-8') . "</loc>\n";
+            $xml .= '    <lastmod>' . $u['lastmod'] . "</lastmod>\n";
+            $xml .= '    <changefreq>' . $u['changefreq'] . "</changefreq>\n";
+            $xml .= '    <priority>' . $u['priority'] . "</priority>\n";
+            $xml .= "  </url>\n";
+        }
+        $xml .= "</urlset>\n";
+
+        return $this->response->setContentType('application/xml')->setBody($xml);
     }
 
     public function dynamic(string $slug): string

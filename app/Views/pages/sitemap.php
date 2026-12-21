@@ -33,6 +33,7 @@ foreach ($sitePages as $sp) {
                     <li><a href="<?= site_url('pages/about') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> <?= esc((string) $sitePageMap['about']['title']) ?></a></li>
                     <?php endif; ?>
                     <li><a href="<?= site_url('services') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Services</a></li>
+                    <li><a href="<?= site_url('resources') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Resources</a></li>
                     <li><a href="<?= site_url('pages/blogs') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Blogs &amp; Insights</a></li>
                     <li><a href="<?= site_url('pages/pricing') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Pricing Plans</a></li>
                     <li><a href="<?= site_url('pages/team') ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-angle-right me-2 text-primary"></i> Our Team</a></li>
@@ -77,6 +78,9 @@ foreach ($sitePages as $sp) {
                     <?php else: ?>
                     <?php foreach ($tools as $row): ?>
                     <li><a href="<?= ! empty($row['external_url']) ? esc($row['external_url'], 'attr') : site_url('pages/tool/' . $row['slug']) ?>" <?= ! empty($row['external_url']) ? 'target="_blank"' : '' ?> style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-screwdriver-wrench me-2 text-primary"></i> [Tool] <?= esc($row['title']) ?></a></li>
+                    <?php endforeach; ?>
+                    <?php foreach (($resources ?? []) as $row): ?>
+                    <li><a href="<?= site_url('resource/' . ($row['slug'] ?: $row['id'])) ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-cubes me-2 text-primary"></i> [Resource] <?= esc($row['title']) ?></a></li>
                     <?php endforeach; ?>
                     <?php foreach ($blogs as $row): ?>
                     <li><a href="<?= site_url('pages/blog/' . $row['slug']) ?>" style="<?= $linkStyle ?>" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'"><i class="fas fa-newspaper me-2 text-primary"></i> [Blog] <?= esc($row['title']) ?></a></li>

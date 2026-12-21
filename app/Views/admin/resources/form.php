@@ -46,13 +46,23 @@ $action = $isEdit ? site_url('admin/resources/edit/' . (int) ($r['id'] ?? 0)) : 
                         <input type="text" name="slug" value="<?= $h($r['slug'] ?? '') ?>" placeholder="auto-generated from title">
                     </div>
                     <div>
-                        <label>Category</label>
-                        <input type="text" name="category" value="<?= $h($r['category'] ?? 'General') ?>" placeholder="e.g. Scripts, Templates, Plugins" list="resourceCategories">
-                        <datalist id="resourceCategories">
-                            <?php foreach (resource_categories() as $cat): ?>
-                            <option value="<?= $h($cat) ?>"></option>
-                            <?php endforeach; ?>
-                        </datalist>
+                        <label style="display:flex; justify-content:space-between; align-items:center;">
+                            <span>Category</span>
+                            <a href="<?= $h(site_url('admin/resources/categories')) ?>" style="font-size:11px; color:#6366f1; text-decoration:none;"><i class="fas fa-folder-plus"></i> Manage Categories</a>
+                        </label>
+                        <?php $catList = resource_categories(); $curCat = (string) ($r['category'] ?? 'General'); ?>
+                        <select name="category">
+                            <?php if ($catList === []): ?>
+                                <option value="General" <?= $curCat === 'General' ? 'selected' : '' ?>>General</option>
+                            <?php else: ?>
+                                <?php if ($curCat !== '' && ! in_array($curCat, $catList, true)): ?>
+                                    <option value="<?= $h($curCat) ?>" selected><?= $h($curCat) ?></option>
+                                <?php endif; ?>
+                                <?php foreach ($catList as $cat): ?>
+                                    <option value="<?= $h($cat) ?>" <?= $curCat === $cat ? 'selected' : '' ?>><?= $h($cat) ?></option>
+                                <?php endforeach; ?>
+                            <?php endif; ?>
+                        </select>
                     </div>
                 </div>
                 <div>
@@ -209,6 +219,42 @@ $action = $isEdit ? site_url('admin/resources/edit/' . (int) ($r['id'] ?? 0)) : 
                         <option value="active" <?= ($r['status'] ?? 'active') === 'active' ? 'selected' : '' ?>>Active (visible on site)</option>
                         <option value="inactive" <?= ($r['status'] ?? 'active') === 'inactive' ? 'selected' : '' ?>>Inactive (hidden)</option>
                     </select>
+                </div>
+            </div>
+        </div>
+
+        <div class="ao-card" style="margin-top:20px;">
+            <div class="ao-card-head">
+                <h2><i class="fas fa-magnifying-glass-chart" style="color:#10b981;"></i> SEO Settings</h2>
+            </div>
+            <div style="padding: 0 20px 20px; display:flex; flex-direction:column; gap:14px;">
+                <div>
+                    <label>Meta Title</label>
+                    <input type="text" name="meta_title" value="<?= $h($r['meta_title'] ?? '') ?>" maxlength="255" placeholder="Custom title shown in Google search (leave blank to use Resource Title)">
+                </div>
+                <div>
+                    <label>Meta Description</label>
+                    <textarea name="meta_description" rows="2" maxlength="500" placeholder="Short SEO summary (recommended 120–160 characters). Leave blank to auto-use Short Description."><?= $h($r['meta_description'] ?? '') ?></textarea>
+                </div>
+                <div style="display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:12px;">
+                    <div>
+                        <label>Meta Keywords</label>
+                        <input type="text" name="meta_keywords" value="<?= $h($r['meta_keywords'] ?? '') ?>" maxlength="500" placeholder="php script, dashboard, admin panel">
+                    </div>
+                    <div>
+                        <label>Robots Meta</label>
+                        <select name="meta_robots">
+                            <?php $curRobots = (string) ($r['meta_robots'] ?? ''); ?>
+                            <option value="" <?= $curRobots === '' ? 'selected' : '' ?>>Default (index, follow)</option>
+                            <option value="index, follow" <?= $curRobots === 'index, follow' ? 'selected' : '' ?>>index, follow</option>
+                            <option value="noindex, follow" <?= $curRobots === 'noindex, follow' ? 'selected' : '' ?>>noindex, follow</option>
+                            <option value="noindex, nofollow" <?= $curRobots === 'noindex, nofollow' ? 'selected' : '' ?>>noindex, nofollow</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <label>OG Image URL (optional)</label>
+                    <input type="text" name="og_image" value="<?= $h($r['og_image'] ?? '') ?>" maxlength="500" placeholder="https://... (leave blank to use Resource Image)">
                 </div>
             </div>
         </div>
