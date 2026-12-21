@@ -11,7 +11,8 @@
  */
 ?>
 <!-- Swiper bundle CSS & JS -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css">
+<link rel="preload" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css"></noscript>
 <style>
 .heroSwiperV7:not(.swiper-initialized) { overflow: hidden; }
 .heroSwiperV7:not(.swiper-initialized) .swiper-slide:not(:first-child) { display: none; }
