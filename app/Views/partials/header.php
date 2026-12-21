@@ -384,7 +384,7 @@ $morePageActive = isset($page) && in_array($page, ['blogs', 'blog', 'about', 'co
     <div class="container header-container">
         <a href="<?= site_url('/') ?>" class="logo">
             <?php if ($logo = setting('site_logo')): ?>
-                <img src="<?= $h(media_url($logo)) ?>" alt="<?= $h(setting('site_name', 'NUR LAB')) ?>" style="height: 40px; width: auto; object-fit: contain;">
+                <img src="<?= $h(media_url($logo)) ?>" alt="<?= $h(setting('site_name', 'NUR LAB')) ?>" width="140" height="40" decoding="async" style="height: 40px; width: auto; object-fit: contain;">
             <?php else: ?>
                 <h2><?= $h(setting('site_name', 'NUR LAB')) ?></h2>
             <?php endif ?>

@@ -12,6 +12,10 @@
 ?>
 <!-- Swiper bundle CSS & JS -->
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css">
+<style>
+.heroSwiperV7:not(.swiper-initialized) { overflow: hidden; }
+.heroSwiperV7:not(.swiper-initialized) .swiper-slide:not(:first-child) { display: none; }
+</style>
 <script src="https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js" defer></script>
 
 <section class="hero-v7">
@@ -77,8 +81,8 @@
         <div class="v7-controls">
             <div class="v7-pagination"></div>
             <div class="v7-nav-group">
-                <button class="v7-nav-btn v7-prev"><i class="fas fa-chevron-left"></i></button>
-                <button class="v7-nav-btn v7-next"><i class="fas fa-chevron-right"></i></button>
+                <button class="v7-nav-btn v7-prev" type="button" aria-label="Previous slide"><i class="fas fa-chevron-left" aria-hidden="true"></i></button>
+                <button class="v7-nav-btn v7-next" type="button" aria-label="Next slide"><i class="fas fa-chevron-right" aria-hidden="true"></i></button>
             </div>
         </div>
     </div>
@@ -111,22 +115,18 @@
         }
 
         if (!isMobile && typeof gsap !== 'undefined') {
-            let mouseX = 0, mouseY = 0;
+            let ticking = false;
             document.addEventListener('mousemove', (e) => {
-                mouseX = e.clientX;
-                mouseY = e.clientY;
-            });
-
-            let lastTime = 0;
-            gsap.ticker.add(() => {
-                const now = Date.now();
-                if (now - lastTime < 50) return;
-                lastTime = now;
-                const x = (mouseX / window.innerWidth - 0.5) * 30;
-                const y = (mouseY / window.innerHeight - 0.5) * 30;
-                gsap.to('.v7-crystals', { x: x, y: y, duration: 2, ease: 'power2.out' });
-                gsap.to('.v7-aurora-blob', { x: -x * 0.5, y: -y * 0.5, duration: 3, ease: 'power1.out' });
-            });
+                if (ticking) return;
+                ticking = true;
+                requestAnimationFrame(() => {
+                    const x = (e.clientX / window.innerWidth - 0.5) * 30;
+                    const y = (e.clientY / window.innerHeight - 0.5) * 30;
+                    gsap.to('.v7-crystals', { x: x, y: y, duration: 1.6, ease: 'power2.out', overwrite: 'auto' });
+                    gsap.to('.v7-aurora-blob', { x: -x * 0.5, y: -y * 0.5, duration: 2.2, ease: 'power1.out', overwrite: 'auto' });
+                    ticking = false;
+                });
+            }, { passive: true });
         }
     });
     </script>
@@ -208,13 +208,13 @@
             ?>
             <div class="svc-gig-card reveal">
                 <a href="<?= esc($link, 'attr') ?>"<?= $target ?> class="svc-gig-thumb">
-                    <img src="<?= esc($img, 'attr') ?>" alt="<?= esc($service['title'], 'attr') ?>" loading="lazy">
+                    <img src="<?= esc($img, 'attr') ?>" alt="<?= esc($service['title'], 'attr') ?>" width="400" height="250" loading="lazy" decoding="async">
                     <span class="svc-gig-cat-badge"><?= esc($catName) ?></span>
                 </a>
 
                 <div class="svc-gig-body">
                     <div class="svc-gig-seller">
-                        <span class="svc-gig-avatar"><img src="<?= esc(media_url(setting('site_avatar', 'assets/images/site-avatar.png')), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>" loading="lazy"></span>
+                        <span class="svc-gig-avatar"><img src="<?= esc(media_url(setting('site_avatar', 'assets/images/site-avatar.png')), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>" width="24" height="24" loading="lazy" decoding="async"></span>
                         <span class="svc-gig-seller-name"><?= esc(setting('site_name', 'NUR LAB')) ?></span>
                         <span class="svc-gig-level">Pro</span>
                     </div>
@@ -274,13 +274,13 @@
             ?>
             <div class="svc-gig-card reveal">
                 <a href="<?= esc($rLink, 'attr') ?>" class="svc-gig-thumb">
-                    <img src="<?= esc($rImg, 'attr') ?>" alt="<?= esc($resource['title'], 'attr') ?>" loading="lazy">
+                    <img src="<?= esc($rImg, 'attr') ?>" alt="<?= esc($resource['title'], 'attr') ?>" width="400" height="250" loading="lazy" decoding="async">
                     <span class="svc-gig-cat-badge"><?= esc($rCat) ?></span>
                 </a>
 
                 <div class="svc-gig-body">
                     <div class="svc-gig-seller">
-                        <span class="svc-gig-avatar"><img src="<?= esc(media_url(setting('site_avatar', 'assets/images/site-avatar.png')), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>" loading="lazy"></span>
+                        <span class="svc-gig-avatar"><img src="<?= esc(media_url(setting('site_avatar', 'assets/images/site-avatar.png')), 'attr') ?>" alt="<?= esc(setting('site_name', 'NUR LAB'), 'attr') ?>" width="24" height="24" loading="lazy" decoding="async"></span>
                         <span class="svc-gig-seller-name"><?= esc(setting('site_name', 'NUR LAB')) ?></span>
                         <span class="svc-gig-level">Pro</span>
                     </div>
@@ -355,7 +355,7 @@
                         <span class="card-badge-home"><?= esc($saasCat) ?></span>
                         <a href="<?= esc($saasUrl, 'attr') ?>" target="_blank" rel="noopener" class="sw-thumb-link" title="Open <?= esc($saasItem['title'] ?? '', 'attr') ?>">
                             <?php if ($saasImage !== ''): ?>
-                                <img src="<?= esc(media_url($saasImage), 'attr') ?>" alt="<?= esc($saasItem['title'] ?? '', 'attr') ?>" loading="lazy">
+                                <img src="<?= esc(media_url($saasImage), 'attr') ?>" alt="<?= esc($saasItem['title'] ?? '', 'attr') ?>" width="400" height="250" loading="lazy" decoding="async">
                             <?php else: ?>
                                 <span class="sw-thumb-placeholder"><i class="<?= esc($saasIcon, 'attr') ?>"></i></span>
                             <?php endif ?>
@@ -456,6 +456,7 @@
                         <?php if (! empty($member['photo'])): ?>
                             <img src="<?= esc(media_url($member['photo']), 'attr') ?>"
                                  alt="<?= esc($member['name'], 'attr') ?>"
+                                 width="120" height="120" loading="lazy" decoding="async"
                                  style="width: 120px; height: 120px; border-radius: 50%; object-fit: cover; margin-bottom: 1.5rem; border: 3px solid var(--primary); box-shadow: 0 10px 30px rgba(102, 126, 234, 0.2);">
                         <?php else: ?>
                             <div style="width: 120px; height: 120px; border-radius: 50%; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); margin: 0 auto 1.5rem; display: flex; align-items: center; justify-content: center; font-size: 2.5rem; color: white; font-weight: 700; border: 3px solid var(--primary); box-shadow: 0 10px 30px rgba(102, 126, 234, 0.2);">
