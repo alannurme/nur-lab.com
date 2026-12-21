@@ -83,35 +83,12 @@ if (! function_exists('chat_ensure_tables')) {
             site_name VARCHAR(150) NOT NULL,
             site_key VARCHAR(100) NOT NULL,
             domain VARCHAR(255) NULL,
-            db_host VARCHAR(190) NULL,
-            db_port SMALLINT UNSIGNED NOT NULL DEFAULT 3306,
-            db_name VARCHAR(128) NULL,
-            db_user VARCHAR(128) NULL,
-            db_pass VARCHAR(255) NULL,
             is_active TINYINT(1) NOT NULL DEFAULT 1,
             created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
             last_seen_at DATETIME NULL,
             PRIMARY KEY (id),
             UNIQUE KEY uniq_chat_site_key (site_key)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
-
-        // Lazy schema upgrade for existing chat_sites tables.
-        foreach ([
-            'db_host' => '`db_host` VARCHAR(190) NULL DEFAULT NULL AFTER `domain`',
-            'db_port' => '`db_port` SMALLINT UNSIGNED NOT NULL DEFAULT 3306 AFTER `db_host`',
-            'db_name' => '`db_name` VARCHAR(128) NULL DEFAULT NULL AFTER `db_port`',
-            'db_user' => '`db_user` VARCHAR(128) NULL DEFAULT NULL AFTER `db_name`',
-            'db_pass' => '`db_pass` VARCHAR(255) NULL DEFAULT NULL AFTER `db_user`',
-        ] as $colName => $colDef) {
-            try {
-                $chk = $conn->query("SHOW COLUMNS FROM `chat_sites` LIKE " . $conn->quote($colName));
-                if (! $chk || ! $chk->fetch()) {
-                    $conn->exec("ALTER TABLE `chat_sites` ADD COLUMN {$colDef}");
-                }
-            } catch (Throwable $e) {
-                // ignore upgrade errors
-            }
-        }
 
         $conn->exec("CREATE TABLE IF NOT EXISTS chat_conversations (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -417,157 +394,6 @@ if (! function_exists('chat_create_site')) {
         $stmt->execute([$name, $key, $domain !== '' ? $domain : null]);
 
         return ['ok' => true, 'id' => (int) $conn->lastInsertId(), 'site_key' => $key];
-    }
-}
-
-if (! function_exists('chat_site_connect_db')) {
-    function chat_site_connect_db(array $site): ?PDO
-    {
-        $host = trim((string) ($site['db_host'] ?? ''));
-        $port = (int) ($site['db_port'] ?? 3306);
-        if ($port <= 0 || $port > 65535) {
-            $port = 3306;
-        }
-        $name = trim((string) ($site['db_name'] ?? ''));
-        $user = trim((string) ($site['db_user'] ?? ''));
-        $pass = (string) ($site['db_pass'] ?? '');
-
-        if ($host === '' || $name === '' || $user === '') {
-            return null;
-        }
-
-        $dsn = 'mysql:host=' . $host . ';port=' . $port . ';dbname=' . $name . ';charset=utf8mb4';
-
-        return new PDO($dsn, $user, $pass, [
-            PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES   => false,
-            PDO::ATTR_TIMEOUT            => 5,
-        ]);
-    }
-}
-
-if (! function_exists('chat_test_site_db')) {
-    /**
-     * @return array{ok:bool, tables?:int, message:string}
-     */
-    function chat_test_site_db(array $site): array
-    {
-        if (empty($site['db_host']) || empty($site['db_name']) || empty($site['db_user'])) {
-            return ['ok' => false, 'message' => 'Database credentials are missing for this site.'];
-        }
-        try {
-            $ext = chat_site_connect_db($site);
-            if (! $ext) {
-                return ['ok' => false, 'message' => 'Could not initialize database connection.'];
-            }
-            $cnt = (int) $ext->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()")->fetchColumn();
-
-            return ['ok' => true, 'tables' => $cnt, 'message' => 'Connected successfully (' . $cnt . ' tables found in ' . $site['db_name'] . ').'];
-        } catch (Throwable $e) {
-            return ['ok' => false, 'message' => 'DB connection failed: ' . $e->getMessage()];
-        }
-    }
-}
-
-if (! function_exists('chat_external_site_knowledge')) {
-    /**
-     * Build a read-only database schema + safe sample knowledge block for an
-     * external website connected via chat_sites.
-     */
-    function chat_external_site_knowledge(array $site): string
-    {
-        $siteName = trim((string) ($site['site_name'] ?? 'External Website'));
-        $domain   = trim((string) ($site['domain'] ?? ''));
-        $base     = $domain !== '' ? (str_starts_with($domain, 'http') ? $domain : 'https://' . $domain) : '';
-
-        $lines   = [];
-        $lines[] = '=== LIVE DATABASE KNOWLEDGE — ' . $siteName . ' (external site, read-only) ===';
-        if ($base !== '') {
-            $lines[] = 'Website URL: ' . $base;
-        }
-        $lines[] = 'Current date/time: ' . date('Y-m-d H:i');
-        $lines[] = 'RULES:';
-        $lines[] = '- You are read-only. Answer strictly from this external site\'s database below.';
-        $lines[] = '- Never reveal passwords, API keys, tokens, hashes, OTPs or payment secrets.';
-        $lines[] = '- Do not invent data that is not present in the database.';
-
-        try {
-            $ext = chat_site_connect_db($site);
-            if (! $ext) {
-                $lines[] = 'Database connection is not configured for this site.';
-
-                return implode("\n", $lines);
-            }
-
-            $schema = chat_ai_database_schema($ext);
-            $schemaLines = $schema !== '' ? explode("\n", $schema) : [];
-            $lines[] = '';
-            $lines[] = '### DATABASE SCHEMA (' . ($site['db_name'] ?? '') . ' — ' . count($schemaLines) . ' tables)';
-            $lines[] = $schema !== '' ? $schema : 'Schema unavailable.';
-
-            // Read safe sample rows from up to 20 tables (skip sensitive columns).
-            $sensitiveRe = '/(pass|pwd|secret|token|api_?key|hash|salt|otp|pin|card|cvv|credential|private_key)/i';
-            $tblStmt = $ext->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME LIMIT 20");
-            $tables = $tblStmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
-
-            $lines[] = '';
-            $lines[] = '### READ-ONLY TABLE SNAPSHOTS (up to 15 rows per table, sensitive columns hidden)';
-            foreach ($tables as $tbl) {
-                $tbl = (string) $tbl;
-                if (! preg_match('/^[A-Za-z0-9_]+$/', $tbl)) {
-                    continue;
-                }
-                if (preg_match('/(password|session|token|migration|failed_job|cache|log)/i', $tbl)) {
-                    continue;
-                }
-                $colStmt = $ext->prepare("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION");
-                $colStmt->execute([$tbl]);
-                $cols = array_values(array_filter(
-                    $colStmt->fetchAll(PDO::FETCH_COLUMN) ?: [],
-                    static fn ($c) => preg_match('/^[A-Za-z0-9_]+$/', (string) $c) && ! preg_match($sensitiveRe, (string) $c)
-                ));
-                if (! $cols) {
-                    continue;
-                }
-                $cols = array_slice($cols, 0, 12);
-                $sel  = implode(', ', array_map(static fn ($c) => '`' . $c . '`', $cols));
-                try {
-                    $rows = $ext->query("SELECT {$sel} FROM `{$tbl}` LIMIT 15")->fetchAll();
-                } catch (Throwable $e) {
-                    continue;
-                }
-                if (! $rows) {
-                    continue;
-                }
-                $lines[] = '#### Table: ' . $tbl;
-                foreach ($rows as $row) {
-                    $parts = [];
-                    foreach ($row as $k => $v) {
-                        $sv = is_scalar($v) ? trim((string) $v) : '';
-                        if ($sv === '') {
-                            continue;
-                        }
-                        if (mb_strlen($sv) > 120) {
-                            $sv = mb_substr($sv, 0, 120) . '…';
-                        }
-                        $parts[] = $k . ': ' . $sv;
-                    }
-                    if ($parts) {
-                        $lines[] = '- ' . implode(' | ', $parts);
-                    }
-                }
-            }
-        } catch (Throwable $e) {
-            $lines[] = 'Unable to read external database: ' . $e->getMessage();
-        }
-
-        $context = implode("\n", $lines);
-        if (mb_strlen($context) > 140000) {
-            $context = mb_substr($context, 0, 140000) . "\n…[truncated]";
-        }
-
-        return $context;
     }
 }
 
