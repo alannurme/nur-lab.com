@@ -56,7 +56,7 @@ $publicUrlPath = rtrim($baseUrlPath, '/') . '/public/';
     <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com">
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
 
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="preload" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
     <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"></noscript>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
@@ -65,13 +65,21 @@ $publicUrlPath = rtrim($baseUrlPath, '/') . '/public/';
     <link rel="stylesheet" href="<?= asset_url('assets/css/layout.css') ?>">
     <?php
     $pageCssFiles = is_array($pageCss ?? null) ? $pageCss : (! empty($pageCss) ? [$pageCss] : []);
+    $isHomePage   = (($page ?? '') === 'home');
     foreach ($pageCssFiles as $cssFile):
         if (empty($cssFile)) {
             continue;
         }
+        $cleanCss = ltrim((string) $cssFile, '/');
+        $deferCss = $isHomePage && in_array($cleanCss, ['services.css', 'saas-service.css'], true);
+        $cssHref  = asset_url('assets/css/' . $cleanCss);
+        if ($deferCss):
     ?>
-        <link rel="stylesheet" href="<?= asset_url('assets/css/' . ltrim((string) $cssFile, '/')) ?>">
-    <?php endforeach ?>
+        <link rel="preload" href="<?= $cssHref ?>" as="style" onload="this.onload=null;this.rel='stylesheet'">
+        <noscript><link rel="stylesheet" href="<?= $cssHref ?>"></noscript>
+    <?php else: ?>
+        <link rel="stylesheet" href="<?= $cssHref ?>">
+    <?php endif; endforeach ?>
     <link rel="stylesheet" href="<?= asset_url('assets/css/theme.css') ?>">
     <link rel="preload" href="<?= asset_url('assets/css/currency-switcher.css') ?>" as="style" onload="this.onload=null;this.rel='stylesheet'">
     <noscript><link rel="stylesheet" href="<?= asset_url('assets/css/currency-switcher.css') ?>"></noscript>
