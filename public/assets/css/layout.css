@@ -1304,3 +1304,17 @@
         max-width: 95vw;
     }
 }
+
+/* CLS stabilization for header & desktop nav during webfont load */
+.header-container {
+    min-height: 72px;
+    height: 72px;
+}
+.header-container .desktop-menu > a,
+.header-container .desktop-menu .mega-menu-trigger > a {
+    white-space: nowrap;
+}
+.header-container .logo img {
+    height: 40px;
+    width: auto;
+}

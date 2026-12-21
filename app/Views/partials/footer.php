@@ -97,7 +97,7 @@ $footerSocials = [
             <div class="nf-brand">
                 <a href="<?= site_url('/') ?>" class="nf-logo" aria-label="<?= esc($footerSiteName, 'attr') ?>">
                     <?php if ($logo = setting('site_logo')): ?>
-                        <img src="<?= esc(media_url($logo), 'attr') ?>" alt="<?= esc($footerSiteName, 'attr') ?>">
+                        <img src="<?= esc(media_url($logo), 'attr') ?>" alt="<?= esc($footerSiteName, 'attr') ?>" width="140" height="40" loading="lazy" decoding="async" style="height: 40px; width: auto; object-fit: contain;">
                     <?php else: ?>
                         <span class="nf-logo-text">NUR<span>LAB</span></span>
                     <?php endif; ?>

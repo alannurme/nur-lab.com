@@ -110,24 +110,50 @@ $seoOgUrl  = ! empty($seoOverride['canonical']) ? (string) $seoOverride['canonic
 <meta name="msvalidate.01" content="<?= esc($seoBing, 'attr') ?>">
 <?php endif ?>
 
-<?php if ($seoGtm !== ''): ?>
-<!-- Google Tag Manager -->
-<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','<?= esc($seoGtm, 'js') ?>');</script>
-<!-- End Google Tag Manager -->
-<?php endif ?>
-<?php if ($seoGa !== ''): ?>
-<script async src="https://www.googletagmanager.com/gtag/js?id=<?= esc($seoGa, 'attr') ?>"></script>
+<?php if ($seoGtm !== '' || $seoGa !== '' || $seoAdsense !== ''): ?>
+<!-- Deferred third-party tags (GTM / GA4 / AdSense) for faster FCP & LCP -->
 <script>
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-  gtag('config', '<?= esc($seoGa, 'js') ?>');
+(function () {
+    var loaded = false;
+    function loadThirdParty() {
+        if (loaded) return;
+        loaded = true;
+        <?php if ($seoGtm !== ''): ?>
+        (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','<?= esc($seoGtm, 'js') ?>');
+        <?php endif ?>
+        <?php if ($seoGa !== ''): ?>
+        var ga = document.createElement('script');
+        ga.async = true;
+        ga.src = 'https://www.googletagmanager.com/gtag/js?id=<?= esc($seoGa, 'js') ?>';
+        document.head.appendChild(ga);
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function(){window.dataLayer.push(arguments);};
+        window.gtag('js', new Date());
+        window.gtag('config', '<?= esc($seoGa, 'js') ?>');
+        <?php endif ?>
+        <?php if ($seoAdsense !== ''): ?>
+        var ad = document.createElement('script');
+        ad.async = true;
+        ad.crossOrigin = 'anonymous';
+        ad.src = 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=<?= esc($seoAdsense, 'js') ?>';
+        document.head.appendChild(ad);
+        <?php endif ?>
+    }
+    ['scroll', 'mousemove', 'touchstart', 'click', 'keydown'].forEach(function (ev) {
+        window.addEventListener(ev, loadThirdParty, { once: true, passive: true });
+    });
+    if ('requestIdleCallback' in window) {
+        window.addEventListener('load', function () {
+            requestIdleCallback(function () { setTimeout(loadThirdParty, 2500); }, { timeout: 4000 });
+        });
+    } else {
+        window.addEventListener('load', function () { setTimeout(loadThirdParty, 3000); });
+    }
+})();
 </script>
 <?php endif ?>
 <?php if ($seoAdsense !== ''): ?>
-<!-- Google AdSense -->
 <meta name="google-adsense-account" content="<?= esc($seoAdsense, 'attr') ?>">
-<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=<?= esc($seoAdsense, 'attr') ?>" crossorigin="anonymous"></script>
 <?php endif ?>
 <?php if ($seoCustom !== '') echo $seoCustom; ?>
 <?php if ($seoSchema !== ''): ?>

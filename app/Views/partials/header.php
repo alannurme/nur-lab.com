@@ -693,7 +693,7 @@ document.addEventListener('DOMContentLoaded', () => {
     <div class="mobile-profile-header">
         <div class="mobile-logo-container">
             <?php if ($logo = setting('site_logo')): ?>
-                <img src="<?= $h(media_url($logo)) ?>" alt="<?= $h(setting('site_name', 'NUR LAB')) ?>">
+                <img src="<?= $h(media_url($logo)) ?>" alt="<?= $h(setting('site_name', 'NUR LAB')) ?>" width="140" height="40" decoding="async" style="height: 36px; width: auto; object-fit: contain;">
             <?php else: ?>
                 <span class="logo-text">NUR<span class="primary-accent">LAB</span></span>
             <?php endif ?>
