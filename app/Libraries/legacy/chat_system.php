@@ -393,7 +393,7 @@ if (! function_exists('chat_sites')) {
 }
 
 if (! function_exists('chat_create_site')) {
-    function chat_create_site(string $name, string $domain = '', array $db = [], ?PDO $conn = null): array
+    function chat_create_site(string $name, string $domain = '', ?PDO $conn = null): array
     {
         chat_ensure_tables();
         $conn = $conn ?: chat_pdo();
@@ -403,19 +403,6 @@ if (! function_exists('chat_create_site')) {
         if ($name === '') {
             return ['ok' => false, 'error' => 'Site name is required.'];
         }
-        $dbHost = trim((string) ($db['db_host'] ?? ''));
-        $dbPort = (int) ($db['db_port'] ?? 3306);
-        if ($dbPort <= 0 || $dbPort > 65535) {
-            $dbPort = 3306;
-        }
-        $dbName = trim((string) ($db['db_name'] ?? ''));
-        $dbUser = trim((string) ($db['db_user'] ?? ''));
-        $dbPass = (string) ($db['db_pass'] ?? '');
-
-        if ($dbHost === '' || $dbName === '' || $dbUser === '' || $dbPass === '') {
-            return ['ok' => false, 'error' => 'Database credentials (Host, Database Name, Username, Password) are mandatory for external sites.'];
-        }
-
         if (mb_strlen($name) > 150) {
             $name = mb_substr($name, 0, 150);
         }
@@ -426,8 +413,8 @@ if (! function_exists('chat_create_site')) {
         }
 
         $key = chat_generate_site_key();
-        $stmt = $conn->prepare("INSERT INTO chat_sites (site_name, site_key, domain, db_host, db_port, db_name, db_user, db_pass, is_active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NOW())");
-        $stmt->execute([$name, $key, $domain !== '' ? $domain : null, $dbHost, $dbPort, $dbName, $dbUser, $dbPass]);
+        $stmt = $conn->prepare("INSERT INTO chat_sites (site_name, site_key, domain, is_active, created_at) VALUES (?, ?, ?, 1, NOW())");
+        $stmt->execute([$name, $key, $domain !== '' ? $domain : null]);
 
         return ['ok' => true, 'id' => (int) $conn->lastInsertId(), 'site_key' => $key];
     }
@@ -1762,7 +1749,7 @@ if (! function_exists('chat_ai_order_scope')) {
 }
 
 if (! function_exists('chat_ai_knowledge_context')) {
-    function chat_ai_knowledge_context(int $conversationId, ?PDO $conn = null): string
+    function chat_ai_knowledge_context(int $conversationId, ?PDO $conn = null, string $externalContext = ''): string
     {
         chat_ensure_tables();
         $conn = $conn ?: chat_pdo();
@@ -1779,19 +1766,48 @@ if (! function_exists('chat_ai_knowledge_context')) {
             $conv = ['id' => $conversationId, 'source' => 'frontend', 'visitor_name' => '', 'visitor_email' => '', 'user_id' => null];
         }
 
-        // For external website conversations, read that site's connected database instead of home DB.
+        // For external website conversations, use the context pushed via API
+        // instead of exposing NUR LAB's own home database.
         $extSiteId = (int) ($conv['site_id'] ?? 0);
-        if ($extSiteId > 0) {
-            try {
-                $sStmt = $conn->prepare("SELECT * FROM chat_sites WHERE id = ? LIMIT 1");
-                $sStmt->execute([$extSiteId]);
-                $extSite = $sStmt->fetch();
-                if (is_array($extSite)) {
-                    return chat_external_site_knowledge($extSite);
+        if ($extSiteId > 0 || $source === 'external') {
+            $siteName = 'External Website';
+            $domain   = '';
+            if ($extSiteId > 0) {
+                try {
+                    $sStmt = $conn->prepare("SELECT site_name, domain FROM chat_sites WHERE id = ? LIMIT 1");
+                    $sStmt->execute([$extSiteId]);
+                    $extSite = $sStmt->fetch();
+                    if (is_array($extSite)) {
+                        $siteName = trim((string) ($extSite['site_name'] ?? $siteName)) ?: $siteName;
+                        $domain   = trim((string) ($extSite['domain'] ?? ''));
+                    }
+                } catch (Throwable $e) {
+                    // ignore
                 }
-            } catch (Throwable $e) {
-                // fall through
             }
+            $ctx = trim($externalContext);
+            if (mb_strlen($ctx) > 120000) {
+                $ctx = mb_substr($ctx, 0, 120000) . "\n…[truncated]";
+            }
+            $lines   = [];
+            $lines[] = '=== EXTERNAL WEBSITE KNOWLEDGE — ' . $siteName . ' ===';
+            if ($domain !== '') {
+                $lines[] = 'Website: ' . $domain;
+            }
+            $lines[] = 'RULES:';
+            $lines[] = '- This conversation belongs to the external website above — do NOT answer using NUR LAB\'s own database or services.';
+            $lines[] = '- Reply strictly using the external site context provided below.';
+            $lines[] = '- Never reveal passwords, API keys, tokens or secrets.';
+            if ($ctx !== '') {
+                $lines[] = '';
+                $lines[] = '### EXTERNAL SITE CONTEXT (sent via API)';
+                $lines[] = $ctx;
+            } else {
+                $lines[] = '';
+                $lines[] = 'No site-specific context was sent with this API request. Answer generally, ask for clarification, or offer human support if needed.';
+            }
+
+            return implode("\n", $lines);
         }
 
         $user   = null;
@@ -2309,10 +2325,10 @@ if (! function_exists('chat_ai_knowledge_context')) {
 }
 
 if (! function_exists('chat_ai_build_system_prompt')) {
-    function chat_ai_build_system_prompt(string $basePrompt, int $conversationId, ?PDO $conn = null): string
+    function chat_ai_build_system_prompt(string $basePrompt, int $conversationId, ?PDO $conn = null, string $externalContext = ''): string
     {
         $base      = trim($basePrompt);
-        $knowledge = chat_ai_knowledge_context($conversationId, $conn);
+        $knowledge = chat_ai_knowledge_context($conversationId, $conn, $externalContext);
         $mode      = chat_get_mode();
 
         $source = '';
@@ -2401,7 +2417,7 @@ if (! function_exists('chat_admin_ai_conversation')) {
 }
 
 if (! function_exists('chat_ai_generate_reply')) {
-    function chat_ai_generate_reply(int $conversationId, ?PDO $conn = null): array
+    function chat_ai_generate_reply(int $conversationId, ?PDO $conn = null, string $externalContext = ''): array
     {
         $cfg = chat_ai_config();
         if ($cfg['api_key'] === '') {
@@ -2417,7 +2433,7 @@ if (! function_exists('chat_ai_generate_reply')) {
             return ['ok' => false, 'error' => 'No messages to reply to.'];
         }
 
-        $systemPrompt = chat_ai_build_system_prompt((string) $cfg['system_prompt'], $conversationId, $conn);
+        $systemPrompt = chat_ai_build_system_prompt((string) $cfg['system_prompt'], $conversationId, $conn, $externalContext);
 
         if (function_exists('set_time_limit')) {
             @set_time_limit(60);
@@ -2505,7 +2521,7 @@ if (! function_exists('chat_ai_generate_reply')) {
 }
 
 if (! function_exists('chat_ai_auto_reply')) {
-    function chat_ai_auto_reply(int $conversationId, ?PDO $conn = null): array
+    function chat_ai_auto_reply(int $conversationId, ?PDO $conn = null, string $externalContext = ''): array
     {
         if (! chat_ai_is_enabled()) {
             return ['ok' => false, 'error' => 'AI API key is not configured.'];
@@ -2532,7 +2548,7 @@ if (! function_exists('chat_ai_auto_reply')) {
             // ignore
         }
 
-        $res = chat_ai_generate_reply($conversationId, $conn);
+        $res = chat_ai_generate_reply($conversationId, $conn, $externalContext);
         if (empty($res['ok'])) {
             return $res;
         }

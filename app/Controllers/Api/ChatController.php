@@ -221,8 +221,17 @@ class ChatController extends BaseController
 
         chat_add_message((int) $conv['id'], 'visitor', $check['message'], $name !== '' ? $name : 'Visitor', $conn);
 
+        $extContext = '';
+        if (array_key_exists('context', $in)) {
+            if (is_array($in['context']) || is_object($in['context'])) {
+                $extContext = (string) json_encode($in['context'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            } else {
+                $extContext = trim((string) $in['context']);
+            }
+        }
+
         try {
-            $aiRes = chat_ai_auto_reply((int) $conv['id'], $conn);
+            $aiRes = chat_ai_auto_reply((int) $conv['id'], $conn, $extContext);
             if (empty($aiRes['ok']) && empty($aiRes['paused']) && chat_get_mode() === 'admin' && chat_message_requests_human($check['message'])) {
                 chat_flag_human_request((int) $conv['id'], $check['message'], $conn);
             }
@@ -398,8 +407,17 @@ class ChatController extends BaseController
 
         chat_add_message((int) $conv['id'], 'visitor', $check['message'], $name !== '' ? $name : 'Visitor', $conn);
 
+        $extContext = '';
+        if (array_key_exists('context', $in)) {
+            if (is_array($in['context']) || is_object($in['context'])) {
+                $extContext = (string) json_encode($in['context'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            } else {
+                $extContext = trim((string) $in['context']);
+            }
+        }
+
         try {
-            $aiRes = chat_ai_auto_reply((int) $conv['id'], $conn);
+            $aiRes = chat_ai_auto_reply((int) $conv['id'], $conn, $extContext);
             if (empty($aiRes['ok']) && empty($aiRes['paused']) && chat_get_mode() === 'admin' && chat_message_requests_human($check['message'])) {
                 chat_flag_human_request((int) $conv['id'], $check['message'], $conn);
             }
