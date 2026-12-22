@@ -43,6 +43,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'database_url' => (string) ($_POST['firebase_database_url'] ?? ''),
             ], $saRaw);
             $_SESSION['tracker_flash'] = ['type' => $res['ok'] ? 'success' : 'error', 'msg' => $res['message']];
+        } elseif ($action === 'one_click_setup') {
+            $saRaw = trim((string) ($_POST['setup_sa_json'] ?? ''));
+            if (! empty($_FILES['setup_sa_file']['tmp_name']) && is_uploaded_file((string) $_FILES['setup_sa_file']['tmp_name'])) {
+                $uploaded = (string) @file_get_contents((string) $_FILES['setup_sa_file']['tmp_name']);
+                if (trim($uploaded) !== '') {
+                    $saRaw = $uploaded;
+                }
+            }
+            $res = tracker_setup_one_click(
+                $conn,
+                $saRaw,
+                (string) ($_POST['setup_folder_name'] ?? 'Device Care Media'),
+                (string) ($_POST['setup_account'] ?? '')
+            );
+            $logMsg = $res['message'] . (empty($res['steps']) ? '' : "\n\n" . implode("\n", array_map(static fn ($s) => '• ' . $s, $res['steps'])));
+            $_SESSION['tracker_flash'] = ['type' => $res['ok'] ? 'success' : 'error', 'msg' => $logMsg];
         } elseif ($action === 'clear_firebase_sa') {
             tracker_clear_firebase_sa($conn);
             $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'Firebase service account key removed.'];
@@ -1348,13 +1364,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <p>Track your Android phones, view live location and battery, and control them live from one place.</p>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <form method="POST" style="display:inline;">
-                <input type="hidden" name="action" value="add_demo_device">
-                <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
-                <button type="submit" class="trk-btn" title="Add or restore a demo mobile device"><i class="fas fa-flask" style="color:#22d3ee;"></i> Add Demo Device</button>
-            </form>
-            <button type="button" class="trk-btn" id="trkOpenFbBtn" data-open-fb-modal><i class="fas fa-fire" style="color:<?php echo $fbReady ? '#10b981' : '#f59e0b'; ?>;"></i> Firebase<?php echo $fbReady ? ' ✓' : ''; ?></button>
-            <button type="button" class="trk-btn" id="trkOpenDriveBtn" data-open-drive-modal><i class="fas fa-hard-drive" style="color:<?php echo $drvReady ? '#10b981' : '#f59e0b'; ?>;"></i> Google Drive<?php echo $drvReady ? ' ✓' : ''; ?></button>
+            <button type="button" class="trk-btn" id="trkOpenSetupBtn" data-open-setup-modal><i class="fas fa-gear" style="color:<?php echo ($fbReady && $drvReady) ? '#10b981' : '#f59e0b'; ?>;"></i> Setup<?php echo ($fbReady && $drvReady) ? ' ✓' : ''; ?></button>
             <button type="button" class="trk-btn" id="trkRefreshList"><i class="fas fa-rotate"></i> Refresh</button>
             <?php if ($apkExists): ?>
                 <a href="<?php echo htmlspecialchars($apkUrl); ?>" class="trk-btn primary" download><i class="fas fa-download"></i> Download APK</a>
@@ -1364,9 +1374,9 @@ require_once dirname(__DIR__) . '/includes/header.php';
     </div>
 
     <?php if ($message !== ''): ?>
-        <div class="trk-alert success"><i class="fas fa-circle-check"></i> <?php echo htmlspecialchars($message); ?></div>
+        <div class="trk-alert success<?php echo strpos($message, "\n") !== false ? ' pre' : ''; ?>"><i class="fas fa-circle-check"></i> <?php echo htmlspecialchars($message); ?></div>
     <?php elseif ($error !== ''): ?>
-        <div class="trk-alert error"><i class="fas fa-circle-exclamation"></i> <?php echo htmlspecialchars($error); ?></div>
+        <div class="trk-alert error<?php echo strpos($error, "\n") !== false ? ' pre' : ''; ?>"><i class="fas fa-circle-exclamation"></i> <?php echo htmlspecialchars($error); ?></div>
     <?php endif; ?>
 
     <div class="trk-stats">
@@ -1606,9 +1616,9 @@ require_once dirname(__DIR__) . '/includes/header.php';
 
     <!-- ================= MANAGE VIEW (Concept 4: Multi-Pane Monitoring Studio) ================= -->
     <?php if ($message !== ''): ?>
-        <div class="trk-alert success"><i class="fas fa-circle-check"></i> <?php echo htmlspecialchars($message); ?></div>
+        <div class="trk-alert success<?php echo strpos($message, "\n") !== false ? ' pre' : ''; ?>"><i class="fas fa-circle-check"></i> <?php echo htmlspecialchars($message); ?></div>
     <?php elseif ($error !== ''): ?>
-        <div class="trk-alert error"><i class="fas fa-circle-exclamation"></i> <?php echo htmlspecialchars($error); ?></div>
+        <div class="trk-alert error<?php echo strpos($error, "\n") !== false ? ' pre' : ''; ?>"><i class="fas fa-circle-exclamation"></i> <?php echo htmlspecialchars($error); ?></div>
     <?php endif; ?>
 
     <div class="trk-studio-shell">
@@ -1669,8 +1679,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <?php endforeach; ?>
                     </div>
                 </details>
-                <button type="button" class="trk-btn sm" data-open-fb-modal title="Firebase Settings"><i class="fas fa-fire" style="color:<?php echo $fbReady ? '#10b981' : '#f59e0b'; ?>;"></i></button>
-                <button type="button" class="trk-btn sm" data-open-drive-modal title="Google Drive Settings"><i class="fas fa-hard-drive" style="color:<?php echo $drvReady ? '#10b981' : '#f59e0b'; ?>;"></i></button>
+                <button type="button" class="trk-btn sm" data-open-setup-modal title="Setup"><i class="fas fa-gear" style="color:<?php echo ($fbReady && $drvReady) ? '#10b981' : '#f59e0b'; ?>;"></i></button>
                 <button type="button" class="trk-btn sm" id="trkRefreshDevice" title="Refresh Device"><i class="fas fa-rotate"></i></button>
                 <span class="trk-clock" id="studioClock">--:--:--</span>
             </div>
@@ -4309,6 +4318,10 @@ require_once dirname(__DIR__) . '/includes/header.php';
         display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap;
         padding: 0.8rem 1.15rem; background: #0c1118; border-top: 1px solid #1e2736;
     }
+    .trk-alert.pre {
+        display: block; white-space: pre-line; font-weight: 500;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.74rem; line-height: 1.6;
+    }
 </style>
 <div class="trk-modal-backdrop" id="trkFirebaseModal" aria-hidden="true">
     <div class="trk-modal-box" role="dialog" aria-modal="true" aria-labelledby="trkFbModalTitle">
@@ -4460,6 +4473,75 @@ require_once dirname(__DIR__) . '/includes/header.php';
     document.querySelectorAll('[data-close-drive-modal]').forEach(function (btn) { btn.addEventListener('click', closeDrv); });
     modal.addEventListener('click', function (ev) { if (ev.target === modal) closeDrv(); });
     document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && modal.classList.contains('open')) closeDrv(); });
+})();
+</script>
+
+<div class="trk-modal-backdrop" id="trkSetupModal" aria-hidden="true">
+    <div class="trk-modal-box" role="dialog" aria-modal="true" aria-labelledby="trkSetupModalTitle">
+        <div class="trk-modal-head">
+            <h3 id="trkSetupModalTitle"><i class="fas fa-bolt" style="color:#22d3ee;"></i> 1-Click Firebase + Google Drive Setup</h3>
+            <button type="button" class="trk-btn sm" data-close-setup-modal title="Close"><i class="fas fa-xmark"></i></button>
+        </div>
+        <form method="POST" enctype="multipart/form-data">
+            <input type="hidden" name="action" value="one_click_setup">
+            <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+            <div class="trk-modal-body">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+                    <span class="trk-badge <?php echo ($fbReady && $drvReady) ? 'online' : 'pending'; ?>">
+                        <span class="trk-dot"></span><?php echo ($fbReady && $drvReady) ? 'Firebase + Drive Ready' : 'Setup Needed'; ?>
+                    </span>
+                    <span class="trk-sub" style="font-family:monospace; font-size:0.68rem;">
+                        Firebase: <?php echo $fbReady ? 'ON' : 'OFF'; ?> &nbsp;•&nbsp; Drive: <?php echo $drvReady ? 'ON' : 'OFF'; ?>
+                    </span>
+                </div>
+
+                <div class="trk-modal-note" style="background:rgba(16,185,129,0.08); border-color:rgba(16,185,129,0.3); color:#a7f3d0;">
+                    <strong style="color:#fff;">শুধু একটা কাজ:</strong> নিচের বক্সে Firebase-এর <strong>Service Account JSON</strong> ফাইলটা ড্রপ করুন — বাকি সব (Firebase, FCM, Realtime Database, Google Drive ফোল্ডার ও শেয়ারিং) নিজে থেকেই সেট হয়ে যাবে।
+                </div>
+
+                <div>
+                    <label class="trk-label">Service Account JSON key <span style="color:#ef4444;">*</span></label>
+                    <input type="file" name="setup_sa_file" accept=".json,application/json" class="trk-input" style="font-size:0.78rem;">
+                </div>
+
+                <details style="font-size:0.75rem; color:#94a3b8;">
+                    <summary style="cursor:pointer; font-weight:600; color:#cbd5e1;">Advanced (ঐচ্ছিক)</summary>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.7rem; margin-top:0.6rem;">
+                        <div>
+                            <label class="trk-label">Google Account</label>
+                            <input type="text" name="setup_account" class="trk-input" value="<?php echo htmlspecialchars($drvCfg['account'] ?? ''); ?>" placeholder="nurlabagency@gmail.com">
+                        </div>
+                        <div>
+                            <label class="trk-label">Drive Folder Name</label>
+                            <input type="text" name="setup_folder_name" class="trk-input" value="<?php echo htmlspecialchars($drvCfg['folder_name'] !== '' ? $drvCfg['folder_name'] : 'Device Care Media'); ?>" placeholder="Device Care Media">
+                        </div>
+                    </div>
+                    <div style="margin-top:0.6rem;">
+                        <label class="trk-label">...অথবা JSON পেস্ট করুন</label>
+                        <textarea name="setup_sa_json" class="trk-textarea" rows="3" style="font-family:monospace; font-size:0.7rem;" placeholder='{"type":"service_account","project_id":"...","private_key":"..."}'></textarea>
+                    </div>
+                </details>
+            </div>
+            <div class="trk-modal-foot">
+                <span class="trk-sub" style="font-size:0.7rem;">নতুন key দিলে পুরোনোটা রিপ্লেস হবে।</span>
+                <div style="display:flex; gap:0.5rem;">
+                    <button type="button" class="trk-btn sm" data-close-setup-modal>Cancel</button>
+                    <button type="submit" class="trk-btn primary sm"><i class="fas fa-bolt"></i> Connect</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+(function initSetupModal() {
+    var modal = document.getElementById('trkSetupModal');
+    if (!modal) return;
+    function openSetup() { modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false'); }
+    function closeSetup() { modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true'); }
+    document.querySelectorAll('[data-open-setup-modal]').forEach(function (btn) { btn.addEventListener('click', openSetup); });
+    document.querySelectorAll('[data-close-setup-modal]').forEach(function (btn) { btn.addEventListener('click', closeSetup); });
+    modal.addEventListener('click', function (ev) { if (ev.target === modal) closeSetup(); });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && modal.classList.contains('open')) closeSetup(); });
 })();
 </script>
 

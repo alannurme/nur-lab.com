@@ -1976,3 +1976,112 @@ if (! function_exists('tracker_drive_delete')) {
         return ['ok' => true, 'message' => 'File deleted from Google Drive.'];
     }
 }
+
+if (! function_exists('tracker_setup_one_click')) {
+    /**
+     * One-click Firebase + Google Drive setup.
+     * Accepts the service account JSON (upload or paste), derives the project,
+     * enables FCM/RTDB, finds or creates the Drive folder and shares it with
+     * the service account — all in one request.
+     */
+    function tracker_setup_one_click(PDO $conn, string $saJsonRaw, string $folderName = 'Device Care Media', string $account = ''): array
+    {
+        $steps = [];
+        $saJsonRaw = trim($saJsonRaw);
+        if ($saJsonRaw === '') {
+            return ['ok' => false, 'message' => 'Upload the service account JSON key first.', 'steps' => $steps];
+        }
+        $sa = json_decode($saJsonRaw, true);
+        if (! is_array($sa) || empty($sa['client_email']) || empty($sa['private_key']) || empty($sa['project_id'])) {
+            return ['ok' => false, 'message' => 'Invalid Service Account JSON (must include project_id, client_email, private_key).', 'steps' => $steps];
+        }
+        $projectId = (string) $sa['project_id'];
+
+        // 1) Save key + enable Firebase.
+        $save = tracker_save_firebase_config($conn, [
+            'enabled'      => true,
+            'project_id'   => $projectId,
+            'database_url' => 'https://' . $projectId . '-default-rtdb.asia-southeast1.firebasedatabase.app',
+        ], $saJsonRaw);
+        if (! $save['ok']) {
+            return ['ok' => false, 'message' => $save['message'], 'steps' => $steps];
+        }
+        $steps[] = 'Service account saved → project ' . $projectId . ' (FCM + RTDB enabled).';
+
+        // 2) Verify token.
+        $token = tracker_firebase_access_token($conn);
+        if (! $token) {
+            return ['ok' => false, 'message' => 'Service account key saved but Google rejected the token. Check that the key is active.', 'steps' => $steps];
+        }
+        $steps[] = 'Google OAuth token acquired (FCM, RTDB, Drive scopes).';
+
+        // 3) Find or create the Drive folder.
+        $folderName = trim($folderName) !== '' ? trim($folderName) : 'Device Care Media';
+        $folderId   = '';
+        $q   = "mimeType = 'application/vnd.google-apps.folder' and trashed = false and name = '" . str_replace("'", "\\'", $folderName) . "'";
+        $url = 'https://www.googleapis.com/drive/v3/files?q=' . rawurlencode($q)
+            . '&fields=' . rawurlencode('files(id,name,webViewLink)') . '&pageSize=1&supportsAllDrives=true&includeItemsFromAllDrives=true';
+        $res = tracker_drive_request($conn, 'GET', $url, [], null, 12);
+        if ($res['ok']) {
+            $json = json_decode($res['body'], true);
+            if (! empty($json['files'][0]['id'])) {
+                $folderId = (string) $json['files'][0]['id'];
+                $steps[]  = 'Existing Drive folder found: ' . $folderName . ' (' . $folderId . ').';
+            }
+        }
+
+        if ($folderId === '') {
+            $body = json_encode(['name' => $folderName, 'mimeType' => 'application/vnd.google-apps.folder', 'parents' => []]);
+            $res  = tracker_drive_request($conn, 'POST', 'https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink&supportsAllDrives=true', ['Content-Type: application/json'], $body, 15);
+            if (! $res['ok']) {
+                $json = json_decode($res['body'], true);
+                $msg  = is_array($json) && isset($json['error']['message']) ? (string) $json['error']['message'] : ('HTTP ' . $res['code']);
+                $steps[] = 'Folder creation failed: ' . $msg;
+                return ['ok' => false, 'message' => 'Could not create the Drive folder: ' . $msg . ' — make sure the Google Drive API is enabled for project ' . $projectId . '.', 'steps' => $steps];
+            }
+            $json     = json_decode($res['body'], true);
+            $folderId = (string) ($json['id'] ?? '');
+            $steps[]  = 'Drive folder created: ' . $folderName . ' (' . $folderId . ').';
+        }
+
+        // 4) Share the folder with the service account (idempotent).
+        $permBody = json_encode([
+            'type'         => 'user',
+            'role'         => 'writer',
+            'emailAddress' => (string) $sa['client_email'],
+        ]);
+        $permUrl = 'https://www.googleapis.com/drive/v3/files/' . rawurlencode($folderId)
+            . '/permissions?sendNotificationEmail=false&supportsAllDrives=true';
+        $perm = tracker_drive_request($conn, 'POST', $permUrl, ['Content-Type: application/json'], $permBody, 15);
+        if ($perm['ok']) {
+            $steps[] = 'Folder shared with ' . $sa['client_email'] . ' as Editor.';
+        } else {
+            $steps[] = 'Folder share skipped (already shared or not permitted).';
+        }
+
+        // 5) Save Drive config and enable it.
+        $driveSave = tracker_save_drive_config($conn, [
+            'enabled'     => true,
+            'folder_id'   => $folderId,
+            'folder_name' => $folderName,
+            'account'     => $account,
+        ]);
+        if (! $driveSave['ok']) {
+            return ['ok' => false, 'message' => $driveSave['message'], 'steps' => $steps];
+        }
+        $steps[] = 'Google Drive connected — direct phone → Drive uploads are ON.';
+
+        // 6) Verify the folder is reachable.
+        $test = tracker_drive_test($conn);
+        $steps[] = $test['message'];
+
+        return [
+            'ok'      => $test['ok'],
+            'message' => $test['ok']
+                ? 'One-click setup complete: Firebase project ' . $projectId . ' + Drive folder "' . $folderName . '" are connected.'
+                : 'Firebase is ready, but Drive verification failed: ' . $test['message'],
+            'steps'   => $steps,
+            'folder_id' => $folderId,
+        ];
+    }
+}
