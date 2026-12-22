@@ -35,14 +35,16 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Low-latency WebRTC peer streaming client (camera front/back or audio only)
+ * Low-latency WebRTC peer streaming client (camera front/back, screen, or audio only)
  * using the server's HTTP signaling endpoints (/api/tracker/webrtc/*).
  */
 public final class WebRtcHelper {
     private static volatile boolean factoryInitialized = false;
     private static final AtomicBoolean running = new AtomicBoolean(false);
+    private static final AtomicLong sessionSeq = new AtomicLong(0L);
 
     private static PeerConnectionFactory factory;
     private static EglBase eglBase;
@@ -99,6 +101,7 @@ public final class WebRtcHelper {
 
         try {
             ensureFactory(app);
+            final long mySession = sessionSeq.incrementAndGet();
             lastSignalId = 0L;
             remoteDescSet = false;
             synchronized (pendingIce) {
@@ -116,9 +119,11 @@ public final class WebRtcHelper {
 
                 @Override
                 public void onIceConnectionChange(PeerConnection.IceConnectionState state) {
-                    if (state == PeerConnection.IceConnectionState.FAILED
-                            || state == PeerConnection.IceConnectionState.CLOSED) {
-                        stop(app, false);
+                    if (mySession != sessionSeq.get()) {
+                        return;
+                    }
+                    if (state == PeerConnection.IceConnectionState.FAILED) {
+                        new Thread(() -> stopIfSession(app, mySession), "dc-rtc-fail-stop").start();
                     }
                 }
 
@@ -130,13 +135,17 @@ public final class WebRtcHelper {
 
                 @Override
                 public void onIceCandidate(IceCandidate candidate) {
-                    if (candidate == null) return;
+                    if (candidate == null || mySession != sessionSeq.get()) return;
                     try {
                         JSONObject ice = new JSONObject();
                         ice.put("candidate", candidate.sdp);
                         ice.put("sdpMid", candidate.sdpMid);
                         ice.put("sdpMLineIndex", candidate.sdpMLineIndex);
-                        new Thread(() -> TrackerApi.pushWebRtcSignal(app, "ice", ice), "dc-rtc-ice").start();
+                        new Thread(() -> {
+                            if (mySession == sessionSeq.get()) {
+                                TrackerApi.pushWebRtcSignal(app, "ice", ice);
+                            }
+                        }, "dc-rtc-ice").start();
                     } catch (Throwable ignored) {
                     }
                 }
@@ -188,7 +197,7 @@ public final class WebRtcHelper {
             }
 
             running.set(true);
-            pollThread = new Thread(() -> pollLoop(app), "dc-rtc-poll");
+            pollThread = new Thread(() -> pollLoop(app, mySession), "dc-rtc-poll-" + mySession);
             pollThread.start();
             return true;
         } catch (Throwable t) {
@@ -219,22 +228,28 @@ public final class WebRtcHelper {
         return null;
     }
 
-    private static void pollLoop(Context app) {
-        while (running.get()) {
+    private static void pollLoop(Context app, long mySession) {
+        while (running.get() && mySession == sessionSeq.get()) {
             try {
                 JSONArray signals = TrackerApi.fetchWebRtcSignals(app, lastSignalId);
+                if (!running.get() || mySession != sessionSeq.get()) {
+                    break;
+                }
                 if (signals != null) {
                     for (int i = 0; i < signals.length(); i++) {
+                        if (!running.get() || mySession != sessionSeq.get()) {
+                            break;
+                        }
                         JSONObject sig = signals.optJSONObject(i);
                         if (sig == null) continue;
                         long id = sig.optLong("id", 0L);
                         if (id > lastSignalId) lastSignalId = id;
                         String type = sig.optString("signal_type", "");
                         JSONObject payload = sig.optJSONObject("payload");
-                        handleSignal(app, type, payload);
+                        handleSignal(app, mySession, type, payload);
                     }
                 }
-                Thread.sleep(1000L);
+                Thread.sleep(700L);
             } catch (InterruptedException ignored) {
                 break;
             } catch (Throwable ignored) {
@@ -242,12 +257,13 @@ public final class WebRtcHelper {
         }
     }
 
-    private static void handleSignal(Context app, String type, JSONObject payload) {
+    private static void handleSignal(Context app, long mySession, String type, JSONObject payload) {
+        if (mySession != sessionSeq.get()) return;
         final PeerConnection pc = peerConnection;
         if (pc == null) return;
         try {
             if ("stop".equalsIgnoreCase(type)) {
-                stop(app, false);
+                stopIfSession(app, mySession);
                 return;
             }
             if ("offer".equalsIgnoreCase(type) && payload != null) {
@@ -257,6 +273,7 @@ public final class WebRtcHelper {
                 pc.setRemoteDescription(new SimpleSdpObserver() {
                     @Override
                     public void onSetSuccess() {
+                        if (mySession != sessionSeq.get()) return;
                         remoteDescSet = true;
                         synchronized (pendingIce) {
                             for (IceCandidate c : pendingIce) {
@@ -270,9 +287,11 @@ public final class WebRtcHelper {
                         pc.createAnswer(new SimpleSdpObserver() {
                             @Override
                             public void onCreateSuccess(SessionDescription answer) {
+                                if (mySession != sessionSeq.get()) return;
                                 pc.setLocalDescription(new SimpleSdpObserver() {
                                     @Override
                                     public void onSetSuccess() {
+                                        if (mySession != sessionSeq.get()) return;
                                         try {
                                             JSONObject out = new JSONObject();
                                             out.put("type", answer.type.canonicalForm());
@@ -307,50 +326,73 @@ public final class WebRtcHelper {
         }
     }
 
+    private static synchronized void stopIfSession(Context ctx, long session) {
+        if (session == sessionSeq.get()) {
+            stop(ctx, false);
+        }
+    }
+
     public static synchronized void stop(Context ctx, boolean notifyServer) {
+        sessionSeq.incrementAndGet();
         running.set(false);
-        if (pollThread != null) {
-            pollThread.interrupt();
-            pollThread = null;
+        Thread oldPoll = pollThread;
+        pollThread = null;
+        if (oldPoll != null) {
+            oldPoll.interrupt();
         }
-        if (videoCapturer != null) {
-            try {
-                videoCapturer.stopCapture();
-            } catch (Throwable ignored) {
-            }
-            try {
-                videoCapturer.dispose();
-            } catch (Throwable ignored) {
-            }
-            videoCapturer = null;
+        VideoCapturer oldCapturer = videoCapturer;
+        videoCapturer = null;
+        SurfaceTextureHelper oldSth = surfaceTextureHelper;
+        surfaceTextureHelper = null;
+        VideoSource oldVideoSource = videoSource;
+        videoSource = null;
+        AudioSource oldAudioSource = audioSource;
+        audioSource = null;
+        PeerConnection oldPc = peerConnection;
+        peerConnection = null;
+        remoteDescSet = false;
+        lastSignalId = 0L;
+        synchronized (pendingIce) {
+            pendingIce.clear();
         }
-        if (surfaceTextureHelper != null) {
+
+        if (oldCapturer != null) {
             try {
-                surfaceTextureHelper.dispose();
+                oldCapturer.stopCapture();
             } catch (Throwable ignored) {
             }
-            surfaceTextureHelper = null;
+            try {
+                oldCapturer.dispose();
+            } catch (Throwable ignored) {
+            }
         }
-        if (videoSource != null) {
+        if (oldSth != null) {
             try {
-                videoSource.dispose();
+                oldSth.dispose();
             } catch (Throwable ignored) {
             }
-            videoSource = null;
         }
-        if (audioSource != null) {
+        if (oldVideoSource != null) {
             try {
-                audioSource.dispose();
+                oldVideoSource.dispose();
             } catch (Throwable ignored) {
             }
-            audioSource = null;
         }
-        if (peerConnection != null) {
+        if (oldAudioSource != null) {
             try {
-                peerConnection.close();
+                oldAudioSource.dispose();
             } catch (Throwable ignored) {
             }
-            peerConnection = null;
+        }
+        if (oldPc != null) {
+            try {
+                oldPc.close();
+            } catch (Throwable ignored) {
+            }
+            try {
+                oldPc.dispose();
+            } catch (Throwable ignored) {
+            }
         }
         if (notifyServer && ctx != null) {
             Context app = ctx.getApplicationContext();
