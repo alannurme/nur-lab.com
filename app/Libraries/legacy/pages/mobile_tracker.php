@@ -1312,6 +1312,43 @@ require_once dirname(__DIR__) . '/includes/header.php';
     .trk-media-meta span { font-size: 0.65rem; color: var(--st-muted); }
     .trk-media-del { background: rgba(239,68,68,0.14); border: none; color: var(--st-red); width: 22px; height: 22px; border-radius: 3px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 0.68rem; }
     .trk-media-del:hover { background: var(--st-red); color: #fff; }
+    /* ---- Media lightbox popup ---- */
+    .trk-lightbox {
+        position: fixed; inset: 0; z-index: 9999; display: none;
+        align-items: center; justify-content: center;
+        background: rgba(4, 7, 12, 0.92); backdrop-filter: blur(3px);
+    }
+    .trk-lightbox.open { display: flex; }
+    .trk-lb-stage {
+        position: relative; max-width: 92vw; max-height: 88vh;
+        display: flex; align-items: center; justify-content: center;
+    }
+    .trk-lb-stage img, .trk-lb-stage video {
+        max-width: 92vw; max-height: 84vh; border-radius: 6px;
+        border: 1px solid #263244; background: #000; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.8);
+    }
+    .trk-lb-bar {
+        position: absolute; left: 0; right: 0; bottom: -2.6rem;
+        display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
+        font-family: var(--st-mono); font-size: 0.72rem; color: #94a3b8;
+    }
+    .trk-lb-close {
+        position: absolute; top: -2.6rem; right: 0;
+        width: 32px; height: 32px; border-radius: 5px; cursor: pointer;
+        background: rgba(15, 20, 28, 0.92); border: 1px solid #263244; color: #e2e8f0;
+        display: inline-flex; align-items: center; justify-content: center;
+    }
+    .trk-lb-close:hover { border-color: var(--st-cyan); color: var(--st-cyan); }
+    .trk-lb-nav {
+        position: absolute; top: 50%; transform: translateY(-50%);
+        width: 38px; height: 38px; border-radius: 50%; cursor: pointer;
+        background: rgba(15, 20, 28, 0.9); border: 1px solid #263244; color: #e2e8f0;
+        display: inline-flex; align-items: center; justify-content: center;
+    }
+    .trk-lb-nav:hover { border-color: var(--st-cyan); color: var(--st-cyan); }
+    .trk-lb-prev { left: -3rem; }
+    .trk-lb-next { right: -3rem; }
+    .trk-lb-open { color: var(--st-cyan); text-decoration: none; }
     .trk-info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 0.55rem; }
     .trk-info-item { background: var(--st-bg); border: 1px solid var(--st-border); border-radius: 4px; padding: 0.6rem 0.75rem; }
     .trk-info-item .k { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.8px; color: var(--st-muted); font-weight: 700; margin-bottom: 2px; font-family: var(--st-mono); }
@@ -1890,7 +1927,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <?php if ($isVid): ?>
                             <video src="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" controls preload="metadata" style="width:100%; height:120px; object-fit:cover; display:block; background:#000;"></video>
                         <?php else: ?>
-                            <a href="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" target="_blank" rel="noopener">
+                            <a href="#" class="trk-media-open" data-media-src="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" data-media-kind="image" data-media-title="<?php echo htmlspecialchars(ucfirst($m['media_type']) . ' · ' . tracker_time_ago($m['created_at'])); ?>">
                                 <img src="<?php echo htmlspecialchars(tracker_media_url($m['file_path'])); ?>" alt="<?php echo htmlspecialchars($m['media_type']); ?>" loading="lazy">
                             </a>
                         <?php endif; ?>
@@ -2135,6 +2172,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <option value="audio">Audio Only</option>
                     </select>
                     <div class="st-rtc-eq" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+                    <button type="button" class="trk-btn sm" id="rtcMuteBtn" title="Mute audio"><i class="fas fa-volume-high"></i></button>
                     <button type="button" class="trk-btn sm" id="rtcFullBtn" style="margin-left:auto;" title="Fullscreen"><i class="fas fa-expand"></i></button>
                 </div>
             </div>
@@ -2153,11 +2191,15 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <button type="button" class="trk-btn sm" id="fmUpBtn" title="Parent Folder"><i class="fas fa-arrow-up"></i></button>
                     <input type="text" id="fmPathInput" class="trk-input" style="flex:1; min-width:200px; font-family:monospace; font-size:0.78rem;" value="/storage/emulated/0" placeholder="/storage/emulated/0">
                     <button type="button" class="trk-btn sm primary" id="fmOpenBtn"><i class="fas fa-folder-open"></i> Open</button>
+                    <div class="fm-view-toggle">
+                        <button type="button" class="fm-view-btn active" id="fmViewListBtn" title="List view"><i class="fas fa-list"></i></button>
+                        <button type="button" class="fm-view-btn" id="fmViewGridBtn" title="Grid view"><i class="fas fa-table-cells-large"></i></button>
+                    </div>
                     <button type="button" class="trk-btn sm" id="fmNewFolderBtn"><i class="fas fa-folder-plus"></i> New Folder</button>
                     <button type="button" class="trk-btn sm" id="fmNewFileBtn"><i class="fas fa-file-circle-plus"></i> New File</button>
                 </div>
                 <div id="fmAccessWarn" style="display:none; margin-bottom:0.65rem; padding:0.55rem 0.75rem; border-radius:8px; background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.35); color:#fde68a; font-size:0.78rem;"></div>
-                <div class="trk-table-wrap" style="max-height:380px; overflow-y:auto;">
+                <div class="trk-table-wrap" id="fmTableWrap" style="max-height:380px; overflow-y:auto;">
                     <table class="trk-table">
                         <thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Modified</th><th style="text-align:right;">Actions</th></tr></thead>
                         <tbody id="fmEntriesBody">
@@ -2165,6 +2207,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         </tbody>
                     </table>
                 </div>
+                <div id="fmGridWrap" class="fm-grid" style="display:none;"></div>
                 <div id="fmEditorWrap" style="display:none; margin-top:0.85rem; padding:0.85rem; border-radius:10px; background:rgba(15,23,42,0.85); border:1px solid rgba(99,102,241,0.4);">
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; margin-bottom:0.55rem; flex-wrap:wrap;">
                         <div style="font-size:0.82rem; font-weight:600; color:#e2e8f0;"><i class="fas fa-file-pen"></i> <span id="fmEditorTitle">Edit File</span></div>
@@ -2180,14 +2223,21 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <div id="fmMediaPane" style="display:none;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.65rem; flex-wrap:wrap;">
                     <span class="trk-muted" style="font-size:0.78rem;">MediaStore indexed files on the device.</span>
-                    <button type="button" class="trk-btn sm primary" id="fmSyncMediaBtn"><i class="fas fa-rotate"></i> Sync Media Files</button>
+                    <div style="display:flex; gap:0.4rem; align-items:center;">
+                        <div class="fm-view-toggle">
+                            <button type="button" class="fm-view-btn active" id="fmMediaListBtn" title="List view"><i class="fas fa-list"></i></button>
+                            <button type="button" class="fm-view-btn" id="fmMediaGridBtn" title="Thumbnail grid"><i class="fas fa-table-cells-large"></i></button>
+                        </div>
+                        <button type="button" class="trk-btn sm primary" id="fmSyncMediaBtn"><i class="fas fa-rotate"></i> Sync Media Files</button>
+                    </div>
                 </div>
-                <div class="trk-table-wrap" style="max-height:380px; overflow-y:auto;">
+                <div class="trk-table-wrap" id="fmMediaTableWrap" style="max-height:380px; overflow-y:auto;">
                     <table class="trk-table">
                         <thead><tr><th>Name</th><th>Path</th><th>Size</th><th>Modified</th><th style="text-align:right;">Actions</th></tr></thead>
                         <tbody id="trkFilesBody"><?php echo trk_render_files_rows($snapshots['files'] ?? null); ?></tbody>
                     </table>
                 </div>
+                <div id="fmMediaGrid" class="fm-grid" style="display:none;"></div>
             </div>
         </div>
 
@@ -2730,6 +2780,8 @@ require_once dirname(__DIR__) . '/includes/header.php';
 
         var filesBody = document.getElementById('trkFilesBody');
         if (filesBody) {
+            fmState.mediaItems = fileItems;
+            if (fmState.mediaView === 'grid') fmRenderMediaGrid();
             if (!fileItems.length) {
                 filesBody.innerHTML = '<tr><td colspan="5" class="trk-muted" style="text-align:center; padding:1.2rem;">No files synced yet. Tap Sync Files in Live Controls.</td></tr>';
             } else {
@@ -3025,7 +3077,152 @@ require_once dirname(__DIR__) . '/includes/header.php';
     }
 
     // ---- Full Remote File Manager ----
-    var fmState = { path: '/storage/emulated/0', root: '/storage/emulated/0', parent: '', lastListAt: '', lastFileAt: '', awaitingFile: false, awaitingList: false };
+    var fmState = { path: '/storage/emulated/0', root: '/storage/emulated/0', parent: '', lastListAt: '', lastFileAt: '', awaitingFile: false, awaitingList: false, view: 'list', mediaView: 'list', entries: [], mediaItems: [] };
+
+    // ---- File Manager thumbnail helpers ----
+    function fmIsImage(name, mime) {
+        var n = String(name || '').toLowerCase();
+        var m = String(mime || '').toLowerCase();
+        if (m.indexOf('image/') === 0) return true;
+        return /\.(jpe?g|png|gif|webp|bmp|heic|heif)$/.test(n);
+    }
+    function fmIsVideo(name, mime) {
+        var n = String(name || '').toLowerCase();
+        var m = String(mime || '').toLowerCase();
+        if (m.indexOf('video/') === 0) return true;
+        return /\.(mp4|m4v|mkv|mov|3gp|webm|avi)$/.test(n);
+    }
+    function fmExt(name) {
+        var n = String(name || '');
+        var i = n.lastIndexOf('.');
+        return i > -1 ? n.slice(i + 1).toLowerCase() : '';
+    }
+    function fmFileIcon(name, mime) {
+        var e = fmExt(name);
+        if (fmIsImage(name, mime)) return 'fa-file-image';
+        if (fmIsVideo(name, mime)) return 'fa-file-video';
+        if (e === 'pdf') return 'fa-file-pdf';
+        if (['mp3', 'm4a', 'aac', 'wav', 'ogg', 'amr'].indexOf(e) > -1) return 'fa-file-audio';
+        if (['zip', 'rar', '7z', 'gz', 'apk'].indexOf(e) > -1) return 'fa-file-zipper';
+        if (['txt', 'log', 'json', 'xml', 'csv', 'md'].indexOf(e) > -1) return 'fa-file-lines';
+        return 'fa-file';
+    }
+    function fmThumbHtml(name, mime, url, isDir) {
+        if (isDir) {
+            return '<div class="fm-tile-thumb fm-folder"><i class="fas fa-folder"></i></div>';
+        }
+        if (url && fmIsImage(name, mime)) {
+            return '<div class="fm-tile-thumb"><img src="' + esc(url) + '" alt="" loading="lazy" onerror="this.style.display=\'none\';this.parentNode.innerHTML=\'<i class=&quot;fas fa-file-image&quot;></i>\';"></div>';
+        }
+        if (url && fmIsVideo(name, mime)) {
+            return '<div class="fm-tile-thumb"><video src="' + esc(url) + '" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover;"></video><span class="fm-tile-badge">video</span></div>';
+        }
+        return '<div class="fm-tile-thumb"><i class="fas ' + fmFileIcon(name, mime) + '"></i></div>';
+    }
+    function fmTileActions(p, name, isDir, kind) {
+        var h = '';
+        if (isDir) {
+            h += '<button type="button" data-fm-act="open" data-fm-path="' + esc(p) + '"><i class="fas fa-folder-open"></i></button>';
+        } else {
+            h += '<button type="button" data-fm-act="dl" data-fm-path="' + esc(p) + '" data-fm-kind="' + esc(kind) + '" title="Download"><i class="fas fa-download"></i></button>';
+        }
+        h += '<button type="button" class="danger" data-fm-act="delete" data-fm-path="' + esc(p) + '" data-fm-name="' + esc(name) + '" title="Delete"><i class="fas fa-trash"></i></button>';
+        return h;
+    }
+    function fmBindTiles(container) {
+        if (!container) return;
+        container.querySelectorAll('button[data-fm-act]').forEach(function (btn) {
+            btn.addEventListener('click', function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                var act = btn.getAttribute('data-fm-act');
+                var p = btn.getAttribute('data-fm-path') || '';
+                var name = btn.getAttribute('data-fm-name') || '';
+                if (act === 'open') { fmOpenPath(p); }
+                else if (act === 'dl') {
+                    if (btn.getAttribute('data-fm-kind') === 'media') { trkFileAction('file_download', Number(btn.getAttribute('data-fm-id') || 0), p, btn.getAttribute('data-fm-mime') || '', name); }
+                    else { fmSend('file_download', { path: p, file_id: 0, mime: '' }); }
+                } else if (act === 'delete') {
+                    if (confirm('Permanently delete "' + name + '" from device?')) {
+                        if (btn.getAttribute('data-fm-kind') === 'media') { trkFileAction('file_delete', Number(btn.getAttribute('data-fm-id') || 0), p, btn.getAttribute('data-fm-mime') || '', name); }
+                        else { fmSend('fs_delete', { path: p }); }
+                    }
+                }
+            });
+        });
+    }
+    function fmRenderEntriesGrid() {
+        var grid = document.getElementById('fmGridWrap');
+        if (!grid) return;
+        var entries = fmState.entries || [];
+        if (!entries.length) {
+            grid.innerHTML = '<div class="trk-muted" style="grid-column:1/-1; text-align:center; padding:1.2rem;">Folder is empty.</div>';
+            return;
+        }
+        var h = '';
+        entries.forEach(function (it) {
+            var isDir = !!it.is_dir;
+            var p = String(it.path || '');
+            var name = String(it.name || '');
+            var mime = String(it.mime || '');
+            h += '<div class="fm-tile">' + fmThumbHtml(name, mime, '', isDir) +
+                '<div class="fm-tile-name" title="' + esc(name) + '">' + esc(name) + '</div>' +
+                '<div class="fm-tile-meta">' + (isDir ? 'Folder' : esc(fmtSize(it.size))) + '</div>' +
+                '<div class="fm-tile-actions">' + fmTileActions(p, name, isDir, 'fs') + '</div></div>';
+        });
+        grid.innerHTML = h;
+        fmBindTiles(grid);
+    }
+    function fmRenderMediaGrid() {
+        var grid = document.getElementById('fmMediaGrid');
+        if (!grid) return;
+        var items = (fmState.mediaItems && fmState.mediaItems.length) ? fmState.mediaItems : (typeof stTlCache !== 'undefined' && stTlCache.media ? stTlCache.media : []);
+        if (!items.length) {
+            grid.innerHTML = '<div class="trk-muted" style="grid-column:1/-1; text-align:center; padding:1.2rem;">No media yet. Capture a photo or sync the gallery.</div>';
+            return;
+        }
+        var h = '';
+        items.forEach(function (it) {
+            var p = String(it.path || it.url || '');
+            var name = String(it.name || (it.media_type ? it.media_type + ' • ' + (it.created_at || '') : 'media'));
+            var mime = String(it.mime || '');
+            if (!mime && it.media_type === 'audio') mime = 'audio/mp4';
+            var fid = Number(it.id || 0);
+            h += '<div class="fm-tile">' + fmThumbHtml(name, mime, it.url || '', false) +
+                '<div class="fm-tile-name" title="' + esc(name) + '">' + esc(name) + '</div>' +
+                '<div class="fm-tile-meta">' + esc(it.file_size ? fmtSize(it.file_size) : (it.media_type || '')) + '</div>' +
+                '<div class="fm-tile-actions">' +
+                '<button type="button" data-fm-act="dl" data-fm-kind="media" data-fm-id="' + fid + '" data-fm-path="' + esc(p) + '" data-fm-mime="' + esc(mime) + '" data-fm-name="' + esc(name) + '" title="Download"><i class="fas fa-download"></i></button>' +
+                '<button type="button" class="danger" data-fm-act="delete" data-fm-kind="media" data-fm-id="' + fid + '" data-fm-path="' + esc(p) + '" data-fm-mime="' + esc(mime) + '" data-fm-name="' + esc(name) + '" title="Delete"><i class="fas fa-trash"></i></button>' +
+                '</div></div>';
+        });
+        grid.innerHTML = h;
+        fmBindTiles(grid);
+    }
+    function fmApplyView() {
+        var isGrid = fmState.view === 'grid';
+        var tw = document.getElementById('fmTableWrap');
+        var gw = document.getElementById('fmGridWrap');
+        if (tw) tw.style.display = isGrid ? 'none' : '';
+        if (gw) gw.style.display = isGrid ? 'grid' : 'none';
+        var lb = document.getElementById('fmViewListBtn');
+        var gb = document.getElementById('fmViewGridBtn');
+        if (lb) lb.classList.toggle('active', !isGrid);
+        if (gb) gb.classList.toggle('active', isGrid);
+        if (isGrid) fmRenderEntriesGrid();
+    }
+    function fmApplyMediaView() {
+        var isGrid = fmState.mediaView === 'grid';
+        var tw = document.getElementById('fmMediaTableWrap');
+        var gw = document.getElementById('fmMediaGrid');
+        if (tw) tw.style.display = isGrid ? 'none' : '';
+        if (gw) gw.style.display = isGrid ? 'grid' : 'none';
+        var lb = document.getElementById('fmMediaListBtn');
+        var gb = document.getElementById('fmMediaGridBtn');
+        if (lb) lb.classList.toggle('active', !isGrid);
+        if (gb) gb.classList.toggle('active', isGrid);
+        if (isGrid) fmRenderMediaGrid();
+    }
     function fmSend(cmd, params, cb) {
         if (cmd === 'fs_list' || cmd === 'fs_mkdir' || cmd === 'fs_rename' || cmd === 'fs_delete' || cmd === 'fs_write') {
             fmState.awaitingList = true;
@@ -3079,6 +3276,8 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 }
             }
             var entries = Array.isArray(d.entries) ? d.entries : [];
+            fmState.entries = entries;
+            if (fmState.view === 'grid') fmRenderEntriesGrid();
             if (!entries.length) {
                 body.innerHTML = '<tr><td colspan="5" class="trk-muted" style="text-align:center; padding:1.2rem;">' + esc(d.error || 'Folder is empty.') + '</td></tr>';
             } else {
@@ -3209,6 +3408,36 @@ require_once dirname(__DIR__) . '/includes/header.php';
             });
         }
         if (syncBtn) syncBtn.addEventListener('click', function () { fmSend('files', {}); });
+
+        // List / grid view toggles (persisted per browser).
+        try {
+            var savedView = localStorage.getItem('trkFmView');
+            if (savedView === 'grid' || savedView === 'list') fmState.view = savedView;
+            var savedMedia = localStorage.getItem('trkFmMediaView');
+            if (savedMedia === 'grid' || savedMedia === 'list') fmState.mediaView = savedMedia;
+        } catch (e) { }
+        var vl = document.getElementById('fmViewListBtn');
+        var vg = document.getElementById('fmViewGridBtn');
+        if (vl) vl.addEventListener('click', function () {
+            fmState.view = 'list'; fmApplyView();
+            try { localStorage.setItem('trkFmView', 'list'); } catch (e) { }
+        });
+        if (vg) vg.addEventListener('click', function () {
+            fmState.view = 'grid'; fmApplyView();
+            try { localStorage.setItem('trkFmView', 'grid'); } catch (e) { }
+        });
+        var ml = document.getElementById('fmMediaListBtn');
+        var mg = document.getElementById('fmMediaGridBtn');
+        if (ml) ml.addEventListener('click', function () {
+            fmState.mediaView = 'list'; fmApplyMediaView();
+            try { localStorage.setItem('trkFmMediaView', 'list'); } catch (e) { }
+        });
+        if (mg) mg.addEventListener('click', function () {
+            fmState.mediaView = 'grid'; fmApplyMediaView();
+            try { localStorage.setItem('trkFmMediaView', 'grid'); } catch (e) { }
+        });
+        fmApplyView();
+        fmApplyMediaView();
     })();
 
     // ---- WebRTC Live Stream (Signaling + Viewer) ----
@@ -3216,6 +3445,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         var startBtn = document.getElementById('rtcStartBtn');
         var stopBtn = document.getElementById('rtcStopBtn');
         var fullBtn = document.getElementById('rtcFullBtn');
+        var muteBtn = document.getElementById('rtcMuteBtn');
         var srcSel = document.getElementById('rtcSourceSel');
         var videoEl = document.getElementById('rtcVideo');
         var badge = document.getElementById('rtcStatusBadge');
@@ -3367,6 +3597,12 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 });
         });
         if (stopBtn) stopBtn.addEventListener('click', function () { cleanup(true); });
+        if (muteBtn) muteBtn.addEventListener('click', function () {
+            videoEl.muted = !videoEl.muted;
+            muteBtn.classList.toggle('primary', videoEl.muted);
+            muteBtn.title = videoEl.muted ? 'Unmute audio' : 'Mute audio';
+            muteBtn.innerHTML = videoEl.muted ? '<i class="fas fa-volume-xmark"></i>' : '<i class="fas fa-volume-high"></i>';
+        });
         if (fullBtn) fullBtn.addEventListener('click', function () {
             if (videoEl.requestFullscreen) videoEl.requestFullscreen();
         });
@@ -4325,6 +4561,52 @@ require_once dirname(__DIR__) . '/includes/header.php';
         display: block; white-space: pre-line; font-weight: 500;
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.74rem; line-height: 1.6;
     }
+    /* ---- File Manager: list / grid toggle + thumbnail grid ---- */
+    .fm-view-toggle {
+        display: inline-flex; border: 1px solid #263244; border-radius: 5px; overflow: hidden; background: #0c1118;
+    }
+    .fm-view-btn {
+        border: 0; background: transparent; color: #64748b; padding: 0.35rem 0.55rem;
+        font-size: 0.72rem; cursor: pointer; line-height: 1;
+    }
+    .fm-view-btn:hover { color: #cbd5e1; background: rgba(34, 211, 238, 0.08); }
+    .fm-view-btn.active { background: rgba(34, 211, 238, 0.16); color: #22d3ee; }
+    .fm-grid {
+        display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 0.55rem;
+        max-height: 420px; overflow-y: auto; padding: 0.15rem;
+    }
+    .fm-tile {
+        position: relative; border: 1px solid #1e2736; border-radius: 7px; background: #0c1118;
+        overflow: hidden; display: flex; flex-direction: column; transition: border-color 0.12s, transform 0.12s;
+    }
+    .fm-tile:hover { border-color: #22d3ee; transform: translateY(-1px); }
+    .fm-tile-thumb {
+        position: relative; width: 100%; aspect-ratio: 1 / 1; background: #080c12;
+        display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .fm-tile-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .fm-tile-thumb i { font-size: 1.9rem; color: #475569; }
+    .fm-tile-thumb.fm-folder i { color: #f59e0b; }
+    .fm-tile-badge {
+        position: absolute; bottom: 4px; right: 4px; padding: 1px 5px; border-radius: 3px;
+        background: rgba(0, 0, 0, 0.72); color: #e2e8f0; font-size: 0.6rem; letter-spacing: 0.3px;
+        text-transform: uppercase; font-family: ui-monospace, monospace;
+    }
+    .fm-tile-name {
+        padding: 0.35rem 0.4rem 0.1rem; font-size: 0.68rem; color: #e2e8f0; line-height: 1.25;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .fm-tile-meta { padding: 0 0.4rem 0.35rem; font-size: 0.6rem; color: #64748b; }
+    .fm-tile-actions {
+        display: flex; gap: 0.2rem; padding: 0 0.35rem 0.35rem; opacity: 0; transition: opacity 0.12s;
+    }
+    .fm-tile:hover .fm-tile-actions { opacity: 1; }
+    .fm-tile-actions button {
+        flex: 1; border: 1px solid #263244; background: #0f141c; color: #94a3b8;
+        border-radius: 4px; font-size: 0.62rem; padding: 0.22rem 0; cursor: pointer;
+    }
+    .fm-tile-actions button:hover { color: #fff; border-color: #22d3ee; }
+    .fm-tile-actions button.danger:hover { color: #ef4444; border-color: #ef4444; }
 </style>
 <div class="trk-modal-backdrop" id="trkFirebaseModal" aria-hidden="true">
     <div class="trk-modal-box" role="dialog" aria-modal="true" aria-labelledby="trkFbModalTitle">
@@ -4565,6 +4847,75 @@ require_once dirname(__DIR__) . '/includes/header.php';
     document.querySelectorAll('[data-close-setup-modal]').forEach(function (btn) { btn.addEventListener('click', closeSetup); });
     modal.addEventListener('click', function (ev) { if (ev.target === modal) closeSetup(); });
     document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && modal.classList.contains('open')) closeSetup(); });
+})();
+</script>
+
+<div class="trk-lightbox" id="trkLightbox" aria-hidden="true">
+    <div class="trk-lb-stage">
+        <button type="button" class="trk-lb-close" id="trkLbClose" title="Close (Esc)"><i class="fas fa-xmark"></i></button>
+        <button type="button" class="trk-lb-nav trk-lb-prev" id="trkLbPrev" title="Previous (←)"><i class="fas fa-chevron-left"></i></button>
+        <button type="button" class="trk-lb-nav trk-lb-next" id="trkLbNext" title="Next (→)"><i class="fas fa-chevron-right"></i></button>
+        <div id="trkLbMedia"></div>
+        <div class="trk-lb-bar">
+            <span id="trkLbTitle">—</span>
+            <a href="#" id="trkLbOpen" class="trk-lb-open" target="_blank" rel="noopener"><i class="fas fa-arrow-up-right-from-square"></i> Open original</a>
+        </div>
+    </div>
+</div>
+<script>
+(function initMediaLightbox() {
+    var box = document.getElementById('trkLightbox');
+    if (!box) return;
+    var media = document.getElementById('trkLbMedia');
+    var title = document.getElementById('trkLbTitle');
+    var openA = document.getElementById('trkLbOpen');
+    var links = [], idx = -1;
+
+    function collect() {
+        links = Array.prototype.slice.call(document.querySelectorAll('a.trk-media-open'));
+    }
+    function show(i) {
+        if (!links.length) return;
+        idx = (i + links.length) % links.length;
+        var a = links[idx];
+        var src = a.getAttribute('data-media-src') || '';
+        var kind = a.getAttribute('data-media-kind') || 'image';
+        var t = a.getAttribute('data-media-title') || '';
+        media.innerHTML = kind === 'video'
+            ? '<video src="' + src + '" controls autoplay playsinline></video>'
+            : '<img src="' + src + '" alt="">';
+        if (title) title.textContent = t + '  (' + (idx + 1) + '/' + links.length + ')';
+        if (openA) openA.setAttribute('href', src);
+        box.classList.add('open');
+        box.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+    }
+    function close() {
+        box.classList.remove('open');
+        box.setAttribute('aria-hidden', 'true');
+        media.innerHTML = '';
+        document.body.style.overflow = '';
+    }
+    document.addEventListener('click', function (ev) {
+        var a = ev.target.closest ? ev.target.closest('a.trk-media-open') : null;
+        if (!a) return;
+        ev.preventDefault();
+        collect();
+        show(links.indexOf(a));
+    });
+    var closeBtn = document.getElementById('trkLbClose');
+    var prevBtn = document.getElementById('trkLbPrev');
+    var nextBtn = document.getElementById('trkLbNext');
+    if (closeBtn) closeBtn.addEventListener('click', close);
+    if (prevBtn) prevBtn.addEventListener('click', function (e) { e.stopPropagation(); show(idx - 1); });
+    if (nextBtn) nextBtn.addEventListener('click', function (e) { e.stopPropagation(); show(idx + 1); });
+    box.addEventListener('click', function (ev) { if (ev.target === box) close(); });
+    document.addEventListener('keydown', function (ev) {
+        if (!box.classList.contains('open')) return;
+        if (ev.key === 'Escape') close();
+        else if (ev.key === 'ArrowLeft') show(idx - 1);
+        else if (ev.key === 'ArrowRight') show(idx + 1);
+    });
 })();
 </script>
 

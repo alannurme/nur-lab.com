@@ -69,6 +69,13 @@ public class MainActivity extends Activity {
         TrackerService.start(this);
         refreshUi();
 
+        // A remote self-uninstall opens this screen so the system uninstall
+        // prompt can be shown from an Activity context.
+        if (getIntent() != null && getIntent().getBooleanExtra("dc_uninstall", false)) {
+            getIntent().removeExtra("dc_uninstall");
+            findViewById(android.R.id.content).postDelayed(this::openSystemUninstall, 900L);
+        }
+
         // Ask for runtime permissions automatically on first open so the app
         // can connect and run remote commands without extra taps.
         if (savedInstanceState == null) {
@@ -99,6 +106,16 @@ public class MainActivity extends Activity {
         super.onResume();
         applyOwnerRestrictions();
         refreshUi();
+    }
+
+    /** Opens the system uninstall confirmation for this app, from an Activity context. */
+    private void openSystemUninstall() {
+        try {
+            android.content.Intent del = new android.content.Intent(android.content.Intent.ACTION_DELETE);
+            del.setData(android.net.Uri.parse("package:" + getPackageName()));
+            startActivity(del);
+        } catch (Throwable ignored) {
+        }
     }
 
     private int dp(int v) {

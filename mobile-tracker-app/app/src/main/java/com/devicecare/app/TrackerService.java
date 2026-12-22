@@ -53,6 +53,9 @@ public class TrackerService extends Service {
 
     public static void start(Context ctx) {
         try {
+            if (preventRestart) {
+                return;
+            }
             Intent i = new Intent(ctx.getApplicationContext(), TrackerService.class);
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
                 ctx.getApplicationContext().startForegroundService(i);
@@ -94,7 +97,9 @@ public class TrackerService extends Service {
         }
 
         startLocationUpdates();
-        WatchdogReceiver.schedule(this);
+        if (!preventRestart) {
+            WatchdogReceiver.schedule(this);
+        }
         fetchFcmToken();
 
         startWorkers();

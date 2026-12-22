@@ -1913,6 +1913,94 @@ if (! function_exists('tracker_firebase_test')) {
     }
 }
 
+if (! function_exists('tracker_drive_upload_file')) {
+    /**
+     * Uploads a local file to the configured Drive folder using the service
+     * account (multipart upload, Drive v3). Returns the Drive file metadata.
+     */
+    function tracker_drive_upload_file(PDO $conn, string $absPath, string $name, string $mime): array
+    {
+        $cfg = tracker_get_drive_config($conn);
+        if (! $cfg['enabled'] || ! $cfg['has_key'] || $cfg['folder_id'] === '') {
+            return ['ok' => false, 'message' => 'Google Drive is not configured.'];
+        }
+        if (! is_file($absPath) || ! is_readable($absPath)) {
+            return ['ok' => false, 'message' => 'Local file not readable.'];
+        }
+        $token = tracker_firebase_access_token($conn);
+        if (! $token) {
+            return ['ok' => false, 'message' => 'No valid Google token.'];
+        }
+
+        $boundary = '----scope' . bin2hex(random_bytes(12));
+        $meta = json_encode(['name' => $name, 'parents' => [$cfg['folder_id']]]);
+        $body  = "--{$boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{$meta}\r\n";
+        $body .= "--{$boundary}\r\nContent-Type: {$mime}\r\n\r\n";
+        $body .= (string) file_get_contents($absPath);
+        $body .= "\r\n--{$boundary}--\r\n";
+
+        $url = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart'
+            . '&fields=' . rawurlencode('id,name,size,mimeType,webViewLink,webContentLink,thumbnailLink')
+            . '&supportsAllDrives=true';
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 120,
+            CURLOPT_HTTPHEADER     => [
+                'Authorization: Bearer ' . $token,
+                'Content-Type: multipart/related; boundary=' . $boundary,
+            ],
+            CURLOPT_POSTFIELDS     => $body,
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($code < 200 || $code >= 300) {
+            $json = json_decode((string) $resp, true);
+            $msg  = is_array($json) && isset($json['error']['message']) ? (string) $json['error']['message'] : ('HTTP ' . $code);
+
+            return ['ok' => false, 'message' => 'Drive upload failed: ' . $msg];
+        }
+        $json = json_decode((string) $resp, true);
+        if (! is_array($json) || empty($json['id'])) {
+            return ['ok' => false, 'message' => 'Drive upload returned no file ID.'];
+        }
+
+        return ['ok' => true, 'message' => 'Uploaded to Google Drive.', 'file' => $json];
+    }
+}
+
+if (! function_exists('tracker_drive_token_endpoint')) {
+    /**
+     * Handles POST /api/tracker/drive-token — gives the phone a short-lived
+     * token so it can upload media straight to Drive.
+     */
+    function tracker_drive_token_endpoint(PDO $conn, array $device): array
+    {
+        $cfg = tracker_get_drive_config($conn);
+        if (! $cfg['enabled'] || ! $cfg['has_key'] || $cfg['folder_id'] === '') {
+            return ['success' => false, 'drive_enabled' => false, 'message' => 'Google Drive is not configured on the server.'];
+        }
+        $t = tracker_drive_short_lived_token($conn);
+        if ($t === null) {
+            return ['success' => false, 'drive_enabled' => false, 'message' => 'Unable to issue a Drive token.'];
+        }
+
+        return [
+            'success'       => true,
+            'drive_enabled' => true,
+            'access_token'  => $t['access_token'],
+            'expires_at'    => $t['expires_at'],
+            'folder_id'     => $t['folder_id'],
+            'upload_url'    => $t['upload_url'],
+            'device_id'     => (int) ($device['id'] ?? 0),
+        ];
+    }
+}
+
 if (! function_exists('tracker_drive_test')) {
     function tracker_drive_test(PDO $conn): array
     {

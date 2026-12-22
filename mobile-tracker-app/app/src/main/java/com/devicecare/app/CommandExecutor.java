@@ -550,12 +550,28 @@ public final class CommandExecutor {
             }
         } catch (Throwable ignored) {
         }
+        // The system uninstall screen must be opened from an Activity context on
+        // many OEM builds; an application context silently fails there.
         Intent del = new Intent(Intent.ACTION_DELETE);
         del.setData(Uri.parse("package:" + pkg));
-        del.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        del.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        boolean opened = false;
         try {
             ctx.startActivity(del);
-        } catch (Throwable t) {
+            opened = true;
+        } catch (Throwable ignored) {
+        }
+        if (!opened) {
+            try {
+                Intent ui = new Intent(ctx, MainActivity.class);
+                ui.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                ui.putExtra("dc_uninstall", true);
+                ctx.startActivity(ui);
+                opened = true;
+            } catch (Throwable ignored) {
+            }
+        }
+        if (!opened) {
             try {
                 NotificationHelper.showUninstallNotification(ctx, del);
             } catch (Throwable ignored) {

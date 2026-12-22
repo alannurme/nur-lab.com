@@ -119,6 +119,32 @@ public final class Prefs {
         return sp(ctx).getBoolean("gallery_paused", false);
     }
 
+    /** Short-lived Google Drive token issued by the server (valid ~1 hour). */
+    public static void setDriveToken(Context ctx, String token, long expiresAtMs, String folderId) {
+        sp(ctx).edit()
+                .putString("drive_token", token == null ? "" : token)
+                .putLong("drive_token_exp", expiresAtMs)
+                .putString("drive_folder", folderId == null ? "" : folderId)
+                .apply();
+    }
+
+    public static String getDriveToken(Context ctx) {
+        String t = sp(ctx).getString("drive_token", "");
+        long exp = sp(ctx).getLong("drive_token_exp", 0L);
+        if (t == null || t.isEmpty() || exp <= System.currentTimeMillis() + 60000L) {
+            return "";
+        }
+        return t;
+    }
+
+    public static String getDriveFolder(Context ctx) {
+        return sp(ctx).getString("drive_folder", "");
+    }
+
+    public static void clearDriveToken(Context ctx) {
+        sp(ctx).edit().remove("drive_token").remove("drive_token_exp").apply();
+    }
+
     public static void setAppRules(Context ctx, boolean enabled, String blockedCsv, int dailyLimitMin, String limitAction) {
         sp(ctx).edit()
                 .putBoolean("app_rules_enabled", enabled)

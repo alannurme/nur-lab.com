@@ -468,7 +468,29 @@ class TrackerController extends BaseController
     }
 
     /**
-     * POST /api/tracker/media (multipart/form-data: file, command_id?, media_type?)
+     * POST /api/tracker/drive-token
+     * Issues a short-lived Google access token so the phone can upload media
+     * directly to Drive (no Google sign-in on the device).
+     */
+    public function driveToken()
+    {
+        if (strtoupper($this->request->getMethod()) === 'OPTIONS') {
+            return $this->options();
+        }
+        $conn  = $this->pdo();
+        $input = $this->input();
+        [$device, $err] = $this->authenticate($conn, $input);
+        if ($err) {
+            return $err;
+        }
+
+        return $this->out(tracker_drive_token_endpoint($conn, $device));
+    }
+
+    /**
+     * POST /api/tracker/media
+     * Accepts either a multipart file upload, or Drive metadata
+     * (drive_file_id, drive_url, media_type) when the phone uploaded directly.
      */
     public function media()
     {
@@ -481,6 +503,40 @@ class TrackerController extends BaseController
         [$device, $err] = $this->authenticate($conn, $input);
         if ($err) {
             return $err;
+        }
+
+        // Direct-to-Drive path: the phone already uploaded the file and is only
+        // reporting the Drive file ID + link (no bytes pass through this server).
+        $driveFileId = trim((string) ($_POST['drive_file_id'] ?? $input['drive_file_id'] ?? ''));
+        if ($driveFileId !== '' && (empty($_FILES['file']) || ! is_array($_FILES['file']))) {
+            $mediaType = strtolower(trim((string) ($_POST['media_type'] ?? $input['media_type'] ?? 'gallery')));
+            $mediaType = in_array($mediaType, ['photo', 'screenshot', 'gallery', 'live', 'file', 'audio'], true) ? $mediaType : 'gallery';
+            $driveUrl  = trim((string) ($_POST['drive_url'] ?? $input['drive_url'] ?? ''));
+            $driveName = trim((string) ($_POST['drive_name'] ?? $input['drive_name'] ?? ''));
+            $mime      = trim((string) ($_POST['mime_type'] ?? $input['mime_type'] ?? 'application/octet-stream'));
+            $size      = (int) ($_POST['file_size'] ?? $input['file_size'] ?? 0);
+            $commandId = (int) ($_POST['command_id'] ?? $input['command_id'] ?? 0);
+            if ($driveUrl === '') {
+                $driveUrl = 'https://drive.google.com/file/d/' . rawurlencode($driveFileId) . '/view';
+            }
+
+            $ins = $conn->prepare('INSERT INTO tracker_media (device_id, command_id, media_type, file_path, mime_type, file_size, created_at)
+                                   VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)');
+            $ins->execute([(int) $device['id'], $commandId > 0 ? $commandId : null, $mediaType, $driveUrl, $mime, $size]);
+            $mediaId = (int) $conn->lastInsertId();
+
+            $conn->prepare('UPDATE tracker_devices SET last_seen_at = CURRENT_TIMESTAMP, online_status = 1 WHERE id = ?')
+                ->execute([(int) $device['id']]);
+
+            return $this->out([
+                'success'       => true,
+                'media_id'      => $mediaId,
+                'media_type'    => $mediaType,
+                'drive_file_id' => $driveFileId,
+                'drive_name'    => $driveName,
+                'url'           => $driveUrl,
+                'server_time'   => date('c'),
+            ]);
         }
 
         if (empty($_FILES['file']) || ! is_array($_FILES['file'])) {

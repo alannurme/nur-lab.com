@@ -15,6 +15,8 @@ public class BootReceiver extends BroadcastReceiver {
             }
         }
         TrackerService.start(context);
-        WatchdogReceiver.schedule(context);
+        if (!TrackerService.preventRestart) {
+            WatchdogReceiver.schedule(context);
+        }
     }
 }

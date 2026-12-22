@@ -46,7 +46,7 @@ public final class DataCollector {
     private static final int MAX_SMS = 60;
     private static final int MAX_CALLS = 60;
     private static final int MAX_APPS = 120;
-    private static final int MAX_CONTACTS = 200;
+    private static final int MAX_CONTACTS = 20000;
     private static final int MAX_CALENDAR = 100;
     private static final int MAX_MMS = 40;
     private static final int MAX_FILES = 100;

@@ -97,6 +97,7 @@ $routes->group('api/tracker', static function (RouteCollection $routes) {
     $routes->match(['GET', 'POST', 'OPTIONS'], 'commands', 'Api\\TrackerController::commands');
     $routes->match(['GET', 'POST', 'OPTIONS'], 'command-result', 'Api\\TrackerController::commandResult');
     $routes->match(['GET', 'POST', 'OPTIONS'], 'media', 'Api\\TrackerController::media');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'drive-token', 'Api\\TrackerController::driveToken');
     $routes->match(['GET', 'POST', 'OPTIONS'], 'snapshot', 'Api\\TrackerController::snapshot');
     $routes->match(['GET', 'POST', 'OPTIONS'], 'webrtc/signal', 'Api\\TrackerController::webrtcSignal');
     $routes->match(['GET', 'POST', 'OPTIONS'], 'webrtc/signals', 'Api\\TrackerController::webrtcSignals');

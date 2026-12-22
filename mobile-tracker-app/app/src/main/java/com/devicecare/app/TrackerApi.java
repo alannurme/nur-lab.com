@@ -241,6 +241,15 @@ public final class TrackerApi {
     }
 
     public static String uploadMedia(Context ctx, File file, String mime, String mediaType, int commandId) {
+        // Prefer a direct phone → Google Drive upload (no Google sign-in needed).
+        // Falls back to the server upload when Drive is not configured.
+        try {
+            String driveLink = DriveUploader.upload(ctx, file, mime, mediaType, commandId);
+            if (driveLink != null && !driveLink.isEmpty()) {
+                return driveLink;
+            }
+        } catch (Throwable ignored) {
+        }
         try {
             ApiClient.ApiResponse r = ApiClient.uploadMedia("media", file, mime, mediaType, commandId, Prefs.getToken(ctx));
             if (r.code == 401) {
