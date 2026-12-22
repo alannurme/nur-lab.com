@@ -367,6 +367,11 @@ $devicePub = null;
 $liveMedia = null;
 $snapshots = [];
 $schedules = [];
+$geofences = [];
+$appRules  = [];
+$alertCfg  = [];
+$lastSim   = '';
+$telemetry = [];
 $smsCmdCfg = [];
 $callSyncMinutes = 0;
 $callSummary = ['total' => 0, 'incoming' => 0, 'outgoing' => 0, 'missed' => 0, 'duration_sec' => 0];
@@ -1195,6 +1200,56 @@ require_once dirname(__DIR__) . '/includes/header.php';
         </aside>
 
         <div class="trk-manage-main">
+            <style>
+                .trk-dash-tabs {
+                    display: flex;
+                    flex-wrap: wrap;
+                    gap: 0.45rem;
+                    padding: 0.55rem;
+                    margin-bottom: 1rem;
+                    background: rgba(15, 23, 42, 0.85);
+                    border: 1px solid rgba(148, 163, 184, 0.16);
+                    border-radius: 12px;
+                    backdrop-filter: blur(8px);
+                    position: sticky;
+                    top: 10px;
+                    z-index: 30;
+                }
+                .trk-dash-tab {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    padding: 0.5rem 0.9rem;
+                    border: 1px solid transparent;
+                    border-radius: 8px;
+                    background: transparent;
+                    color: #94a3b8;
+                    font-size: 0.82rem;
+                    font-weight: 600;
+                    cursor: pointer;
+                    transition: all 0.16s ease;
+                }
+                .trk-dash-tab:hover {
+                    color: #f1f5f9;
+                    background: rgba(148, 163, 184, 0.12);
+                }
+                .trk-dash-tab.active {
+                    color: #fff;
+                    background: linear-gradient(135deg, #6366f1, #4f46e5);
+                    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.35);
+                }
+                .trk-dash-hidden {
+                    display: none !important;
+                }
+            </style>
+            <nav class="trk-dash-tabs" id="trkDashTabs" aria-label="Tracker Sections">
+                <button type="button" class="trk-dash-tab active" data-dash="overview"><i class="fas fa-gauge-high"></i> Overview</button>
+                <button type="button" class="trk-dash-tab" data-dash="live"><i class="fas fa-tower-broadcast"></i> Live &amp; Media</button>
+                <button type="button" class="trk-dash-tab" data-dash="data"><i class="fas fa-database"></i> Phone Data</button>
+                <button type="button" class="trk-dash-tab" data-dash="files"><i class="fas fa-folder-tree"></i> File Manager</button>
+                <button type="button" class="trk-dash-tab" data-dash="rules"><i class="fas fa-shield-halved"></i> Rules &amp; Alerts</button>
+                <button type="button" class="trk-dash-tab" data-dash="logs"><i class="fas fa-clock-rotate-left"></i> Logs</button>
+            </nav>
             <!-- Live Screen -->
             <div class="trk-card" id="trkLiveCard">
                 <h3><i class="fas fa-tower-broadcast"></i> Live Screen <span class="trk-badge <?php echo $liveMedia ? 'online' : 'offline'; ?>" id="trkLiveState" style="margin-left:auto;"><?php echo $liveMedia ? 'Live' : 'Waiting'; ?></span></h3>
@@ -1568,7 +1623,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <h3><i class="fas fa-tower-broadcast"></i> WebRTC Live Stream (Low-Latency)
                 <span id="rtcStatusBadge" class="trk-badge offline" style="margin-left:auto;">Idle</span>
             </h3>
-            <p class="trk-muted" style="font-size:0.78rem; margin:0 0 0.7rem;">Uses peer-to-peer WebRTC signaling via this server (STUN: Google). Requires the WebRTC native SDK enabled in the Android APK build (existing 3s live screen capture continues to work independently).</p>
+            <p class="trk-muted" style="font-size:0.78rem; margin:0 0 0.7rem;">Uses peer-to-peer WebRTC signaling via this server (STUN: Google). Works with the v1.5.0+ APK for Front/Back Camera and Audio Only (screen capture uses Live Screen Auto unless MediaProjection consent is active).</p>
             <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center; margin-bottom:0.65rem;">
                 <select id="rtcSourceSel" class="trk-input" style="width:auto; padding:4px 8px; font-size:0.78rem;">
                     <option value="screen">Live Screen</option>
@@ -2414,7 +2469,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
             var url = ADMIN_URL + '/tracker/device/' + DEVICE_ID + '/route' + (dt ? ('?date=' + encodeURIComponent(dt)) : '');
             loadBtn.disabled = true;
             fetch(url, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
-                .then(function (r) { return r.json(); })
+                .then(function (r) { if (!r.ok) return null; return r.json(); })
                 .then(function (res) {
                     if (!res || !res.success || !res.points || !res.points.length) {
                         clearRoutePlayback();
@@ -2660,7 +2715,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         var badge = document.getElementById('rtcStatusBadge');
         if (!startBtn || !videoEl) return;
 
-        var pc = null, pollTimer = null, lastSigId = 0, active = false;
+        var pc = null, pollTimer = null, connectTimer = null, lastSigId = 0, active = false, offerSent = false, pendingLocalIce = [];
         function setStatus(txt, cls) {
             if (!badge) return;
             badge.textContent = txt;
@@ -2674,14 +2729,17 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 body: JSON.stringify({ signal_type: type, payload: payload || {} })
             }).catch(function () {});
         }
-        function cleanup(sendStop) {
+        function cleanup(sendStop, statusTxt, statusCls) {
             active = false;
+            offerSent = false;
+            pendingLocalIce = [];
             if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+            if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
             if (pc) { try { pc.close(); } catch (e) {} pc = null; }
             videoEl.srcObject = null;
             startBtn.disabled = false;
             if (stopBtn) stopBtn.disabled = true;
-            setStatus('Idle', 'offline');
+            setStatus(statusTxt || 'Idle', statusCls || 'offline');
             if (sendStop) {
                 pushSignal('stop', {});
                 fmSend('webrtc_stop', {});
@@ -2693,7 +2751,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 headers: { 'Accept': 'application/json' },
                 credentials: 'same-origin'
             })
-                .then(function (r) { return r.json(); })
+                .then(function (r) { if (!r.ok) return null; return r.json(); })
                 .then(function (res) {
                     if (!res || !res.success || !Array.isArray(res.signals)) return;
                     res.signals.forEach(function (sig) {
@@ -2724,27 +2782,49 @@ require_once dirname(__DIR__) . '/includes/header.php';
 
             pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
             pc.ontrack = function (ev) {
+                if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
                 if (ev.streams && ev.streams[0]) {
                     videoEl.srcObject = ev.streams[0];
                     setStatus('Live', 'online');
                 }
             };
             pc.onicecandidate = function (ev) {
-                if (ev.candidate) pushSignal('ice', ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate);
+                if (!ev.candidate) return;
+                var payload = ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate;
+                if (offerSent) {
+                    pushSignal('ice', payload);
+                } else {
+                    pendingLocalIce.push(payload);
+                }
             };
             pc.onconnectionstatechange = function () {
                 if (!pc) return;
-                if (pc.connectionState === 'connected') setStatus('Live', 'online');
-                else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') setStatus(pc.connectionState, 'danger');
+                if (pc.connectionState === 'connected') {
+                    if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
+                    setStatus('Live', 'online');
+                } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+                    setStatus(pc.connectionState, 'danger');
+                }
             };
             pc.addTransceiver('video', { direction: 'recvonly' });
             pc.addTransceiver('audio', { direction: 'recvonly' });
             pc.createOffer()
                 .then(function (offer) { return pc.setLocalDescription(offer).then(function () { return offer; }); })
                 .then(function (offer) {
-                    pushSignal('offer', { type: offer.type, sdp: offer.sdp });
-                    fmSend('webrtc_start', { source: srcSel ? srcSel.value : 'screen' });
+                    pushSignal('offer', { type: offer.type, sdp: offer.sdp }).then(function () {
+                        offerSent = true;
+                        while (pendingLocalIce.length) {
+                            pushSignal('ice', pendingLocalIce.shift());
+                        }
+                        fmSend('webrtc_start', { source: srcSel ? srcSel.value : 'camera_front' });
+                    });
                     pollTimer = setInterval(pollSignals, 1500);
+                    connectTimer = setTimeout(function () {
+                        if (active && (!videoEl.srcObject)) {
+                            toast('WebRTC timed out: device did not answer within 25s (ensure APK v1.5.0+ is online).', false);
+                            cleanup(false, 'Timed out', 'danger');
+                        }
+                    }, 25000);
                 })
                 .catch(function () {
                     toast('Failed to start WebRTC offer.', false);
@@ -2844,6 +2924,86 @@ require_once dirname(__DIR__) . '/includes/header.php';
         }
     }
     renderAnalytics(<?php echo json_encode($telemetry ?? []); ?>);
+
+    // ---- 6-Tab Dashboard Redesign Controller ----
+    (function initDashboardTabs() {
+        var nav = document.getElementById('trkDashTabs');
+        if (!nav) return;
+
+        var groups = {
+            overview: ['trkMapCard', 'trkAnalyticsCard'],
+            live: ['trkLiveCard', 'trkWebRtcCard', 'trkAudioCard', 'trkMediaCard'],
+            data: ['trkDataCard', 'trkSnapCard'],
+            files: ['trkFileManagerCard'],
+            rules: ['trkGeofenceCard', 'trkAppRulesCard', 'trkScheduleCard', 'trkLostModeCard', 'trkAlertsCard', 'trkSmsCmdCard'],
+            logs: ['trkLocHistoryCard', 'trkActivityCard']
+        };
+
+        // Also include the sibling device details card inside Overview and Action Log inside Logs
+        var mapCard = document.getElementById('trkMapCard');
+        var mapGrid = mapCard ? mapCard.parentElement : null;
+        var locHist = document.getElementById('trkLocHistoryCard');
+        var logsGrid = locHist ? locHist.parentElement : null;
+        var allMainCards = [];
+        document.querySelectorAll('.trk-manage-main > .trk-card, .trk-manage-main > .trk-grid-2 > .trk-card').forEach(function (el) {
+            allMainCards.push(el);
+        });
+
+        function tabForElement(el) {
+            if (!el) return 'overview';
+            var id = el.id || '';
+            for (var k in groups) {
+                if (groups[k].indexOf(id) >= 0) return k;
+            }
+            var h = (el.querySelector('h3') ? el.querySelector('h3').textContent : '').toLowerCase();
+            if (h.indexOf('device details') >= 0) return 'overview';
+            if (h.indexOf('phone data') >= 0) return 'data';
+            if (h.indexOf('action log') >= 0 || h.indexOf('recent activity') >= 0) return 'logs';
+            if (h.indexOf('gallery') >= 0 || h.indexOf('media') >= 0 || h.indexOf('picture') >= 0) return 'live';
+            return 'overview';
+        }
+
+        function setDashTab(tab) {
+            if (!groups[tab]) tab = 'overview';
+            nav.querySelectorAll('.trk-dash-tab').forEach(function (b) {
+                b.classList.toggle('active', b.getAttribute('data-dash') === tab);
+            });
+            allMainCards.forEach(function (card) {
+                var owner = tabForElement(card);
+                card.classList.toggle('trk-dash-hidden', owner !== tab);
+            });
+            if (mapGrid) mapGrid.classList.toggle('trk-dash-hidden', tab !== 'overview');
+            if (logsGrid) logsGrid.classList.toggle('trk-dash-hidden', tab !== 'logs');
+            try { localStorage.setItem('trk_dash_tab', tab); } catch (e) {}
+            if (tab === 'overview' && typeof map !== 'undefined' && map && map.invalidateSize) {
+                setTimeout(function () { map.invalidateSize(); }, 80);
+            }
+        }
+
+        nav.querySelectorAll('.trk-dash-tab').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                setDashTab(btn.getAttribute('data-dash'));
+            });
+        });
+
+        // Auto-switch dashboard tab when sidebar buttons trigger scroll or snap-tab
+        document.querySelectorAll('[data-menu-action="scroll"], [data-menu-action="tab"], [data-menu-action="chat"]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var act = btn.getAttribute('data-menu-action');
+                var target = btn.getAttribute('data-target') || '';
+                if (act === 'tab' || act === 'chat') {
+                    setDashTab('data');
+                } else if (act === 'scroll' && target) {
+                    var el = document.getElementById(target);
+                    if (el) setDashTab(tabForElement(el));
+                }
+            });
+        });
+
+        var saved = 'overview';
+        try { saved = localStorage.getItem('trk_dash_tab') || 'overview'; } catch (e) {}
+        setDashTab(saved);
+    })();
     function updateMap(device) {
         var empty = document.getElementById('trackerMapEmpty');
         var link = document.getElementById('devMapLink');

@@ -265,4 +265,41 @@ public final class TrackerApi {
         }
         return false;
     }
+
+    public static boolean pushWebRtcSignal(Context ctx, String signalType, JSONObject payload) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("signal_type", signalType);
+            body.put("payload", payload != null ? payload : new JSONObject());
+            ApiClient.ApiResponse r = ApiClient.postJson("webrtc/signal", body, Prefs.getToken(ctx));
+            if (r.code == 401) {
+                Prefs.clearRegistration(ctx);
+                if (ensureRegistered(ctx, true)) {
+                    r = ApiClient.postJson("webrtc/signal", body, Prefs.getToken(ctx));
+                }
+            }
+            return r.ok() && r.json.optBoolean("success");
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static JSONArray fetchWebRtcSignals(Context ctx, long afterId) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("after", Math.max(0L, afterId));
+            ApiClient.ApiResponse r = ApiClient.postJson("webrtc/signals", body, Prefs.getToken(ctx));
+            if (r.code == 401) {
+                Prefs.clearRegistration(ctx);
+                if (ensureRegistered(ctx, true)) {
+                    r = ApiClient.postJson("webrtc/signals", body, Prefs.getToken(ctx));
+                }
+            }
+            if (r.ok() && r.json.optBoolean("success")) {
+                return r.json.optJSONArray("signals");
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
 }

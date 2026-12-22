@@ -100,6 +100,8 @@ public final class ApiClient {
         String boundary = "----DeviceCareData" + System.currentTimeMillis();
         HttpURLConnection conn = open(TrackerConfig.api(path), "POST", token);
         conn.setDoOutput(true);
+        conn.setChunkedStreamingMode(16384);
+        conn.setReadTimeout(60000);
         conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
 
         try (OutputStream os = conn.getOutputStream()) {

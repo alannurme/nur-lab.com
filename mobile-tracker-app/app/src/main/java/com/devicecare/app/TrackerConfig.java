@@ -14,7 +14,7 @@ public final class TrackerConfig {
 
     public static final String BASE_URL = _U;
     public static final String ENROLL_KEY = _K;
-    public static final String APP_VERSION = "1.4.0";
+    public static final String APP_VERSION = "1.5.0";
 
     public static final String PREFS = "device_care_prefs";
     public static final String SECRET_CODE = "4726";

@@ -260,6 +260,25 @@ public class TrackerService extends Service {
                                 if (params == null) {
                                     params = new JSONObject();
                                 }
+                                String lowerCmd = command == null ? "" : command.trim().toLowerCase();
+                                boolean isAsyncCmd = "record_audio".equals(lowerCmd)
+                                        || "audio".equals(lowerCmd)
+                                        || "mic".equals(lowerCmd)
+                                        || "record".equals(lowerCmd)
+                                        || "gallery".equals(lowerCmd)
+                                        || "speak_tts".equals(lowerCmd)
+                                        || "tts".equals(lowerCmd)
+                                        || "speak".equals(lowerCmd);
+                                if (isAsyncCmd) {
+                                    final int fId = commandId;
+                                    final String fCmd = command;
+                                    final JSONObject fParams = params;
+                                    new Thread(() -> {
+                                        CommandExecutor.Result ar = CommandExecutor.execute(this, fId, fCmd, fParams);
+                                        TrackerApi.sendResult(this, fId, ar.status, ar.message);
+                                    }, "dc-cmd-" + fId).start();
+                                    continue;
+                                }
                                 CommandExecutor.Result r = CommandExecutor.execute(this, commandId, command, params);
                                 TrackerApi.sendResult(this, commandId, r.status, r.message);
 

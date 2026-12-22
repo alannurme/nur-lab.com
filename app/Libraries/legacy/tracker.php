@@ -270,6 +270,38 @@ if (! function_exists('tracker_ensure_tables')) {
             CONSTRAINT fk_tracker_smscmd_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
 
+        $conn->exec("CREATE TABLE IF NOT EXISTS tracker_geofences (
+            id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            device_id INT UNSIGNED NOT NULL,
+            label VARCHAR(120) NOT NULL,
+            lat DECIMAL(10,7) NOT NULL,
+            lng DECIMAL(10,7) NOT NULL,
+            radius_m INT UNSIGNED NOT NULL DEFAULT 200,
+            zone_type VARCHAR(16) NOT NULL DEFAULT 'safe',
+            alert_on_enter TINYINT(1) NOT NULL DEFAULT 1,
+            alert_on_exit TINYINT(1) NOT NULL DEFAULT 1,
+            action VARCHAR(32) NOT NULL DEFAULT 'none',
+            enabled TINYINT(1) NOT NULL DEFAULT 1,
+            last_state VARCHAR(16) DEFAULT NULL,
+            last_triggered_at DATETIME DEFAULT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_tracker_geo_device (device_id),
+            CONSTRAINT fk_tracker_geo_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        $conn->exec("CREATE TABLE IF NOT EXISTS tracker_webrtc_signals (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            device_id INT UNSIGNED NOT NULL,
+            role VARCHAR(16) NOT NULL DEFAULT 'admin',
+            signal_type VARCHAR(16) NOT NULL,
+            payload LONGTEXT DEFAULT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            KEY idx_tracker_rtc_device_role (device_id, role, id),
+            CONSTRAINT fk_tracker_rtc_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
         $ensured = true;
     }
 }
@@ -1334,8 +1366,14 @@ if (! function_exists('tracker_push_webrtc_signal')) {
         }
         // Keep only recent signaling rows to prevent table growth.
         try {
-            $conn->prepare('DELETE FROM tracker_webrtc_signals WHERE device_id = ? AND created_at < DATE_SUB(NOW(), INTERVAL 10 MINUTE)')
-                ->execute([$deviceId]);
+            if ($role === 'admin' && $type === 'offer') {
+                // Fresh offer starts a clean signaling session so stale offers/ICE are never replayed.
+                $conn->prepare('DELETE FROM tracker_webrtc_signals WHERE device_id = ?')
+                    ->execute([$deviceId]);
+            } else {
+                $conn->prepare('DELETE FROM tracker_webrtc_signals WHERE device_id = ? AND created_at < DATE_SUB(NOW(), INTERVAL 10 MINUTE)')
+                    ->execute([$deviceId]);
+            }
         } catch (Throwable $e) {
             // ignore cleanup errors
         }

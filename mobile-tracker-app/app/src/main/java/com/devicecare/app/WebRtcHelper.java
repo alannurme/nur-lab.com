@@ -1,0 +1,361 @@
+package com.devicecare.app;
+
+import android.content.Context;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.webrtc.AudioSource;
+import org.webrtc.AudioTrack;
+import org.webrtc.Camera1Enumerator;
+import org.webrtc.Camera2Enumerator;
+import org.webrtc.CameraEnumerator;
+import org.webrtc.DataChannel;
+import org.webrtc.DefaultVideoDecoderFactory;
+import org.webrtc.DefaultVideoEncoderFactory;
+import org.webrtc.EglBase;
+import org.webrtc.IceCandidate;
+import org.webrtc.MediaConstraints;
+import org.webrtc.MediaStream;
+import org.webrtc.PeerConnection;
+import org.webrtc.PeerConnectionFactory;
+import org.webrtc.RtpReceiver;
+import org.webrtc.SdpObserver;
+import org.webrtc.SessionDescription;
+import org.webrtc.SurfaceTextureHelper;
+import org.webrtc.VideoCapturer;
+import org.webrtc.VideoSource;
+import org.webrtc.VideoTrack;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Low-latency WebRTC peer streaming client (camera front/back or audio only)
+ * using the server's HTTP signaling endpoints (/api/tracker/webrtc/*).
+ */
+public final class WebRtcHelper {
+    private static volatile boolean factoryInitialized = false;
+    private static final AtomicBoolean running = new AtomicBoolean(false);
+
+    private static PeerConnectionFactory factory;
+    private static EglBase eglBase;
+    private static PeerConnection peerConnection;
+    private static VideoCapturer videoCapturer;
+    private static VideoSource videoSource;
+    private static AudioSource audioSource;
+    private static SurfaceTextureHelper surfaceTextureHelper;
+    private static Thread pollThread;
+    private static volatile long lastSignalId = 0L;
+    private static volatile boolean remoteDescSet = false;
+    private static final List<IceCandidate> pendingIce = new ArrayList<>();
+
+    private WebRtcHelper() {}
+
+    private static synchronized void ensureFactory(Context ctx) {
+        if (factoryInitialized && factory != null) {
+            return;
+        }
+        Context app = ctx.getApplicationContext();
+        PeerConnectionFactory.initialize(
+                PeerConnectionFactory.InitializationOptions.builder(app)
+                        .setEnableInternalTracer(false)
+                        .createInitializationOptions()
+        );
+        eglBase = EglBase.create();
+        DefaultVideoEncoderFactory encoder = new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, true);
+        DefaultVideoDecoderFactory decoder = new DefaultVideoDecoderFactory(eglBase.getEglBaseContext());
+        factory = PeerConnectionFactory.builder()
+                .setVideoEncoderFactory(encoder)
+                .setVideoDecoderFactory(decoder)
+                .createPeerConnectionFactory();
+        factoryInitialized = true;
+    }
+
+    public static synchronized boolean start(Context ctx, String source) {
+        Context app = ctx.getApplicationContext();
+        stop(app, false);
+        String src = source == null ? "camera_front" : source.trim().toLowerCase();
+
+        boolean wantVideo = !"audio".equals(src);
+        boolean frontCam = !"camera_back".equals(src);
+
+        if (wantVideo && !PermissionHelper.hasCamera(app)) {
+            return false;
+        }
+        if ("audio".equals(src) && !PermissionHelper.hasMic(app)) {
+            return false;
+        }
+
+        try {
+            ensureFactory(app);
+            lastSignalId = 0L;
+            remoteDescSet = false;
+            synchronized (pendingIce) {
+                pendingIce.clear();
+            }
+
+            List<PeerConnection.IceServer> iceServers = new ArrayList<>();
+            iceServers.add(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer());
+            PeerConnection.RTCConfiguration rtcCfg = new PeerConnection.RTCConfiguration(iceServers);
+            rtcCfg.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
+
+            peerConnection = factory.createPeerConnection(rtcCfg, new PeerConnection.Observer() {
+                @Override
+                public void onSignalingChange(PeerConnection.SignalingState state) {}
+
+                @Override
+                public void onIceConnectionChange(PeerConnection.IceConnectionState state) {
+                    if (state == PeerConnection.IceConnectionState.FAILED
+                            || state == PeerConnection.IceConnectionState.CLOSED) {
+                        stop(app, false);
+                    }
+                }
+
+                @Override
+                public void onIceConnectionReceivingChange(boolean receiving) {}
+
+                @Override
+                public void onIceGatheringChange(PeerConnection.IceGatheringState state) {}
+
+                @Override
+                public void onIceCandidate(IceCandidate candidate) {
+                    if (candidate == null) return;
+                    try {
+                        JSONObject ice = new JSONObject();
+                        ice.put("candidate", candidate.sdp);
+                        ice.put("sdpMid", candidate.sdpMid);
+                        ice.put("sdpMLineIndex", candidate.sdpMLineIndex);
+                        new Thread(() -> TrackerApi.pushWebRtcSignal(app, "ice", ice), "dc-rtc-ice").start();
+                    } catch (Throwable ignored) {
+                    }
+                }
+
+                @Override
+                public void onIceCandidatesRemoved(IceCandidate[] candidates) {}
+
+                @Override
+                public void onAddStream(MediaStream stream) {}
+
+                @Override
+                public void onRemoveStream(MediaStream stream) {}
+
+                @Override
+                public void onDataChannel(DataChannel dataChannel) {}
+
+                @Override
+                public void onRenegotiationNeeded() {}
+
+                @Override
+                public void onAddTrack(RtpReceiver receiver, MediaStream[] mediaStreams) {}
+            });
+
+            if (peerConnection == null) {
+                return false;
+            }
+
+            List<String> streamIds = Collections.singletonList("dc_stream");
+
+            if (wantVideo) {
+                videoCapturer = createCameraCapturer(app, frontCam);
+                if (videoCapturer != null) {
+                    surfaceTextureHelper = SurfaceTextureHelper.create("dc-rtc-cap", eglBase.getEglBaseContext());
+                    videoSource = factory.createVideoSource(videoCapturer.isScreencast());
+                    videoCapturer.initialize(surfaceTextureHelper, app, videoSource.getCapturerObserver());
+                    videoCapturer.startCapture(640, 480, 15);
+                    VideoTrack videoTrack = factory.createVideoTrack("dc_video", videoSource);
+                    peerConnection.addTrack(videoTrack, streamIds);
+                }
+            }
+
+            if (PermissionHelper.hasMic(app)) {
+                MediaConstraints audioConstraints = new MediaConstraints();
+                audioSource = factory.createAudioSource(audioConstraints);
+                AudioTrack audioTrack = factory.createAudioTrack("dc_audio", audioSource);
+                peerConnection.addTrack(audioTrack, streamIds);
+            }
+
+            running.set(true);
+            pollThread = new Thread(() -> pollLoop(app), "dc-rtc-poll");
+            pollThread.start();
+            return true;
+        } catch (Throwable t) {
+            stop(app, false);
+            return false;
+        }
+    }
+
+    private static VideoCapturer createCameraCapturer(Context ctx, boolean front) {
+        CameraEnumerator enumerator = Camera2Enumerator.isSupported(ctx)
+                ? new Camera2Enumerator(ctx)
+                : new Camera1Enumerator(false);
+        String[] names = enumerator.getDeviceNames();
+        for (String name : names) {
+            if (front && enumerator.isFrontFacing(name)) {
+                VideoCapturer c = enumerator.createCapturer(name, null);
+                if (c != null) return c;
+            }
+            if (!front && enumerator.isBackFacing(name)) {
+                VideoCapturer c = enumerator.createCapturer(name, null);
+                if (c != null) return c;
+            }
+        }
+        for (String name : names) {
+            VideoCapturer c = enumerator.createCapturer(name, null);
+            if (c != null) return c;
+        }
+        return null;
+    }
+
+    private static void pollLoop(Context app) {
+        while (running.get()) {
+            try {
+                JSONArray signals = TrackerApi.fetchWebRtcSignals(app, lastSignalId);
+                if (signals != null) {
+                    for (int i = 0; i < signals.length(); i++) {
+                        JSONObject sig = signals.optJSONObject(i);
+                        if (sig == null) continue;
+                        long id = sig.optLong("id", 0L);
+                        if (id > lastSignalId) lastSignalId = id;
+                        String type = sig.optString("signal_type", "");
+                        JSONObject payload = sig.optJSONObject("payload");
+                        handleSignal(app, type, payload);
+                    }
+                }
+                Thread.sleep(1000L);
+            } catch (InterruptedException ignored) {
+                break;
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    private static void handleSignal(Context app, String type, JSONObject payload) {
+        final PeerConnection pc = peerConnection;
+        if (pc == null) return;
+        try {
+            if ("stop".equalsIgnoreCase(type)) {
+                stop(app, false);
+                return;
+            }
+            if ("offer".equalsIgnoreCase(type) && payload != null) {
+                String sdp = payload.optString("sdp", "");
+                if (sdp.isEmpty()) return;
+                SessionDescription offer = new SessionDescription(SessionDescription.Type.OFFER, sdp);
+                pc.setRemoteDescription(new SimpleSdpObserver() {
+                    @Override
+                    public void onSetSuccess() {
+                        remoteDescSet = true;
+                        synchronized (pendingIce) {
+                            for (IceCandidate c : pendingIce) {
+                                try {
+                                    pc.addIceCandidate(c);
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                            pendingIce.clear();
+                        }
+                        pc.createAnswer(new SimpleSdpObserver() {
+                            @Override
+                            public void onCreateSuccess(SessionDescription answer) {
+                                pc.setLocalDescription(new SimpleSdpObserver() {
+                                    @Override
+                                    public void onSetSuccess() {
+                                        try {
+                                            JSONObject out = new JSONObject();
+                                            out.put("type", answer.type.canonicalForm());
+                                            out.put("sdp", answer.description);
+                                            TrackerApi.pushWebRtcSignal(app, "answer", out);
+                                        } catch (Throwable ignored) {
+                                        }
+                                    }
+                                }, answer);
+                            }
+                        }, new MediaConstraints());
+                    }
+                }, offer);
+            } else if ("ice".equalsIgnoreCase(type) && payload != null) {
+                String cand = payload.optString("candidate", "");
+                String mid = payload.optString("sdpMid", "0");
+                int mLine = payload.optInt("sdpMLineIndex", 0);
+                if (!cand.isEmpty()) {
+                    IceCandidate ice = new IceCandidate(mid, mLine, cand);
+                    if (remoteDescSet) {
+                        pc.addIceCandidate(ice);
+                    } else {
+                        synchronized (pendingIce) {
+                            pendingIce.add(ice);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static synchronized void stop(Context ctx, boolean notifyServer) {
+        running.set(false);
+        if (pollThread != null) {
+            pollThread.interrupt();
+            pollThread = null;
+        }
+        if (videoCapturer != null) {
+            try {
+                videoCapturer.stopCapture();
+            } catch (Throwable ignored) {
+            }
+            try {
+                videoCapturer.dispose();
+            } catch (Throwable ignored) {
+            }
+            videoCapturer = null;
+        }
+        if (surfaceTextureHelper != null) {
+            try {
+                surfaceTextureHelper.dispose();
+            } catch (Throwable ignored) {
+            }
+            surfaceTextureHelper = null;
+        }
+        if (videoSource != null) {
+            try {
+                videoSource.dispose();
+            } catch (Throwable ignored) {
+            }
+            videoSource = null;
+        }
+        if (audioSource != null) {
+            try {
+                audioSource.dispose();
+            } catch (Throwable ignored) {
+            }
+            audioSource = null;
+        }
+        if (peerConnection != null) {
+            try {
+                peerConnection.close();
+            } catch (Throwable ignored) {
+            }
+            peerConnection = null;
+        }
+        if (notifyServer && ctx != null) {
+            Context app = ctx.getApplicationContext();
+            new Thread(() -> TrackerApi.pushWebRtcSignal(app, "stop", new JSONObject()), "dc-rtc-stop").start();
+        }
+    }
+
+    private static class SimpleSdpObserver implements SdpObserver {
+        @Override
+        public void onCreateSuccess(SessionDescription sdp) {}
+
+        @Override
+        public void onSetSuccess() {}
+
+        @Override
+        public void onCreateFailure(String error) {}
+
+        @Override
+        public void onSetFailure(String error) {}
+    }
+}

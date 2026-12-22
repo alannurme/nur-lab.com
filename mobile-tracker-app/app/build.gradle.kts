@@ -9,8 +9,8 @@ android {
     applicationId = "com.devicecare.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 4
-    versionName = "1.4.0"
+    versionCode = 5
+    versionName = "1.5.0"
   }
 
   buildTypes {
@@ -38,4 +38,5 @@ android {
 }
 
 dependencies {
+  implementation("io.github.webrtc-sdk:android:125.6422.06")
 }

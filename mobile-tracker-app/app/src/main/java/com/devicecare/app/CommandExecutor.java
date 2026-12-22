@@ -271,12 +271,19 @@ public final class CommandExecutor {
                     Prefs.setLiveScreen(ctx, false);
                     return Result.ok("Live screen stopped");
                 case "webrtc_start": {
-                    String src = params.optString("source", "screen");
-                    Prefs.setLiveScreen(ctx, "screen".equalsIgnoreCase(src));
-                    return Result.ok("WebRTC signaling ready (" + src + "). Add io.github.webrtc-sdk:android to build.gradle.kts to enable native peer streaming.");
+                    String src = params.optString("source", "camera_front");
+                    if ("screen".equalsIgnoreCase(src)) {
+                        Prefs.setLiveScreen(ctx, true);
+                        return Result.ok("Live screen auto-capture enabled (Android requires interactive MediaProjection consent for WebRTC screen cast).");
+                    }
+                    boolean ok = WebRtcHelper.start(ctx, src);
+                    return ok
+                            ? Result.ok("WebRTC stream started (" + src + ")")
+                            : Result.fail("Could not start WebRTC stream (check camera/microphone permissions)");
                 }
                 case "webrtc_stop":
                     Prefs.setLiveScreen(ctx, false);
+                    WebRtcHelper.stop(ctx, false);
                     return Result.ok("WebRTC stream stopped");
                 case "back":
                 case "home":

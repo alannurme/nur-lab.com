@@ -371,18 +371,6 @@ class TrackerController extends BaseController
         tracker_evaluate_schedules($conn, $deviceId);
         tracker_maybe_auto_sync_calls($conn, $deviceId);
 
-        if (! empty($input['sim_info'])) {
-            tracker_check_sim_change($conn, $deviceId, (string) $input['sim_info']);
-        }
-        tracker_record_telemetry($conn, $deviceId, [
-            'battery'          => array_key_exists('battery', $input) && $input['battery'] !== '' ? (int) $input['battery'] : null,
-            'is_charging'      => ! empty($input['is_charging']),
-            'network_type'     => (string) ($input['network_type'] ?? ''),
-            'ip'               => tracker_client_ip(),
-            'storage_free_mb'  => isset($input['storage_free_mb']) ? (int) $input['storage_free_mb'] : 0,
-            'storage_total_mb' => isset($input['storage_total_mb']) ? (int) $input['storage_total_mb'] : 0,
-        ]);
-
         $wasWatched = tracker_device_is_watched($device);
         $watched    = $wasWatched;
         $commands   = tracker_poll_commands($conn, $deviceId);
