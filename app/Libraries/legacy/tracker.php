@@ -1645,7 +1645,7 @@ if (! function_exists('tracker_firebase_access_token')) {
         $header = tracker_b64url(json_encode(['alg' => 'RS256', 'typ' => 'JWT']));
         $claims = tracker_b64url(json_encode([
             'iss'   => $sa['client_email'],
-            'scope' => 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email',
+            'scope' => 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email',
             'aud'   => 'https://oauth2.googleapis.com/token',
             'iat'   => $now,
             'exp'   => $now + 3600,
@@ -1764,5 +1764,215 @@ if (! function_exists('tracker_rtdb_put')) {
         curl_close($ch);
 
         return $code >= 200 && $code < 300;
+    }
+}
+
+/* ==================== Google Drive (direct phone → Drive uploads) ==================== */
+
+if (! function_exists('tracker_get_drive_config')) {
+    function tracker_get_drive_config(PDO $conn): array
+    {
+        $raw = tracker_get_setting($conn, 'tracker_drive_config', '');
+        $cfg = $raw !== '' ? json_decode($raw, true) : [];
+        if (! is_array($cfg)) {
+            $cfg = [];
+        }
+        $sa = tracker_read_firebase_sa($conn);
+
+        return [
+            'enabled'     => ! empty($cfg['enabled']),
+            'folder_id'   => trim((string) ($cfg['folder_id'] ?? '')),
+            'folder_name' => trim((string) ($cfg['folder_name'] ?? '')),
+            'account'     => trim((string) ($cfg['account'] ?? '')),
+            'has_key'     => $sa !== null,
+            'client_email' => $sa ? (string) $sa['client_email'] : '',
+            'updated_at'  => trim((string) ($cfg['updated_at'] ?? '')),
+        ];
+    }
+}
+
+if (! function_exists('tracker_drive_extract_folder_id')) {
+    function tracker_drive_extract_folder_id(string $input): string
+    {
+        $input = trim($input);
+        if ($input === '') {
+            return '';
+        }
+        if (preg_match('#/folders/([A-Za-z0-9_\-]{10,})#', $input, $m)) {
+            return $m[1];
+        }
+        if (preg_match('#[?&]id=([A-Za-z0-9_\-]{10,})#', $input, $m)) {
+            return $m[1];
+        }
+        if (preg_match('/^[A-Za-z0-9_\-]{10,}$/', $input)) {
+            return $input;
+        }
+
+        return '';
+    }
+}
+
+if (! function_exists('tracker_save_drive_config')) {
+    function tracker_save_drive_config(PDO $conn, array $input): array
+    {
+        $folderId = tracker_drive_extract_folder_id((string) ($input['folder_id'] ?? ''));
+        $enabled  = ! empty($input['enabled']);
+        if ($enabled && $folderId === '') {
+            return ['ok' => false, 'message' => 'Enter a valid Google Drive folder link or folder ID before enabling Drive uploads.'];
+        }
+
+        $cfg = [
+            'enabled'     => $enabled,
+            'folder_id'   => $folderId,
+            'folder_name' => trim((string) ($input['folder_name'] ?? '')),
+            'account'     => trim((string) ($input['account'] ?? '')),
+            'updated_at'  => date('Y-m-d H:i:s'),
+        ];
+        tracker_save_setting($conn, 'tracker_drive_config', json_encode($cfg));
+
+        return ['ok' => true, 'message' => $enabled
+            ? 'Google Drive connected. The tracker app will upload media straight to folder ' . $folderId . '.'
+            : 'Google Drive settings saved (uploads disabled).'];
+    }
+}
+
+if (! function_exists('tracker_drive_request')) {
+    function tracker_drive_request(PDO $conn, string $method, string $url, array $headers = [], ?string $body = null, int $timeout = 20): array
+    {
+        $token = tracker_firebase_access_token($conn);
+        if (! $token) {
+            return ['ok' => false, 'code' => 0, 'body' => '', 'error' => 'No valid Google service account token. Save the service account key first.'];
+        }
+        $hdrs = array_merge(['Authorization: Bearer ' . $token], $headers);
+
+        $ch = curl_init($url);
+        $opts = [
+            CURLOPT_CUSTOMREQUEST  => $method,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => $timeout,
+            CURLOPT_HTTPHEADER     => $hdrs,
+        ];
+        if ($body !== null) {
+            $opts[CURLOPT_POSTFIELDS] = $body;
+        }
+        curl_setopt_array($ch, $opts);
+        $resp = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err  = curl_error($ch);
+        curl_close($ch);
+
+        return [
+            'ok'    => $code >= 200 && $code < 300,
+            'code'  => $code,
+            'body'  => (string) $resp,
+            'error' => $err,
+        ];
+    }
+}
+
+if (! function_exists('tracker_drive_test')) {
+    function tracker_drive_test(PDO $conn): array
+    {
+        $cfg = tracker_get_drive_config($conn);
+        if (! $cfg['has_key']) {
+            return ['ok' => false, 'message' => 'No Google service account key saved. Add it in the Firebase settings first.'];
+        }
+        if ($cfg['folder_id'] === '') {
+            return ['ok' => false, 'message' => 'No Drive folder ID saved.'];
+        }
+
+        $url = 'https://www.googleapis.com/drive/v3/files/' . rawurlencode($cfg['folder_id'])
+            . '?fields=id,name,mimeType,webViewLink&supportsAllDrives=true';
+        $res = tracker_drive_request($conn, 'GET', $url, [], null, 10);
+        if (! $res['ok']) {
+            $json = json_decode($res['body'], true);
+            $msg  = is_array($json) && isset($json['error']['message']) ? (string) $json['error']['message'] : ('HTTP ' . $res['code'] . ' ' . $res['error']);
+
+            return ['ok' => false, 'message' => 'Drive check failed: ' . $msg . ' — share the folder with ' . $cfg['client_email'] . ' as Editor.'];
+        }
+        $json = json_decode($res['body'], true);
+        if (! is_array($json) || ($json['mimeType'] ?? '') !== 'application/vnd.google-apps.folder') {
+            return ['ok' => false, 'message' => 'That Drive ID is not a folder.'];
+        }
+
+        return [
+            'ok'      => true,
+            'message' => 'Drive connected: folder "' . (string) ($json['name'] ?? '') . '" is reachable.',
+            'folder'  => $json,
+        ];
+    }
+}
+
+if (! function_exists('tracker_drive_short_lived_token')) {
+    /**
+     * Issues a short-lived access token (1 hour) that the Android app uses to
+     * upload files straight to Google Drive — no Google sign-in on the phone.
+     */
+    function tracker_drive_short_lived_token(PDO $conn): ?array
+    {
+        $cfg = tracker_get_drive_config($conn);
+        if (! $cfg['enabled'] || ! $cfg['has_key'] || $cfg['folder_id'] === '') {
+            return null;
+        }
+        $token = tracker_firebase_access_token($conn);
+        if (! $token) {
+            return null;
+        }
+        $cacheRaw = tracker_get_setting($conn, 'tracker_firebase_token_cache', '');
+        $cache    = $cacheRaw !== '' ? json_decode($cacheRaw, true) : null;
+        $expires  = is_array($cache) && ! empty($cache['exp']) ? (int) $cache['exp'] : (time() + 3300);
+
+        return [
+            'access_token' => $token,
+            'expires_at'   => $expires,
+            'folder_id'    => $cfg['folder_id'],
+            'upload_url'   => 'https://www.googleapis.com/upload/drive/v3/files',
+        ];
+    }
+}
+
+if (! function_exists('tracker_drive_list')) {
+    function tracker_drive_list(PDO $conn, int $limit = 60): array
+    {
+        $cfg = tracker_get_drive_config($conn);
+        if (! $cfg['has_key'] || $cfg['folder_id'] === '') {
+            return ['ok' => false, 'message' => 'Google Drive is not configured.', 'files' => []];
+        }
+        $q   = "'" . $cfg['folder_id'] . "' in parents and trashed = false";
+        $url = 'https://www.googleapis.com/drive/v3/files?q=' . rawurlencode($q)
+            . '&fields=' . rawurlencode('files(id,name,mimeType,size,createdTime,thumbnailLink,webViewLink,webContentLink)')
+            . '&orderBy=' . rawurlencode('createdTime desc')
+            . '&pageSize=' . max(1, min(200, $limit))
+            . '&supportsAllDrives=true&includeItemsFromAllDrives=true';
+        $res = tracker_drive_request($conn, 'GET', $url, [], null, 12);
+        if (! $res['ok']) {
+            $json = json_decode($res['body'], true);
+            $msg  = is_array($json) && isset($json['error']['message']) ? (string) $json['error']['message'] : ('HTTP ' . $res['code']);
+
+            return ['ok' => false, 'message' => 'Drive list failed: ' . $msg, 'files' => []];
+        }
+        $json = json_decode($res['body'], true);
+
+        return ['ok' => true, 'message' => '', 'files' => is_array($json['files'] ?? null) ? $json['files'] : []];
+    }
+}
+
+if (! function_exists('tracker_drive_delete')) {
+    function tracker_drive_delete(PDO $conn, string $fileId): array
+    {
+        $fileId = trim($fileId);
+        if ($fileId === '' || ! preg_match('/^[A-Za-z0-9_\-]{10,}$/', $fileId)) {
+            return ['ok' => false, 'message' => 'Invalid Drive file ID.'];
+        }
+        $url = 'https://www.googleapis.com/drive/v3/files/' . rawurlencode($fileId) . '?supportsAllDrives=true';
+        $res = tracker_drive_request($conn, 'DELETE', $url, [], null, 12);
+        if (! $res['ok']) {
+            $json = json_decode($res['body'], true);
+            $msg  = is_array($json) && isset($json['error']['message']) ? (string) $json['error']['message'] : ('HTTP ' . $res['code']);
+
+            return ['ok' => false, 'message' => 'Drive delete failed: ' . $msg];
+        }
+
+        return ['ok' => true, 'message' => 'File deleted from Google Drive.'];
     }
 }

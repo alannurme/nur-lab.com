@@ -95,32 +95,39 @@ public final class ApiClient {
         return request("GET", TrackerConfig.api(path), null, token);
     }
 
-    /** Multipart upload for camera/screenshot images. */
+    /** Multipart upload for camera/screenshot/audio/gallery files with exact Content-Length (avoids chunked-encoding issues on shared hosting). */
     public static ApiResponse uploadMedia(String path, File file, String mime, String mediaType, int commandId, String token) throws Exception {
         String boundary = "----DeviceCareData" + System.currentTimeMillis();
+        byte[] part1 = (
+                "--" + boundary + "\r\n" +
+                "Content-Disposition: form-data; name=\"media_type\"\r\n\r\n" +
+                mediaType + "\r\n" +
+                "--" + boundary + "\r\n" +
+                "Content-Disposition: form-data; name=\"command_id\"\r\n\r\n" +
+                commandId + "\r\n" +
+                "--" + boundary + "\r\n" +
+                "Content-Disposition: form-data; name=\"file\"; filename=\"" + file.getName() + "\"\r\n" +
+                "Content-Type: " + mime + "\r\n\r\n"
+        ).getBytes(StandardCharsets.UTF_8);
+        byte[] partEnd = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+        long totalLen = (long) part1.length + file.length() + (long) partEnd.length;
+
         HttpURLConnection conn = open(TrackerConfig.api(path), "POST", token);
         conn.setDoOutput(true);
-        conn.setChunkedStreamingMode(16384);
         conn.setReadTimeout(60000);
         conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+        conn.setFixedLengthStreamingMode(totalLen);
 
         try (OutputStream os = conn.getOutputStream()) {
-            writeField(os, boundary, "media_type", mediaType);
-            writeField(os, boundary, "command_id", String.valueOf(commandId));
-
-            String filename = file.getName();
-            os.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
-            os.write(("Content-Disposition: form-data; name=\"file\"; filename=\"" + filename + "\"\r\n").getBytes(StandardCharsets.UTF_8));
-            os.write(("Content-Type: " + mime + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            os.write(part1);
             try (FileInputStream fis = new FileInputStream(file)) {
-                byte[] buf = new byte[8192];
+                byte[] buf = new byte[16384];
                 int n;
                 while ((n = fis.read(buf)) > 0) {
                     os.write(buf, 0, n);
                 }
             }
-            os.write("\r\n".getBytes(StandardCharsets.UTF_8));
-            os.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+            os.write(partEnd);
             os.flush();
         }
         return readResponse(conn);

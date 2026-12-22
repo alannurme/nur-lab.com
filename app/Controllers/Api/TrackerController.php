@@ -513,6 +513,10 @@ class TrackerController extends BaseController
             }
         }
 
+        $deviceId  = (int) $device['id'];
+        $mediaType = strtolower(trim((string) ($_POST['media_type'] ?? $input['media_type'] ?? 'photo')));
+        $mediaType = in_array($mediaType, ['photo', 'screenshot', 'gallery', 'live', 'file', 'audio'], true) ? $mediaType : 'photo';
+
         $allowed = [
             'image/jpeg'      => 'jpg',
             'image/png'       => 'png',
@@ -521,6 +525,8 @@ class TrackerController extends BaseController
             'video/3gpp'      => '3gp',
             'video/webm'      => 'webm',
             'video/quicktime' => 'mov',
+            'video/x-m4v'     => 'm4a',
+            'application/mp4' => 'm4a',
             'application/pdf' => 'pdf',
             'text/plain'      => 'txt',
             'text/csv'        => 'csv',
@@ -531,9 +537,11 @@ class TrackerController extends BaseController
             'application/vnd.ms-excel' => 'xls',
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
             'audio/mpeg'      => 'mp3',
+            'audio/mp3'       => 'mp3',
             'audio/mp4'       => 'm4a',
             'audio/x-m4a'     => 'm4a',
             'audio/m4a'       => 'm4a',
+            'audio/x-m4b'     => 'm4a',
             'audio/mp4a-latm' => 'm4a',
             'audio/aac'       => 'aac',
             'audio/x-aac'     => 'aac',
@@ -543,16 +551,26 @@ class TrackerController extends BaseController
             'audio/ogg'       => 'ogg',
             'audio/wav'       => 'wav',
             'audio/x-wav'     => 'wav',
+            'audio/webm'      => 'webm',
         ];
+
+        $origName = strtolower((string) ($file['name'] ?? ''));
+        $origExt  = pathinfo($origName, PATHINFO_EXTENSION);
+        $audioExts = ['m4a', 'mp3', 'aac', 'ogg', 'wav', '3gp', 'amr', 'webm', 'mp4'];
+
+        if ($mediaType === 'audio' && ! isset($allowed[$mime])) {
+            if (str_starts_with($mime, 'audio/') || $mime === 'application/octet-stream' || $mime === '' || in_array($origExt, $audioExts, true)) {
+                $ext  = in_array($origExt, $audioExts, true) ? ($origExt === 'mp4' ? 'm4a' : $origExt) : 'm4a';
+                $mime = $ext === 'mp3' ? 'audio/mpeg' : ($ext === 'aac' ? 'audio/aac' : ($ext === 'ogg' ? 'audio/ogg' : ($ext === 'wav' ? 'audio/wav' : 'audio/mp4')));
+            }
+        }
+
         if (! isset($allowed[$mime])) {
             return $this->out(['success' => false, 'message' => 'Unsupported file type (' . $mime . ').'], 422);
         }
         $ext = $allowed[$mime];
 
-        $deviceId  = (int) $device['id'];
-        $mediaType = strtolower(trim((string) ($_POST['media_type'] ?? $input['media_type'] ?? 'photo')));
-        $mediaType = in_array($mediaType, ['photo', 'screenshot', 'gallery', 'live', 'file', 'audio'], true) ? $mediaType : 'photo';
-        if ($mediaType === 'audio' && $mime === 'video/mp4') {
+        if ($mediaType === 'audio' && in_array($mime, ['video/mp4', 'video/3gpp', 'video/quicktime', 'video/x-m4v', 'application/mp4'], true)) {
             $ext  = 'm4a';
             $mime = 'audio/mp4';
         }

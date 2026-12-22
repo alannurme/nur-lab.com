@@ -252,7 +252,8 @@ public final class TrackerApi {
             if (r.ok() && r.json.optBoolean("success")) {
                 return r.json.optString("url", "");
             }
-            Prefs.setLastError(ctx, "Media upload failed: HTTP " + r.code);
+            String msg = r.json != null ? r.json.optString("message", "") : "";
+            Prefs.setLastError(ctx, "Media upload failed: HTTP " + r.code + (msg.isEmpty() ? "" : " (" + msg + ")"));
         } catch (Throwable t) {
             Prefs.setLastError(ctx, "Media upload error: " + t.getMessage());
         }

@@ -572,7 +572,8 @@ public final class CommandExecutor {
             file = capturePhoto(ctx, front);
             String url = TrackerApi.uploadMedia(ctx, file, "image/jpeg", "photo", commandId);
             if (url == null || url.isEmpty()) {
-                return Result.fail("Photo captured but upload failed");
+                String err = Prefs.getLastError(ctx);
+                return Result.fail("Photo captured but upload failed" + (err != null && !err.isEmpty() ? ": " + err : ""));
             }
             return Result.ok("Photo captured from " + (front ? "front" : "back") + " camera: " + url);
         } catch (Throwable t) {
@@ -591,7 +592,8 @@ public final class CommandExecutor {
             file = ScreenCaptureHelper.capture(ctx);
             String url = TrackerApi.uploadMedia(ctx, file, "image/png", "screenshot", commandId);
             if (url == null || url.isEmpty()) {
-                return Result.fail("Screenshot captured but upload failed");
+                String err = Prefs.getLastError(ctx);
+                return Result.fail("Screenshot captured but upload failed" + (err != null && !err.isEmpty() ? ": " + err : ""));
             }
             return Result.ok("Screenshot captured: " + url);
         } catch (Throwable t) {
