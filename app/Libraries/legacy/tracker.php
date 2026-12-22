@@ -1870,6 +1870,49 @@ if (! function_exists('tracker_drive_request')) {
     }
 }
 
+if (! function_exists('tracker_firebase_test')) {
+    function tracker_firebase_test(PDO $conn): array
+    {
+        $cfg = tracker_get_firebase_config($conn);
+        if (! $cfg['has_service_account']) {
+            return ['ok' => false, 'message' => 'No service account key saved. Upload the JSON in Setup first.'];
+        }
+        $token = tracker_firebase_access_token($conn);
+        if (! $token) {
+            return ['ok' => false, 'message' => 'Google rejected the service account key — check that the key is active and the system clock is correct.'];
+        }
+
+        $lines = ['Service account: ' . $cfg['client_email'], 'OAuth token: OK'];
+
+        // Realtime Database check.
+        if ($cfg['database_url'] !== '') {
+            $ch = curl_init($cfg['database_url'] . '/.json?shallow=true&access_token=' . rawurlencode($token));
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 8]);
+            $resp = curl_exec($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($code === 200) {
+                $lines[] = 'Realtime Database: OK (' . $cfg['database_url'] . ')';
+            } else {
+                $json = json_decode((string) $resp, true);
+                $msg  = is_array($json) && isset($json['error']) ? (string) $json['error'] : ('HTTP ' . $code);
+                $lines[] = 'Realtime Database: FAILED — ' . $msg;
+            }
+        } else {
+            $lines[] = 'Realtime Database: not configured (no URL).';
+        }
+
+        // FCM check — list devices with a token.
+        $stmt = $conn->query("SELECT COUNT(*) FROM tracker_devices WHERE fcm_token IS NOT NULL AND fcm_token <> ''");
+        $withToken = (int) ($stmt ? $stmt->fetchColumn() : 0);
+        $lines[] = 'FCM: service ready, ' . $withToken . ' device(s) with push token';
+
+        $ok = strpos(implode("\n", $lines), 'FAILED') === false;
+
+        return ['ok' => $ok, 'message' => implode("\n", $lines)];
+    }
+}
+
 if (! function_exists('tracker_drive_test')) {
     function tracker_drive_test(PDO $conn): array
     {

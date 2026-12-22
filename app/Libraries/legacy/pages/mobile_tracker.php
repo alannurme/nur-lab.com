@@ -70,6 +70,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'account'     => (string) ($_POST['drive_account'] ?? ''),
             ]);
             $_SESSION['tracker_flash'] = ['type' => $res['ok'] ? 'success' : 'error', 'msg' => $res['message']];
+        } elseif ($action === 'test_firebase') {
+            $res = tracker_firebase_test($conn);
+            $_SESSION['tracker_flash'] = ['type' => $res['ok'] ? 'success' : 'error', 'msg' => $res['message']];
         } elseif ($action === 'test_drive') {
             $res = tracker_drive_test($conn);
             $_SESSION['tracker_flash'] = ['type' => $res['ok'] ? 'success' : 'error', 'msg' => $res['message']];
@@ -4495,6 +4498,23 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     </span>
                 </div>
 
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
+                    <div style="padding:0.6rem 0.75rem; border-radius:5px; background:#0c1118; border:1px solid #1e2736;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.4rem;">
+                            <strong style="font-size:0.76rem; color:#f1f5f9;"><i class="fas fa-fire" style="color:#f59e0b;"></i> Firebase</strong>
+                            <span class="trk-badge <?php echo $fbReady ? 'online' : 'pending'; ?>" style="font-size:0.62rem;"><span class="trk-dot"></span><?php echo $fbReady ? 'ON' : 'OFF'; ?></span>
+                        </div>
+                        <div class="trk-sub" style="font-size:0.66rem; margin-top:0.25rem; word-break:break-all;"><?php echo htmlspecialchars($fbCfg['project_id'] ?: '—'); ?></div>
+                    </div>
+                    <div style="padding:0.6rem 0.75rem; border-radius:5px; background:#0c1118; border:1px solid #1e2736;">
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.4rem;">
+                            <strong style="font-size:0.76rem; color:#f1f5f9;"><i class="fas fa-hard-drive" style="color:#22d3ee;"></i> Drive</strong>
+                            <span class="trk-badge <?php echo $drvReady ? 'online' : 'pending'; ?>" style="font-size:0.62rem;"><span class="trk-dot"></span><?php echo $drvReady ? 'ON' : 'OFF'; ?></span>
+                        </div>
+                        <div class="trk-sub" style="font-size:0.66rem; margin-top:0.25rem; word-break:break-all;"><?php echo htmlspecialchars($drvCfg['folder_name'] !== '' ? $drvCfg['folder_name'] : ($drvCfg['folder_id'] !== '' ? $drvCfg['folder_id'] : '—')); ?></div>
+                    </div>
+                </div>
+
                 <div class="trk-modal-note" style="background:rgba(16,185,129,0.08); border-color:rgba(16,185,129,0.3); color:#a7f3d0;">
                     <strong style="color:#fff;">শুধু একটা কাজ:</strong> নিচের বক্সে Firebase-এর <strong>Service Account JSON</strong> ফাইলটা ড্রপ করুন — বাকি সব (Firebase, FCM, Realtime Database, Google Drive ফোল্ডার ও শেয়ারিং) নিজে থেকেই সেট হয়ে যাবে।
                 </div>
@@ -4523,10 +4543,13 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 </details>
             </div>
             <div class="trk-modal-foot">
-                <span class="trk-sub" style="font-size:0.7rem;">নতুন key দিলে পুরোনোটা রিপ্লেস হবে।</span>
+                <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                    <button type="submit" name="action" value="test_firebase" class="trk-btn sm"><i class="fas fa-fire" style="color:#f59e0b;"></i> Test Firebase</button>
+                    <button type="submit" name="action" value="test_drive" class="trk-btn sm"><i class="fas fa-hard-drive" style="color:#22d3ee;"></i> Test Drive</button>
+                </div>
                 <div style="display:flex; gap:0.5rem;">
                     <button type="button" class="trk-btn sm" data-close-setup-modal>Cancel</button>
-                    <button type="submit" class="trk-btn primary sm"><i class="fas fa-bolt"></i> Connect</button>
+                    <button type="submit" name="action" value="one_click_setup" class="trk-btn primary sm"><i class="fas fa-bolt"></i> Connect</button>
                 </div>
             </div>
         </form>
