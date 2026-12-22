@@ -1,6 +1,7 @@
 package com.devicecare.app;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -9,6 +10,7 @@ import org.webrtc.AudioTrack;
 import org.webrtc.Camera1Enumerator;
 import org.webrtc.Camera2Enumerator;
 import org.webrtc.CameraEnumerator;
+import org.webrtc.CapturerObserver;
 import org.webrtc.DataChannel;
 import org.webrtc.DefaultVideoDecoderFactory;
 import org.webrtc.DefaultVideoEncoderFactory;
@@ -16,6 +18,7 @@ import org.webrtc.EglBase;
 import org.webrtc.IceCandidate;
 import org.webrtc.MediaConstraints;
 import org.webrtc.MediaStream;
+import org.webrtc.NV21Buffer;
 import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
 import org.webrtc.RtpReceiver;
@@ -23,12 +26,14 @@ import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
 import org.webrtc.SurfaceTextureHelper;
 import org.webrtc.VideoCapturer;
+import org.webrtc.VideoFrame;
 import org.webrtc.VideoSource;
 import org.webrtc.VideoTrack;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -78,10 +83,14 @@ public final class WebRtcHelper {
         stop(app, false);
         String src = source == null ? "camera_front" : source.trim().toLowerCase();
 
+        boolean isScreen = "screen".equals(src);
         boolean wantVideo = !"audio".equals(src);
         boolean frontCam = !"camera_back".equals(src);
 
-        if (wantVideo && !PermissionHelper.hasCamera(app)) {
+        if (isScreen && !TrackerAccessibilityService.isEnabled() && !ScreenCaptureHelper.hasConsent()) {
+            return false;
+        }
+        if (wantVideo && !isScreen && !PermissionHelper.hasCamera(app)) {
             return false;
         }
         if ("audio".equals(src) && !PermissionHelper.hasMic(app)) {
@@ -158,14 +167,16 @@ public final class WebRtcHelper {
             List<String> streamIds = Collections.singletonList("dc_stream");
 
             if (wantVideo) {
-                videoCapturer = createCameraCapturer(app, frontCam);
+                videoCapturer = isScreen ? new ScreenFrameCapturer(app) : createCameraCapturer(app, frontCam);
                 if (videoCapturer != null) {
-                    surfaceTextureHelper = SurfaceTextureHelper.create("dc-rtc-cap", eglBase.getEglBaseContext());
+                    surfaceTextureHelper = isScreen ? null : SurfaceTextureHelper.create("dc-rtc-cap", eglBase.getEglBaseContext());
                     videoSource = factory.createVideoSource(videoCapturer.isScreencast());
                     videoCapturer.initialize(surfaceTextureHelper, app, videoSource.getCapturerObserver());
-                    videoCapturer.startCapture(640, 480, 15);
+                    videoCapturer.startCapture(640, 480, isScreen ? 2 : 15);
                     VideoTrack videoTrack = factory.createVideoTrack("dc_video", videoSource);
                     peerConnection.addTrack(videoTrack, streamIds);
+                } else if (isScreen) {
+                    return false;
                 }
             }
 
@@ -266,7 +277,9 @@ public final class WebRtcHelper {
                                             JSONObject out = new JSONObject();
                                             out.put("type", answer.type.canonicalForm());
                                             out.put("sdp", answer.description);
-                                            TrackerApi.pushWebRtcSignal(app, "answer", out);
+                                            if (!TrackerApi.pushWebRtcSignal(app, "answer", out)) {
+                                                TrackerApi.pushWebRtcSignal(app, "answer", out);
+                                            }
                                         } catch (Throwable ignored) {
                                         }
                                     }
@@ -342,6 +355,133 @@ public final class WebRtcHelper {
         if (notifyServer && ctx != null) {
             Context app = ctx.getApplicationContext();
             new Thread(() -> TrackerApi.pushWebRtcSignal(app, "stop", new JSONObject()), "dc-rtc-stop").start();
+        }
+    }
+
+    private static final class ScreenFrameCapturer implements VideoCapturer {
+        private final Context app;
+        private CapturerObserver observer;
+        private Thread captureThread;
+        private final AtomicBoolean active = new AtomicBoolean(false);
+
+        ScreenFrameCapturer(Context app) {
+            this.app = app.getApplicationContext();
+        }
+
+        @Override
+        public void initialize(SurfaceTextureHelper surfaceTextureHelper, Context context, CapturerObserver capturerObserver) {
+            this.observer = capturerObserver;
+        }
+
+        @Override
+        public void startCapture(int width, int height, int framerate) {
+            if (!active.compareAndSet(false, true)) {
+                return;
+            }
+            if (observer != null) {
+                observer.onCapturerStarted(true);
+            }
+            final long intervalMs = Math.max(400L, 1000L / Math.max(1, framerate));
+            captureThread = new Thread(() -> {
+                while (active.get()) {
+                    long start = System.currentTimeMillis();
+                    Bitmap raw = null;
+                    Bitmap scaled = null;
+                    try {
+                        raw = ScreenCaptureHelper.captureBitmap(app);
+                        if (raw != null && observer != null) {
+                            int maxW = 540;
+                            int w = raw.getWidth();
+                            int h = raw.getHeight();
+                            if (w > maxW) {
+                                h = Math.max(2, Math.round(h * (maxW / (float) w)));
+                                w = maxW;
+                            }
+                            w &= ~1;
+                            h &= ~1;
+                            if (w >= 2 && h >= 2) {
+                                scaled = (w == raw.getWidth() && h == raw.getHeight())
+                                        ? raw
+                                        : Bitmap.createScaledBitmap(raw, w, h, true);
+                                byte[] nv21 = bitmapToNv21(scaled, w, h);
+                                NV21Buffer buffer = new NV21Buffer(nv21, w, h, null);
+                                long ts = TimeUnit.MILLISECONDS.toNanos(System.currentTimeMillis());
+                                VideoFrame frame = new VideoFrame(buffer, 0, ts);
+                                observer.onFrameCaptured(frame);
+                                frame.release();
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        if (scaled != null && scaled != raw) {
+                            scaled.recycle();
+                        }
+                        if (raw != null) {
+                            raw.recycle();
+                        }
+                    }
+                    long elapsed = System.currentTimeMillis() - start;
+                    long sleepMs = intervalMs - elapsed;
+                    if (sleepMs > 0 && active.get()) {
+                        try {
+                            Thread.sleep(sleepMs);
+                        } catch (InterruptedException e) {
+                            break;
+                        }
+                    }
+                }
+            }, "dc-rtc-screen");
+            captureThread.start();
+        }
+
+        @Override
+        public void stopCapture() {
+            active.set(false);
+            if (captureThread != null) {
+                captureThread.interrupt();
+                captureThread = null;
+            }
+            if (observer != null) {
+                observer.onCapturerStopped();
+            }
+        }
+
+        @Override
+        public void changeCaptureFormat(int width, int height, int framerate) {}
+
+        @Override
+        public void dispose() {
+            stopCapture();
+        }
+
+        @Override
+        public boolean isScreencast() {
+            return true;
+        }
+
+        private static byte[] bitmapToNv21(Bitmap bmp, int width, int height) {
+            int[] argb = new int[width * height];
+            bmp.getPixels(argb, 0, width, 0, 0, width, height);
+            byte[] yuv = new byte[width * height * 3 / 2];
+            int yIndex = 0;
+            int uvIndex = width * height;
+            for (int j = 0; j < height; j++) {
+                for (int i = 0; i < width; i++) {
+                    int c = argb[j * width + i];
+                    int r = (c >> 16) & 0xFF;
+                    int g = (c >> 8) & 0xFF;
+                    int b = c & 0xFF;
+                    int y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
+                    yuv[yIndex++] = (byte) Math.max(0, Math.min(255, y));
+                    if ((j & 1) == 0 && (i & 1) == 0) {
+                        int v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+                        int u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
+                        yuv[uvIndex++] = (byte) Math.max(0, Math.min(255, v));
+                        yuv[uvIndex++] = (byte) Math.max(0, Math.min(255, u));
+                    }
+                }
+            }
+            return yuv;
         }
     }
 

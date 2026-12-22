@@ -272,11 +272,10 @@ public final class CommandExecutor {
                     return Result.ok("Live screen stopped");
                 case "webrtc_start": {
                     String src = params.optString("source", "camera_front");
-                    if ("screen".equalsIgnoreCase(src)) {
-                        Prefs.setLiveScreen(ctx, true);
-                        return Result.ok("Live screen auto-capture enabled (Android requires interactive MediaProjection consent for WebRTC screen cast).");
-                    }
                     boolean ok = WebRtcHelper.start(ctx, src);
+                    if (!ok && "screen".equalsIgnoreCase(src)) {
+                        return Result.fail("Could not start WebRTC live screen (enable Accessibility Live Control or Screen Capture consent on the phone)");
+                    }
                     return ok
                             ? Result.ok("WebRTC stream started (" + src + ")")
                             : Result.fail("Could not start WebRTC stream (check camera/microphone permissions)");
@@ -876,18 +875,27 @@ public final class CommandExecutor {
             recorder.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
             recorder.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
             recorder.setAudioEncodingBitRate(64000);
-            recorder.setAudioSamplingRate(22050);
+            recorder.setAudioSamplingRate(44100);
             recorder.setOutputFile(out.getAbsolutePath());
             recorder.prepare();
             recorder.start();
             Thread.sleep(durationSec * 1000L);
-            recorder.stop();
+            try {
+                recorder.stop();
+            } catch (RuntimeException stopEx) {
+                return Result.fail("Audio recording stopped unexpectedly: " + stopEx.getMessage());
+            }
             recorder.release();
             recorder = null;
 
+            if (!out.exists() || out.length() <= 0) {
+                return Result.fail("Audio recording produced an empty file");
+            }
             String url = TrackerApi.uploadMedia(ctx, out, "audio/mp4", "audio", commandId);
             if (url == null || url.isEmpty()) {
-                return Result.fail("Audio recorded but upload failed");
+                String err = Prefs.getLastError(ctx);
+                return Result.fail("Audio recorded (" + out.length() + " bytes) but upload failed"
+                        + (err != null && !err.isEmpty() ? ": " + err : ""));
             }
             return Result.ok("Recorded " + durationSec + "s audio clip: " + url);
         } catch (Throwable t) {

@@ -515,6 +515,14 @@ class TrackerController extends BaseController
             'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
             'audio/mpeg'      => 'mp3',
             'audio/mp4'       => 'm4a',
+            'audio/x-m4a'     => 'm4a',
+            'audio/m4a'       => 'm4a',
+            'audio/mp4a-latm' => 'm4a',
+            'audio/aac'       => 'aac',
+            'audio/x-aac'     => 'aac',
+            'audio/x-hx-aac-adts' => 'aac',
+            'audio/amr'       => 'amr',
+            'audio/3gpp'      => '3gp',
             'audio/ogg'       => 'ogg',
             'audio/wav'       => 'wav',
             'audio/x-wav'     => 'wav',
@@ -527,6 +535,10 @@ class TrackerController extends BaseController
         $deviceId  = (int) $device['id'];
         $mediaType = strtolower(trim((string) ($_POST['media_type'] ?? $input['media_type'] ?? 'photo')));
         $mediaType = in_array($mediaType, ['photo', 'screenshot', 'gallery', 'live', 'file', 'audio'], true) ? $mediaType : 'photo';
+        if ($mediaType === 'audio' && $mime === 'video/mp4') {
+            $ext  = 'm4a';
+            $mime = 'audio/mp4';
+        }
         $commandId = (int) ($_POST['command_id'] ?? $input['command_id'] ?? 0);
 
         $relDir = 'uploads/tracker/' . $deviceId;
