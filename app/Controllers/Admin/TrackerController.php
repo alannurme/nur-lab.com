@@ -109,8 +109,11 @@ class TrackerController extends BaseController
             return $this->out(['success' => false, 'message' => 'Device not found.'], 404);
         }
 
+        $lite = (string) ($this->request->getGet('lite') ?? '') === '1';
+
+        $locLimit = $lite ? 15 : 40;
         $locStmt = $conn->prepare('SELECT id, lat, lng, accuracy, altitude, speed, bearing, provider, created_at
-                                   FROM tracker_locations WHERE device_id = ? ORDER BY id DESC LIMIT 40');
+                                   FROM tracker_locations WHERE device_id = ? ORDER BY id DESC LIMIT ' . $locLimit);
         $locStmt->execute([$id]);
         $locations = [];
         foreach ($locStmt->fetchAll() as $loc) {
@@ -127,35 +130,60 @@ class TrackerController extends BaseController
             ];
         }
 
-        $mediaStmt = $conn->prepare("SELECT id, command_id, media_type, file_path, mime_type, file_size, created_at
-                                     FROM tracker_media WHERE device_id = ? AND media_type <> 'live' ORDER BY id DESC LIMIT 500");
-        $mediaStmt->execute([$id]);
-        $media = [];
-        foreach ($mediaStmt->fetchAll() as $m) {
-            $media[] = [
-                'id'         => (int) $m['id'],
-                'command_id' => $m['command_id'] !== null ? (int) $m['command_id'] : null,
-                'media_type' => (string) $m['media_type'],
-                'file_path'  => (string) $m['file_path'],
-                'url'        => tracker_media_url((string) $m['file_path']),
-                'mime_type'  => (string) ($m['mime_type'] ?? ''),
-                'file_size'  => $m['file_size'] !== null ? (int) $m['file_size'] : null,
-                'created_at' => (string) $m['created_at'],
-            ];
+        $media = null;
+        if ($lite) {
+            $audioStmt = $conn->prepare("SELECT id, command_id, media_type, file_path, mime_type, file_size, created_at
+                                         FROM tracker_media WHERE device_id = ? AND media_type = 'audio' ORDER BY id DESC LIMIT 10");
+            $audioStmt->execute([$id]);
+            $audio = [];
+            foreach ($audioStmt->fetchAll() as $m) {
+                $audio[] = [
+                    'id'         => (int) $m['id'],
+                    'command_id' => $m['command_id'] !== null ? (int) $m['command_id'] : null,
+                    'media_type' => (string) $m['media_type'],
+                    'file_path'  => (string) $m['file_path'],
+                    'url'        => tracker_media_url((string) $m['file_path']),
+                    'mime_type'  => (string) ($m['mime_type'] ?? ''),
+                    'file_size'  => $m['file_size'] !== null ? (int) $m['file_size'] : null,
+                    'created_at' => (string) $m['created_at'],
+                ];
+            }
+        } else {
+            $mediaStmt = $conn->prepare("SELECT id, command_id, media_type, file_path, mime_type, file_size, created_at
+                                         FROM tracker_media WHERE device_id = ? AND media_type <> 'live' ORDER BY id DESC LIMIT 500");
+            $mediaStmt->execute([$id]);
+            $media = [];
+            foreach ($mediaStmt->fetchAll() as $m) {
+                $media[] = [
+                    'id'         => (int) $m['id'],
+                    'command_id' => $m['command_id'] !== null ? (int) $m['command_id'] : null,
+                    'media_type' => (string) $m['media_type'],
+                    'file_path'  => (string) $m['file_path'],
+                    'url'        => tracker_media_url((string) $m['file_path']),
+                    'mime_type'  => (string) ($m['mime_type'] ?? ''),
+                    'file_size'  => $m['file_size'] !== null ? (int) $m['file_size'] : null,
+                    'created_at' => (string) $m['created_at'],
+                ];
+            }
+            $audio = null;
         }
 
-        $liveStmt = $conn->prepare("SELECT id, file_path, created_at FROM tracker_media
-                                    WHERE device_id = ? AND media_type = 'live' ORDER BY id DESC LIMIT 1");
-        $liveStmt->execute([$id]);
-        $liveRow = $liveStmt->fetch();
-        $live = $liveRow ? [
-            'id'         => (int) $liveRow['id'],
-            'url'        => tracker_media_url((string) $liveRow['file_path']),
-            'created_at' => (string) $liveRow['created_at'],
-        ] : null;
+        $live = null;
+        if (! $lite) {
+            $liveStmt = $conn->prepare("SELECT id, file_path, created_at FROM tracker_media
+                                        WHERE device_id = ? AND media_type = 'live' ORDER BY id DESC LIMIT 1");
+            $liveStmt->execute([$id]);
+            $liveRow = $liveStmt->fetch();
+            $live = $liveRow ? [
+                'id'         => (int) $liveRow['id'],
+                'url'        => tracker_media_url((string) $liveRow['file_path']),
+                'created_at' => (string) $liveRow['created_at'],
+            ] : null;
+        }
 
+        $cmdLimit = $lite ? 20 : 40;
         $cmdStmt = $conn->prepare('SELECT id, command, params, status, result, created_by, created_at, sent_at, completed_at
-                                   FROM tracker_commands WHERE device_id = ? ORDER BY id DESC LIMIT 40');
+                                   FROM tracker_commands WHERE device_id = ? ORDER BY id DESC LIMIT ' . $cmdLimit);
         $cmdStmt->execute([$id]);
         $commands = [];
         foreach ($cmdStmt->fetchAll() as $c) {
@@ -178,8 +206,9 @@ class TrackerController extends BaseController
             ];
         }
 
+        $evLimit = $lite ? 15 : 20;
         $evStmt = $conn->prepare('SELECT id, event_type, message, ip_address, created_at
-                                  FROM tracker_events WHERE device_id = ? ORDER BY id DESC LIMIT 20');
+                                  FROM tracker_events WHERE device_id = ? ORDER BY id DESC LIMIT ' . $evLimit);
         $evStmt->execute([$id]);
         $events = [];
         foreach ($evStmt->fetchAll() as $ev) {
@@ -192,20 +221,27 @@ class TrackerController extends BaseController
             ];
         }
 
-        return $this->out([
+        $payload = [
             'success'     => true,
+            'lite'        => $lite,
             'device'      => tracker_device_public($device),
             'watching'    => tracker_device_is_watched($device),
             'locations'   => $locations,
-            'media'       => $media,
-            'live'        => $live,
-            'snapshots'   => tracker_get_snapshots($conn, $id),
             'geofences'   => tracker_get_geofences($conn, $id),
             'telemetry'   => tracker_get_telemetry($conn, $id),
             'commands'    => $commands,
             'events'      => $events,
             'server_time' => date('c'),
-        ]);
+        ];
+        if ($lite) {
+            $payload['audio'] = $audio;
+        } else {
+            $payload['media']     = $media;
+            $payload['live']      = $live;
+            $payload['snapshots'] = tracker_get_snapshots($conn, $id);
+        }
+
+        return $this->out($payload);
     }
 
     /**

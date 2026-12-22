@@ -139,6 +139,7 @@ class TrackerController extends BaseController
         $isCharging     = ! empty($input['is_charging']) ? 1 : 0;
         $isDeviceOwner  = ! empty($input['is_device_owner']) ? 1 : 0;
         $isAdminActive  = ! empty($input['is_admin_active']) ? 1 : 0;
+        $fcmToken       = mb_substr(trim((string) ($input['fcm_token'] ?? '')), 0, 255);
 
         $token     = bin2hex(random_bytes(32));
         $tokenHash = hash('sha256', $token);
@@ -162,6 +163,12 @@ class TrackerController extends BaseController
                 $battery, $isCharging, $isDeviceOwner, $isAdminActive,
                 $tokenHash, $deviceId,
             ]);
+            if ($fcmToken !== '') {
+                try {
+                    $conn->prepare('UPDATE tracker_devices SET fcm_token = ? WHERE id = ?')->execute([$fcmToken, $deviceId]);
+                } catch (Throwable $e) {
+                }
+            }
             tracker_log_event($conn, $deviceId, 'reconnected', 'Device re-registered from ' . $ip, $ip);
         } else {
             $ins = $conn->prepare('INSERT INTO tracker_devices
@@ -174,6 +181,12 @@ class TrackerController extends BaseController
                 $battery, $isCharging, $isDeviceOwner, $isAdminActive, $tokenHash,
             ]);
             $deviceId = (int) $conn->lastInsertId();
+            if ($fcmToken !== '') {
+                try {
+                    $conn->prepare('UPDATE tracker_devices SET fcm_token = ? WHERE id = ?')->execute([$fcmToken, $deviceId]);
+                } catch (Throwable $e) {
+                }
+            }
             tracker_log_event($conn, $deviceId, 'registered', 'New device registered: ' . $name . ' from ' . $ip, $ip);
         }
 
@@ -235,6 +248,10 @@ class TrackerController extends BaseController
         if (! empty($input['android_version'])) {
             $sets[]   = 'android_version = ?';
             $params[] = mb_substr(trim((string) $input['android_version']), 0, 32);
+        }
+        if (! empty($input['fcm_token'])) {
+            $sets[]   = 'fcm_token = ?';
+            $params[] = mb_substr(trim((string) $input['fcm_token']), 0, 255);
         }
 
         $params[] = $deviceId;

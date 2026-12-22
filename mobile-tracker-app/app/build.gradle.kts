@@ -1,5 +1,6 @@
 plugins {
   alias(libs.plugins.android.application)
+  alias(libs.plugins.google.services)
 }
 
 android {
@@ -39,4 +40,6 @@ android {
 
 dependencies {
   implementation("io.github.webrtc-sdk:android:125.6422.06")
+  implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+  implementation("com.google.firebase:firebase-messaging")
 }

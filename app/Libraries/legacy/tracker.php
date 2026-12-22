@@ -134,6 +134,10 @@ if (! function_exists('tracker_ensure_tables')) {
                     if (! $col) {
                         $conn->exec("ALTER TABLE tracker_devices ADD COLUMN live_watch_until DATETIME DEFAULT NULL");
                     }
+                    $fcmCol = $conn->query("SHOW COLUMNS FROM tracker_devices LIKE 'fcm_token'")->fetch();
+                    if (! $fcmCol) {
+                        $conn->exec("ALTER TABLE tracker_devices ADD COLUMN fcm_token VARCHAR(255) DEFAULT NULL");
+                    }
                 } catch (Throwable $e) {
                     // ignore migration failures
                 }
@@ -665,8 +669,18 @@ if (! function_exists('tracker_issue_command')) {
         $stmt = $conn->prepare('INSERT INTO tracker_commands (device_id, command, params, status, created_by, created_at)
                                 VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)');
         $stmt->execute([$deviceId, $command, $paramsJson, 'pending', mb_substr($createdBy, 0, 120)]);
+        $commandId = (int) $conn->lastInsertId();
 
-        return (int) $conn->lastInsertId();
+        // Fire instant FCM HTTP v1 push command when Firebase is configured & device has an fcm_token.
+        if (function_exists('tracker_fcm_send_command')) {
+            try {
+                tracker_fcm_send_command($conn, $deviceId, $commandId, $command);
+            } catch (Throwable $e) {
+                // never block command queueing on push errors
+            }
+        }
+
+        return $commandId;
     }
 }
 
@@ -1380,8 +1394,34 @@ if (! function_exists('tracker_push_webrtc_signal')) {
         $encoded = is_string($payload) ? $payload : json_encode($payload);
         $stmt = $conn->prepare('INSERT INTO tracker_webrtc_signals (device_id, role, signal_type, payload, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)');
         $stmt->execute([$deviceId, $role, $type, $encoded]);
+        $sigId = (int) $conn->lastInsertId();
 
-        return (int) $conn->lastInsertId();
+        // Optional: mirror WebRTC signal to Firebase Realtime Database for ultra-low-latency signaling.
+        if ($sigId > 0 && function_exists('tracker_rtdb_put')) {
+            try {
+                $fbCfg = tracker_get_firebase_config($conn);
+                if (! empty($fbCfg['enabled']) && ! empty($fbCfg['database_url'])) {
+                    if ($role === 'admin' && $type === 'offer') {
+                        tracker_rtdb_put($conn, 'webrtc/' . $deviceId, [
+                            'admin'  => [(string) $sigId => ['id' => $sigId, 'role' => $role, 'signal_type' => $type, 'payload' => json_decode($encoded, true) ?? $payload, 'ts' => time()]],
+                            'device' => new stdClass(),
+                        ]);
+                    } else {
+                        tracker_rtdb_put($conn, 'webrtc/' . $deviceId . '/' . $role . '/' . $sigId, [
+                            'id'          => $sigId,
+                            'role'        => $role,
+                            'signal_type' => $type,
+                            'payload'     => json_decode($encoded, true) ?? $payload,
+                            'ts'          => time(),
+                        ]);
+                    }
+                }
+            } catch (Throwable $e) {
+                // never block SQL signaling
+            }
+        }
+
+        return $sigId;
     }
 }
 
@@ -1468,5 +1508,261 @@ if (! function_exists('tracker_record_telemetry')) {
             $history = array_slice($history, -48);
         }
         tracker_save_setting($conn, 'tracker_telemetry_' . $deviceId, json_encode($history));
+    }
+}
+
+/* ==================== Firebase (FCM HTTP v1 + Realtime Database) ==================== */
+
+if (! function_exists('tracker_firebase_sa_path')) {
+    function tracker_firebase_sa_path(): string
+    {
+        $base = defined('WRITEPATH') ? rtrim(WRITEPATH, '/\\') : (dirname(__DIR__, 3) . DIRECTORY_SEPARATOR . 'writable');
+        return $base . DIRECTORY_SEPARATOR . 'firebase-service-account.json';
+    }
+}
+
+if (! function_exists('tracker_read_firebase_sa')) {
+    function tracker_read_firebase_sa(PDO $conn): ?array
+    {
+        $raw = '';
+        $path = tracker_firebase_sa_path();
+        if (is_file($path) && is_readable($path)) {
+            $raw = (string) @file_get_contents($path);
+        }
+        if ($raw === '') {
+            $raw = tracker_get_setting($conn, 'tracker_firebase_sa_json', '');
+        }
+        if ($raw === '') {
+            return null;
+        }
+        $sa = json_decode($raw, true);
+        if (! is_array($sa) || empty($sa['client_email']) || empty($sa['private_key'])) {
+            return null;
+        }
+
+        return $sa;
+    }
+}
+
+if (! function_exists('tracker_get_firebase_config')) {
+    function tracker_get_firebase_config(PDO $conn): array
+    {
+        $raw = tracker_get_setting($conn, 'tracker_firebase_config', '');
+        $cfg = $raw !== '' ? json_decode($raw, true) : [];
+        if (! is_array($cfg)) {
+            $cfg = [];
+        }
+        $sa = tracker_read_firebase_sa($conn);
+
+        return [
+            'enabled'             => ! empty($cfg['enabled']),
+            'project_id'          => (string) ($cfg['project_id'] ?? ($sa['project_id'] ?? 'nur-device-care')),
+            'database_url'        => rtrim((string) ($cfg['database_url'] ?? 'https://nur-device-care-default-rtdb.asia-southeast1.firebasedatabase.app'), '/'),
+            'has_service_account' => $sa !== null,
+            'client_email'        => $sa ? (string) $sa['client_email'] : '',
+            'sa_path'             => tracker_firebase_sa_path(),
+        ];
+    }
+}
+
+if (! function_exists('tracker_save_firebase_config')) {
+    function tracker_save_firebase_config(PDO $conn, array $input, string $saJsonRaw = ''): array
+    {
+        $projectId   = preg_replace('/[^a-z0-9\-]/i', '', trim((string) ($input['project_id'] ?? 'nur-device-care')));
+        $databaseUrl = rtrim(trim((string) ($input['database_url'] ?? '')), '/');
+        if ($databaseUrl !== '' && ! preg_match('#^https://[a-z0-9\-\.]+$#i', $databaseUrl)) {
+            return ['ok' => false, 'message' => 'Realtime Database URL must start with https:// and contain no path.'];
+        }
+
+        $saJsonRaw = trim($saJsonRaw);
+        if ($saJsonRaw !== '') {
+            $sa = json_decode($saJsonRaw, true);
+            if (! is_array($sa) || empty($sa['client_email']) || empty($sa['private_key']) || empty($sa['project_id'])) {
+                return ['ok' => false, 'message' => 'Invalid Service Account JSON (must include project_id, client_email, and private_key).'];
+            }
+            if ($projectId === '') {
+                $projectId = (string) $sa['project_id'];
+            }
+            $path = tracker_firebase_sa_path();
+            $dir  = dirname($path);
+            if (! is_dir($dir)) {
+                @mkdir($dir, 0750, true);
+            }
+            @file_put_contents($path, $saJsonRaw);
+            @chmod($path, 0600);
+            tracker_save_setting($conn, 'tracker_firebase_sa_json', $saJsonRaw);
+            // Invalidate cached OAuth token when service account changes.
+            tracker_save_setting($conn, 'tracker_firebase_token_cache', '');
+        }
+
+        $save = [
+            'enabled'      => ! empty($input['enabled']),
+            'project_id'   => $projectId ?: 'nur-device-care',
+            'database_url' => $databaseUrl,
+        ];
+        tracker_save_setting($conn, 'tracker_firebase_config', json_encode($save));
+
+        return ['ok' => true, 'message' => 'Firebase configuration saved successfully.'];
+    }
+}
+
+if (! function_exists('tracker_clear_firebase_sa')) {
+    function tracker_clear_firebase_sa(PDO $conn): void
+    {
+        $path = tracker_firebase_sa_path();
+        if (is_file($path)) {
+            @unlink($path);
+        }
+        tracker_save_setting($conn, 'tracker_firebase_sa_json', '');
+        tracker_save_setting($conn, 'tracker_firebase_token_cache', '');
+    }
+}
+
+if (! function_exists('tracker_b64url')) {
+    function tracker_b64url(string $data): string
+    {
+        return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+    }
+}
+
+if (! function_exists('tracker_firebase_access_token')) {
+    function tracker_firebase_access_token(PDO $conn): ?string
+    {
+        $cacheRaw = tracker_get_setting($conn, 'tracker_firebase_token_cache', '');
+        if ($cacheRaw !== '') {
+            $cache = json_decode($cacheRaw, true);
+            if (is_array($cache) && ! empty($cache['token']) && (int) ($cache['exp'] ?? 0) > time() + 60) {
+                return (string) $cache['token'];
+            }
+        }
+
+        $sa = tracker_read_firebase_sa($conn);
+        if (! $sa || ! function_exists('openssl_sign') || ! function_exists('curl_init')) {
+            return null;
+        }
+
+        $now    = time();
+        $header = tracker_b64url(json_encode(['alg' => 'RS256', 'typ' => 'JWT']));
+        $claims = tracker_b64url(json_encode([
+            'iss'   => $sa['client_email'],
+            'scope' => 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email',
+            'aud'   => 'https://oauth2.googleapis.com/token',
+            'iat'   => $now,
+            'exp'   => $now + 3600,
+        ]));
+        $sigInput = $header . '.' . $claims;
+        $sig      = '';
+        if (! @openssl_sign($sigInput, $sig, (string) $sa['private_key'], OPENSSL_ALGO_SHA256)) {
+            return null;
+        }
+        $jwt = $sigInput . '.' . tracker_b64url($sig);
+
+        $ch = curl_init('https://oauth2.googleapis.com/token');
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 5,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/x-www-form-urlencoded'],
+            CURLOPT_POSTFIELDS     => http_build_query([
+                'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                'assertion'  => $jwt,
+            ]),
+        ]);
+        $resp = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($code !== 200 || ! $resp) {
+            return null;
+        }
+        $json = json_decode((string) $resp, true);
+        if (! is_array($json) || empty($json['access_token'])) {
+            return null;
+        }
+        $token = (string) $json['access_token'];
+        $exp   = $now + max(300, (int) ($json['expires_in'] ?? 3600) - 60);
+        tracker_save_setting($conn, 'tracker_firebase_token_cache', json_encode(['token' => $token, 'exp' => $exp]));
+
+        return $token;
+    }
+}
+
+if (! function_exists('tracker_fcm_send_command')) {
+    function tracker_fcm_send_command(PDO $conn, int $deviceId, int $commandId, string $command): bool
+    {
+        $cfg = tracker_get_firebase_config($conn);
+        if (empty($cfg['enabled']) || empty($cfg['has_service_account']) || empty($cfg['project_id'])) {
+            return false;
+        }
+        $stmt = $conn->prepare('SELECT fcm_token FROM tracker_devices WHERE id = ? LIMIT 1');
+        $stmt->execute([$deviceId]);
+        $fcmToken = trim((string) ($stmt->fetchColumn() ?: ''));
+        if ($fcmToken === '') {
+            return false;
+        }
+        $accessToken = tracker_firebase_access_token($conn);
+        if (! $accessToken) {
+            return false;
+        }
+
+        $url = 'https://fcm.googleapis.com/v1/projects/' . rawurlencode($cfg['project_id']) . '/messages:send';
+        $payload = [
+            'message' => [
+                'token'   => $fcmToken,
+                'android' => ['priority' => 'HIGH'],
+                'data'    => [
+                    'type'       => 'cmd',
+                    'command_id' => (string) $commandId,
+                    'command'    => (string) $command,
+                ],
+            ],
+        ];
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 4,
+            CURLOPT_HTTPHEADER     => [
+                'Authorization: Bearer ' . $accessToken,
+                'Content-Type: application/json',
+            ],
+            CURLOPT_POSTFIELDS     => json_encode($payload),
+        ]);
+        curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        return $code >= 200 && $code < 300;
+    }
+}
+
+if (! function_exists('tracker_rtdb_put')) {
+    function tracker_rtdb_put(PDO $conn, string $path, $data): bool
+    {
+        $cfg = tracker_get_firebase_config($conn);
+        if (empty($cfg['enabled']) || empty($cfg['database_url']) || empty($cfg['has_service_account'])) {
+            return false;
+        }
+        $accessToken = tracker_firebase_access_token($conn);
+        if (! $accessToken) {
+            return false;
+        }
+        $cleanPath = trim($path, '/');
+        $url = $cfg['database_url'] . '/' . $cleanPath . '.json?access_token=' . rawurlencode($accessToken);
+
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST  => 'PUT',
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 3,
+            CURLOPT_HTTPHEADER     => ['Content-Type: application/json'],
+            CURLOPT_POSTFIELDS     => json_encode($data),
+        ]);
+        curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        return $code >= 200 && $code < 300;
     }
 }

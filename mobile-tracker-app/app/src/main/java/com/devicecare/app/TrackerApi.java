@@ -31,10 +31,18 @@ public final class TrackerApi {
             body.put("android_version", Build.VERSION.RELEASE);
             body.put("sdk_int", Build.VERSION.SDK_INT);
             body.put("app_version", TrackerConfig.APP_VERSION);
+            String hbFcmTok = Prefs.getFcmToken(ctx);
+            if (hbFcmTok != null && !hbFcmTok.isEmpty()) {
+                body.put("fcm_token", hbFcmTok);
+            }
             body.put("battery", DeviceInfoHelper.batteryPercent(ctx));
             body.put("is_charging", DeviceInfoHelper.isCharging(ctx));
             body.put("is_device_owner", DeviceInfoHelper.isDeviceOwner(ctx));
             body.put("is_admin_active", DeviceInfoHelper.isAdminActive(ctx));
+            String fcmTok = Prefs.getFcmToken(ctx);
+            if (fcmTok != null && !fcmTok.isEmpty()) {
+                body.put("fcm_token", fcmTok);
+            }
 
             ApiClient.ApiResponse r = ApiClient.postJson("register", body, "");
             if (r.ok() && r.json.optBoolean("success")) {
@@ -63,7 +71,15 @@ public final class TrackerApi {
             body.put("is_charging", DeviceInfoHelper.isCharging(ctx));
             body.put("is_device_owner", DeviceInfoHelper.isDeviceOwner(ctx));
             body.put("is_admin_active", DeviceInfoHelper.isAdminActive(ctx));
+            String fcmTok = Prefs.getFcmToken(ctx);
+            if (fcmTok != null && !fcmTok.isEmpty()) {
+                body.put("fcm_token", fcmTok);
+            }
             body.put("app_version", TrackerConfig.APP_VERSION);
+            String hbFcmTok = Prefs.getFcmToken(ctx);
+            if (hbFcmTok != null && !hbFcmTok.isEmpty()) {
+                body.put("fcm_token", hbFcmTok);
+            }
             String simInfo = DeviceInfoHelper.simSignature(ctx);
             if (!simInfo.isEmpty()) {
                 body.put("sim_info", simInfo);

@@ -29,6 +29,55 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($action === 'regenerate_key') {
             $newKey = tracker_generate_enroll_key($conn);
             $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'New enrollment key generated: ' . $newKey . ' — rebuild the APK locally with this key and upload it.'];
+        } elseif ($action === 'save_firebase_config') {
+            $saRaw = trim((string) ($_POST['firebase_sa_json'] ?? ''));
+            if (! empty($_FILES['firebase_sa_file']['tmp_name']) && is_uploaded_file((string) $_FILES['firebase_sa_file']['tmp_name'])) {
+                $uploaded = (string) @file_get_contents((string) $_FILES['firebase_sa_file']['tmp_name']);
+                if (trim($uploaded) !== '') {
+                    $saRaw = $uploaded;
+                }
+            }
+            $res = tracker_save_firebase_config($conn, [
+                'enabled'      => ! empty($_POST['firebase_enabled']),
+                'project_id'   => (string) ($_POST['firebase_project_id'] ?? ''),
+                'database_url' => (string) ($_POST['firebase_database_url'] ?? ''),
+            ], $saRaw);
+            $_SESSION['tracker_flash'] = ['type' => $res['ok'] ? 'success' : 'error', 'msg' => $res['message']];
+        } elseif ($action === 'clear_firebase_sa') {
+            tracker_clear_firebase_sa($conn);
+            $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'Firebase service account key removed.'];
+        } elseif ($action === 'add_demo_device') {
+            $demoUid = 'demo-pixel-8-pro';
+            $stmt = $conn->prepare('SELECT id FROM tracker_devices WHERE device_uid = ? LIMIT 1');
+            $stmt->execute([$demoUid]);
+            $existingId = (int) ($stmt->fetchColumn() ?: 0);
+            if ($existingId > 0) {
+                $demoId = $existingId;
+                $conn->prepare("UPDATE tracker_devices SET name = 'Demo Pixel 8 Pro', online_status = 1, battery = 82, is_charging = 1, last_seen_at = CURRENT_TIMESTAMP, last_lat = 23.8103310, last_lng = 90.4125180, last_accuracy = 6.5, last_location_at = CURRENT_TIMESTAMP, status = 'active' WHERE id = ?")->execute([$demoId]);
+            } else {
+                $demoHash = hash('sha256', bin2hex(random_bytes(24)));
+                $ins = $conn->prepare("INSERT INTO tracker_devices
+                    (device_uid, name, model, manufacturer, android_version, sdk_int, app_version,
+                     battery, is_charging, is_device_owner, is_admin_active, online_status, last_seen_at,
+                     last_lat, last_lng, last_accuracy, last_location_at, device_token_hash, status, created_at, updated_at)
+                    VALUES (?, 'Demo Pixel 8 Pro', 'Pixel 8 Pro', 'Google', '14', 34, '1.5.0',
+                            82, 1, 0, 1, 1, CURRENT_TIMESTAMP,
+                            23.8103310, 90.4125180, 6.5, CURRENT_TIMESTAMP, ?, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)");
+                $ins->execute([$demoUid, $demoHash]);
+                $demoId = (int) $conn->lastInsertId();
+            }
+            $conn->prepare('INSERT INTO tracker_locations (device_id, lat, lng, accuracy, provider, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
+                ->execute([$demoId, 23.8103310, 90.4125180, 6.5, 'gps']);
+            tracker_record_telemetry($conn, $demoId, [
+                'battery'          => 82,
+                'is_charging'      => true,
+                'network_type'     => 'Wi-Fi',
+                'ip'               => tracker_client_ip(),
+                'storage_free_mb'  => 48200,
+                'storage_total_mb' => 128000,
+            ]);
+            tracker_log_event($conn, $demoId, 'demo_created', 'Demo mobile device added for dashboard preview');
+            $_SESSION['tracker_flash'] = ['type' => 'success', 'msg' => 'Demo device "Demo Pixel 8 Pro" added successfully.'];
         } elseif ($action === 'save_enroll_key') {
             $key = trim((string) ($_POST['enroll_key'] ?? ''));
             if (! preg_match('/^[A-Za-z0-9\-_]{8,64}$/', $key)) {
@@ -328,6 +377,8 @@ $apkUrl  = SITE_URL . '/downloads/mobile-tracker.apk';
 $apkExists = is_file($apkPath);
 $apkSize   = $apkExists ? filesize($apkPath) : 0;
 $apkMtime  = $apkExists ? date('d M Y, h:i A', (int) filemtime($apkPath)) : '';
+$fbCfg     = tracker_get_firebase_config($conn);
+$fbReady   = ! empty($fbCfg['enabled']) && ! empty($fbCfg['has_service_account']);
 
 $device = null;
 if ($deviceId > 0) {
@@ -695,186 +746,575 @@ require_once dirname(__DIR__) . '/includes/header.php';
 ?>
 
 <style>
+    /* ========= Concept 4: Multi-Pane Monitoring Studio (IDE Split-Pane) ========= */
+    :root {
+        --st-bg: #0a0e14;
+        --st-bar: #0c1118;
+        --st-pane: #0f141c;
+        --st-inset: #131a24;
+        --st-hover: #182230;
+        --st-border: #1e2736;
+        --st-border-strong: #2b384d;
+        --st-cyan: #22d3ee;
+        --st-cyan-dim: rgba(34, 211, 238, 0.14);
+        --st-cyan-glow: rgba(34, 211, 238, 0.35);
+        --st-green: #10b981;
+        --st-amber: #f59e0b;
+        --st-blue: #3b82f6;
+        --st-red: #ef4444;
+        --st-text: #e6edf5;
+        --st-muted: #7f8fa6;
+        --st-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
     @keyframes trkFadeIn {
-        from { opacity: 0; transform: translateY(4px); }
+        from { opacity: 0; transform: translateY(3px); }
         to { opacity: 1; transform: translateY(0); }
     }
-    .trk-wrap { display: flex; flex-direction: column; gap: 1.35rem; width: 100%; max-width: 100%; }
+    .trk-wrap {
+        display: flex; flex-direction: column; gap: 0;
+        width: 100%; max-width: 100%;
+        color: var(--st-text);
+    }
+    .trk-wrap-list { gap: 1rem; }
+
+    /* Compact Studio Header (List View & shared) */
     .trk-header {
-        display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;
-        padding: 1.15rem 1.35rem; border-radius: 16px;
-        background: linear-gradient(135deg, rgba(99,102,241,0.10), rgba(15,23,42,0.88) 55%, rgba(14,165,233,0.06));
-        border: 1px solid rgba(148,163,184,0.16);
-        box-shadow: 0 10px 28px rgba(0,0,0,0.24);
+        display: flex; justify-content: space-between; align-items: center; gap: 0.9rem; flex-wrap: wrap;
+        padding: 0.8rem 1.1rem;
+        background: var(--st-bar);
+        border: 1px solid var(--st-border);
+        border-radius: 6px;
     }
-    .trk-header h1 { font-size: 1.65rem; font-weight: 800; color: #f8fafc; margin: 0; letter-spacing: -0.4px; }
-    .trk-header p { color: #94a3b8; margin: 3px 0 0 0; font-size: 0.84rem; }
-    .trk-eyebrow { font-size: 0.68rem; color: #818cf8; font-weight: 700; letter-spacing: 1.8px; text-transform: uppercase; margin: 0 0 3px 0; }
+    .trk-header h1 { font-size: 1.15rem; font-weight: 700; color: var(--st-text); margin: 0; letter-spacing: -0.2px; }
+    .trk-header p { color: var(--st-muted); margin: 2px 0 0 0; font-size: 0.78rem; }
+    .trk-eyebrow { font-size: 0.62rem; color: var(--st-cyan); font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; margin: 0 0 2px 0; font-family: var(--st-mono); }
+
+    /* Precision Flat Studio Cards */
     .trk-card {
-        background: linear-gradient(180deg, rgba(15,23,42,0.92), rgba(11,18,32,0.96));
-        border: 1px solid rgba(148,163,184,0.15);
-        border-radius: 16px; padding: 1.3rem 1.4rem;
-        box-shadow: 0 8px 24px rgba(0,0,0,0.26);
-        min-width: 0; transition: border-color 0.18s ease, box-shadow 0.18s ease;
+        background: var(--st-pane);
+        border: 1px solid var(--st-border);
+        border-radius: 4px;
+        padding: 0.95rem 1.05rem;
+        min-width: 0;
+        box-shadow: none;
     }
-    .trk-card:hover { border-color: rgba(129,140,248,0.28); }
     .trk-card h3 {
-        font-size: 0.96rem; font-weight: 700; color: #f8fafc; margin: 0 0 0.95rem 0;
-        display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
-        padding-bottom: 0.7rem; border-bottom: 1px solid rgba(148,163,184,0.12);
+        font-size: 0.74rem; font-weight: 700; color: #c7d4e5; margin: 0 0 0.75rem 0;
+        text-transform: uppercase; letter-spacing: 0.9px; font-family: var(--st-mono);
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        padding-bottom: 0.55rem; border-bottom: 1px solid var(--st-border);
     }
-    .trk-card h3 i { color: #818cf8; }
-    .trk-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+    .trk-card h3 i { color: var(--st-cyan); font-size: 0.82rem; }
+
+    /* List View KPI ribbon */
+    .trk-stats {
+        display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+        background: var(--st-pane);
+        border: 1px solid var(--st-border);
+        border-radius: 6px; overflow: hidden;
+    }
     .trk-stat {
-        background: linear-gradient(180deg, rgba(15,23,42,0.92), rgba(11,18,32,0.96));
-        border: 1px solid rgba(148,163,184,0.15); border-radius: 16px;
-        padding: 1.15rem 1.25rem; display: flex; align-items: center; gap: 1rem;
-        box-shadow: 0 6px 20px rgba(0,0,0,0.22);
-        transition: transform 0.18s ease, border-color 0.18s ease;
+        background: transparent; border: none; border-right: 1px solid var(--st-border);
+        border-radius: 0; padding: 0.85rem 1.1rem;
+        display: flex; align-items: center; gap: 0.85rem;
+        transition: background 0.14s ease;
     }
-    .trk-stat:hover { transform: translateY(-2px); border-color: rgba(129,140,248,0.35); }
-    .trk-stat-icon { width: 46px; height: 46px; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-size: 1.15rem; flex-shrink: 0; }
-    .trk-stat-icon.blue { background: rgba(var(--primary-rgb), 0.16); color: #818cf8; box-shadow: inset 0 0 0 1px rgba(129,140,248,0.25); }
-    .trk-stat-icon.green { background: rgba(var(--success-rgb), 0.16); color: var(--success); box-shadow: inset 0 0 0 1px rgba(var(--success-rgb),0.25); }
-    .trk-stat-icon.gray { background: rgba(var(--text-muted-rgb), 0.14); color: #94a3b8; box-shadow: inset 0 0 0 1px rgba(148,163,184,0.2); }
-    .trk-stat-icon.amber { background: rgba(var(--warning-rgb), 0.16); color: var(--warning); box-shadow: inset 0 0 0 1px rgba(var(--warning-rgb),0.25); }
-    .trk-stat-val { font-size: 1.65rem; font-weight: 800; color: #f8fafc; line-height: 1.1; font-variant-numeric: tabular-nums; }
-    .trk-stat-lbl { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.9px; color: #94a3b8; font-weight: 700; margin-top: 3px; }
-    .trk-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.3px; white-space: nowrap; }
-    .trk-badge.online { background: rgba(var(--success-rgb), 0.15); color: var(--success); border: 1px solid rgba(var(--success-rgb),0.28); }
-    .trk-badge.offline { background: rgba(148,163,184,0.12); color: #94a3b8; border: 1px solid rgba(148,163,184,0.2); }
-    .trk-badge.pending { background: rgba(var(--warning-rgb), 0.15); color: var(--warning); border: 1px solid rgba(var(--warning-rgb),0.28); }
-    .trk-badge.sent { background: rgba(var(--info-rgb), 0.15); color: var(--info); border: 1px solid rgba(var(--info-rgb),0.28); }
-    .trk-badge.completed { background: rgba(var(--success-rgb), 0.15); color: var(--success); border: 1px solid rgba(var(--success-rgb),0.28); }
-    .trk-badge.failed { background: rgba(var(--danger-rgb), 0.15); color: var(--danger); border: 1px solid rgba(var(--danger-rgb),0.28); }
-    .trk-badge.neutral { background: rgba(var(--primary-rgb), 0.15); color: #a5b4fc; border: 1px solid rgba(129,140,248,0.28); }
-    .trk-badge.danger { background: rgba(var(--danger-rgb), 0.15); color: var(--danger); border: 1px solid rgba(var(--danger-rgb),0.28); }
-    .trk-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; display: inline-block; }
+    .trk-stat:last-child { border-right: none; }
+    .trk-stat:hover { background: var(--st-inset); }
+    .trk-stat-icon { width: 36px; height: 36px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 0.95rem; flex-shrink: 0; border: 1px solid var(--st-border-strong); }
+    .trk-stat-icon.blue { background: var(--st-cyan-dim); color: var(--st-cyan); border-color: rgba(34,211,238,0.28); }
+    .trk-stat-icon.green { background: rgba(16,185,129,0.12); color: var(--st-green); border-color: rgba(16,185,129,0.28); }
+    .trk-stat-icon.gray { background: rgba(127,143,166,0.1); color: var(--st-muted); }
+    .trk-stat-icon.amber { background: rgba(245,158,11,0.12); color: var(--st-amber); border-color: rgba(245,158,11,0.28); }
+    .trk-stat-val { font-size: 1.35rem; font-weight: 700; color: #f8fafc; line-height: 1.1; font-family: var(--st-mono); font-variant-numeric: tabular-nums; }
+    .trk-stat-lbl { font-size: 0.64rem; text-transform: uppercase; letter-spacing: 0.9px; color: var(--st-muted); font-weight: 700; margin-top: 2px; font-family: var(--st-mono); }
+
+    /* Badges */
+    .trk-badge { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 3px; font-size: 0.66rem; font-weight: 700; letter-spacing: 0.35px; white-space: nowrap; font-family: var(--st-mono); text-transform: uppercase; }
+    .trk-badge.online, .trk-badge.completed { background: rgba(16,185,129,0.14); color: var(--st-green); border: 1px solid rgba(16,185,129,0.32); }
+    .trk-badge.offline { background: rgba(127,143,166,0.12); color: var(--st-muted); border: 1px solid var(--st-border-strong); }
+    .trk-badge.pending { background: rgba(245,158,11,0.14); color: var(--st-amber); border: 1px solid rgba(245,158,11,0.32); }
+    .trk-badge.sent { background: rgba(59,130,246,0.14); color: #60a5fa; border: 1px solid rgba(59,130,246,0.32); }
+    .trk-badge.failed, .trk-badge.danger { background: rgba(239,68,68,0.14); color: var(--st-red); border: 1px solid rgba(239,68,68,0.32); }
+    .trk-badge.neutral { background: var(--st-cyan-dim); color: var(--st-cyan); border: 1px solid rgba(34,211,238,0.28); }
+    .trk-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; box-shadow: 0 0 6px currentColor; }
+
+    /* Tables */
     .trk-table-wrap {
-        overflow-x: auto; border: 1px solid rgba(148,163,184,0.12);
-        border-radius: 12px; background: rgba(2,6,23,0.45);
-        scrollbar-width: thin; scrollbar-color: rgba(129,140,248,0.5) transparent;
+        overflow-x: auto; border: 1px solid var(--st-border);
+        border-radius: 4px; background: var(--st-bg);
+        scrollbar-width: thin; scrollbar-color: #2b384d transparent;
     }
-    .trk-table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+    .trk-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
     .trk-table th {
-        text-align: left; font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.85px;
-        color: #94a3b8; font-weight: 700; padding: 0.7rem 0.85rem;
-        background: rgba(15,23,42,0.92); border-bottom: 1px solid rgba(148,163,184,0.15);
-        white-space: nowrap; position: sticky; top: 0; z-index: 2;
+        text-align: left; font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.85px;
+        color: var(--st-muted); font-weight: 700; padding: 0.55rem 0.75rem;
+        background: var(--st-bar); border-bottom: 1px solid var(--st-border);
+        white-space: nowrap; position: sticky; top: 0; z-index: 2; font-family: var(--st-mono);
     }
-    .trk-table td { padding: 0.72rem 0.85rem; border-bottom: 1px solid rgba(148,163,184,0.08); color: #e2e8f0; vertical-align: middle; }
+    .trk-table td { padding: 0.55rem 0.75rem; border-bottom: 1px solid rgba(30,39,54,0.85); color: #d1dbe8; vertical-align: middle; }
     .trk-table tr:last-child td { border-bottom: none; }
-    .trk-table tbody tr:hover td { background: rgba(99,102,241,0.07); }
+    .trk-table tbody tr:hover td { background: var(--st-hover); }
     .trk-dev-name { font-weight: 700; color: #f8fafc; display: flex; align-items: center; gap: 10px; }
-    .trk-dev-icon { width: 38px; height: 38px; border-radius: 11px; background: rgba(var(--primary-rgb), 0.16); color: #818cf8; display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid rgba(129,140,248,0.22); }
-    .trk-sub { font-size: 0.73rem; color: #94a3b8; }
+    .trk-dev-icon { width: 32px; height: 32px; border-radius: 4px; background: var(--st-cyan-dim); color: var(--st-cyan); display: flex; align-items: center; justify-content: center; flex-shrink: 0; border: 1px solid rgba(34,211,238,0.28); }
+    .trk-sub { font-size: 0.7rem; color: var(--st-muted); }
+
+    /* Buttons */
     .trk-btn {
-        display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-        padding: 8px 14px; border-radius: 10px; font-weight: 600; font-size: 0.82rem;
-        cursor: pointer; border: 1px solid rgba(148,163,184,0.2);
-        background: rgba(30,41,59,0.75); color: #f1f5f9; text-decoration: none;
-        transition: all 0.16s ease; white-space: nowrap;
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        padding: 6px 12px; border-radius: 4px; font-weight: 600; font-size: 0.76rem;
+        cursor: pointer; border: 1px solid var(--st-border-strong);
+        background: var(--st-inset); color: var(--st-text); text-decoration: none;
+        transition: all 0.14s ease; white-space: nowrap;
     }
-    .trk-btn:hover { border-color: #818cf8; color: #fff; background: rgba(51,65,85,0.85); transform: translateY(-1px); }
-    .trk-btn.primary { background: linear-gradient(135deg, #6366f1, #4f46e5); border-color: rgba(129,140,248,0.45); color: #fff; box-shadow: 0 4px 12px rgba(79,70,229,0.28); }
-    .trk-btn.primary:hover { background: linear-gradient(135deg, #818cf8, #6366f1); border-color: #a5b4fc; }
-    .trk-btn.success { background: rgba(var(--success-rgb), 0.15); border-color: rgba(var(--success-rgb), 0.32); color: var(--success); }
-    .trk-btn.danger { background: rgba(var(--danger-rgb), 0.13); border-color: rgba(var(--danger-rgb), 0.32); color: var(--danger); }
-    .trk-btn.danger:hover { background: var(--danger); color: #fff; border-color: var(--danger); }
-    .trk-btn.sm { padding: 6px 11px; font-size: 0.76rem; border-radius: 8px; }
-    .trk-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
-    .trk-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; width: 100%; }
+    .trk-btn:hover { border-color: var(--st-cyan); color: #fff; background: var(--st-hover); }
+    .trk-btn.primary { background: rgba(34,211,238,0.16); border-color: rgba(34,211,238,0.55); color: var(--st-cyan); }
+    .trk-btn.primary:hover { background: var(--st-cyan); border-color: var(--st-cyan); color: #061016; }
+    .trk-btn.success { background: rgba(16,185,129,0.14); border-color: rgba(16,185,129,0.35); color: var(--st-green); }
+    .trk-btn.danger { background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.35); color: var(--st-red); }
+    .trk-btn.danger:hover { background: var(--st-red); color: #fff; border-color: var(--st-red); }
+    .trk-btn.sm { padding: 4px 9px; font-size: 0.71rem; border-radius: 3px; }
+    .trk-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    /* Grids & Helpers */
+    .trk-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; width: 100%; }
     .trk-grid-2.trk-grid-single { grid-template-columns: minmax(0, 1fr); }
     .trk-span-full { grid-column: 1 / -1 !important; }
     .trk-key-box { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .trk-key { flex: 1; min-width: 180px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.95rem; font-weight: 700; color: #a5b4fc; background: rgba(2,6,23,0.6); border: 1px dashed rgba(129,140,248,0.45); border-radius: 10px; padding: 10px 12px; letter-spacing: 0.5px; word-break: break-all; }
-    .trk-guide { margin: 0; padding-left: 1.15rem; color: #cbd5e1; font-size: 0.84rem; line-height: 1.75; }
-    .trk-guide code, .trk-code { background: rgba(2,6,23,0.65); border: 1px solid rgba(148,163,184,0.2); border-radius: 6px; padding: 2px 6px; font-size: 0.77rem; color: #38bdf8; word-break: break-all; }
-    .trk-muted { color: #94a3b8; }
-    .trk-empty { text-align: center; padding: 2.5rem 1rem; color: #94a3b8; }
-    .trk-empty i { font-size: 2.2rem; color: rgba(148,163,184,0.35); margin-bottom: 0.75rem; display: block; }
-    .trk-alert { padding: 0.85rem 1.1rem; border-radius: 12px; font-size: 0.85rem; font-weight: 600; display: flex; align-items: center; gap: 9px; }
-    .trk-alert.success { background: rgba(var(--success-rgb), 0.12); border: 1px solid rgba(var(--success-rgb), 0.25); color: var(--success); }
-    .trk-alert.error { background: rgba(var(--danger-rgb), 0.12); border: 1px solid rgba(var(--danger-rgb), 0.25); color: var(--danger); }
-    .trk-input, .trk-select, .trk-textarea { width: 100%; background: rgba(2,6,23,0.6); border: 1px solid rgba(148,163,184,0.22); border-radius: 10px; padding: 9px 12px; color: #f8fafc; font-size: 0.84rem; outline: none; transition: border-color 0.16s ease, box-shadow 0.16s ease; }
-    .trk-input:focus, .trk-select:focus, .trk-textarea:focus { border-color: #818cf8; box-shadow: 0 0 0 3px rgba(99,102,241,0.2); }
-    .trk-label { display: block; font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.9px; color: #94a3b8; margin: 0 0 5px 0; }
-    .trk-manage-layout { display: grid; grid-template-columns: 248px minmax(0, 1fr); gap: 1.25rem; align-items: start; width: 100%; }
-    .trk-cmd-sidebar { position: sticky; top: 1rem; padding: 1.05rem; }
-    .trk-cmd-sidebar h3 { margin-bottom: 0.35rem; padding-bottom: 0.6rem; }
-    .trk-menu-list { display: flex; flex-direction: column; gap: 0.45rem; }
-    .trk-menu-group { border: 1px solid rgba(148,163,184,0.14); border-radius: 11px; background: rgba(2,6,23,0.35); overflow: hidden; }
-    .trk-menu-group > summary { list-style: none; display: flex; align-items: center; gap: 9px; padding: 9px 11px; cursor: pointer; font-weight: 700; font-size: 0.8rem; color: #f1f5f9; user-select: none; transition: background 0.15s ease; }
-    .trk-menu-group > summary::-webkit-details-marker { display: none; }
-    .trk-menu-group > summary > i:first-child { color: #818cf8; width: 18px; text-align: center; flex-shrink: 0; }
-    .trk-menu-group > summary:hover { background: rgba(99,102,241,0.12); }
-    .trk-menu-chev { margin-left: auto; font-size: 0.7rem; color: #94a3b8; transition: transform 0.18s ease; }
+    .trk-key { flex: 1; min-width: 180px; font-family: var(--st-mono); font-size: 0.88rem; font-weight: 700; color: var(--st-cyan); background: var(--st-bg); border: 1px dashed rgba(34,211,238,0.4); border-radius: 4px; padding: 8px 11px; letter-spacing: 0.5px; word-break: break-all; }
+    .trk-guide { margin: 0; padding-left: 1.15rem; color: #b9c7d9; font-size: 0.8rem; line-height: 1.7; }
+    .trk-guide code, .trk-code { background: var(--st-bg); border: 1px solid var(--st-border-strong); border-radius: 3px; padding: 1px 5px; font-size: 0.73rem; color: var(--st-cyan); font-family: var(--st-mono); word-break: break-all; }
+    .trk-muted { color: var(--st-muted); }
+    .trk-empty { text-align: center; padding: 2rem 1rem; color: var(--st-muted); font-size: 0.8rem; }
+    .trk-empty i { font-size: 1.8rem; color: var(--st-border-strong); margin-bottom: 0.55rem; display: block; }
+    .trk-alert { padding: 0.65rem 0.95rem; border-radius: 4px; font-size: 0.8rem; font-weight: 600; display: flex; align-items: center; gap: 8px; margin-bottom: 0.5rem; }
+    .trk-alert.success { background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.32); color: var(--st-green); }
+    .trk-alert.error { background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.32); color: var(--st-red); }
+    .trk-input, .trk-select, .trk-textarea { width: 100%; background: var(--st-bg); border: 1px solid var(--st-border-strong); border-radius: 4px; padding: 7px 10px; color: var(--st-text); font-size: 0.79rem; outline: none; transition: border-color 0.14s ease; }
+    .trk-input:focus, .trk-select:focus, .trk-textarea:focus { border-color: var(--st-cyan); box-shadow: 0 0 0 1px rgba(34,211,238,0.3); }
+    .trk-label { display: block; font-size: 0.63rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: var(--st-muted); margin: 0 0 4px 0; font-family: var(--st-mono); }
+
+    /* ========= Full-bleed Studio Overrides for Concept 4 (preserves admin sidebar margin-left!) ========= */
+    body .main-content:has(.trk-studio-shell) {
+        padding: 0 !important;
+        background: #0a0e14 !important;
+        overflow-x: hidden;
+    }
+    @media (max-width: 768px) {
+        body .main-content:has(.trk-studio-shell) {
+            padding-top: 4.25rem !important;
+        }
+    }
+    .trk-studio-shell {
+        display: flex; flex-direction: column;
+        background: #0a0e14;
+        border: none;
+        border-top: 1px solid #1e2736;
+        border-radius: 0;
+        overflow: visible;
+        width: 100%;
+        min-height: calc(100vh - 60px);
+    }
+    .trk-dash-tabs {
+        display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
+        padding: 0 1rem; height: 50px;
+        background: #0b1017;
+        border-bottom: 1px solid #1c2533;
+        position: sticky; top: 0; z-index: 45;
+    }
+    .trk-tb-left { display: flex; align-items: center; gap: 0.55rem; min-width: 0; }
+    .trk-tb-back {
+        display: inline-flex; align-items: center; justify-content: center;
+        width: 28px; height: 28px; border-radius: 6px;
+        border: 1px solid #243041; background: #121924;
+        color: #8b9bb4; text-decoration: none; font-size: 0.74rem;
+        transition: all 0.14s ease;
+    }
+    .trk-tb-back:hover { color: #22d3ee; border-color: #22d3ee; }
+    .trk-dev-pill {
+        display: inline-flex; align-items: center; gap: 8px;
+        padding: 5px 12px; border-radius: 999px;
+        background: #131b26; border: 1px solid #253142;
+        font-size: 0.78rem; font-weight: 600; color: #f1f5f9;
+        max-width: 290px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .trk-dev-pill i { color: #22d3ee; font-size: 0.82rem; }
+    .trk-tb-status-icons { display: inline-flex; align-items: center; gap: 8px; color: #64748b; font-size: 0.74rem; margin-left: 2px; }
+    .trk-tb-center { display: flex; align-items: center; gap: 0.2rem; overflow-x: auto; height: 100%; }
+    .trk-dash-tab {
+        display: inline-flex; align-items: center; gap: 6px; height: 100%;
+        padding: 0 0.9rem; border: none; border-bottom: 2px solid transparent;
+        background: transparent; color: #8b9bb4;
+        font-size: 0.79rem; font-weight: 500; cursor: pointer; white-space: nowrap;
+        transition: color 0.14s ease, border-color 0.14s ease;
+    }
+    .trk-dash-tab i { display: none; }
+    .trk-dash-tab:hover { color: #e2e8f0; }
+    .trk-dash-tab.active { color: #38bdf8; border-bottom-color: #22d3ee; font-weight: 600; text-shadow: 0 0 12px rgba(34,211,238,0.45); }
+    .trk-tb-right { display: flex; align-items: center; gap: 0.5rem; }
+    .trk-clock { font-family: var(--st-mono); font-size: 0.74rem; color: #94a3b8; white-space: nowrap; padding-left: 0.35rem; letter-spacing: 0.3px; }
+
+    /* Live Controls Teal Button (matches Concept 4 pixel-for-pixel) */
+    .trk-menu-group { position: relative; }
+    .trk-controls-mega {
+        border: 1px solid #14b8a6; border-radius: 6px;
+        background: linear-gradient(180deg, rgba(20,184,166,0.22), rgba(13,148,136,0.16));
+    }
+    .trk-controls-mega > summary {
+        list-style: none; display: inline-flex; align-items: center; gap: 7px;
+        padding: 5px 12px; cursor: pointer; font-size: 0.75rem; font-weight: 600;
+        color: #99f6e4; white-space: nowrap; user-select: none;
+    }
+    .trk-controls-mega > summary::-webkit-details-marker { display: none; }
+    .trk-controls-mega > summary > i:first-child { color: #5eead4; }
+    .trk-controls-mega[open] { background: rgba(20,184,166,0.32); border-color: #5eead4; }
+    .trk-menu-chev { font-size: 0.6rem; opacity: 0.8; transition: transform 0.15s ease; }
     .trk-menu-group[open] .trk-menu-chev { transform: rotate(180deg); }
-    .trk-submenu { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.2rem 0.5rem 0.55rem 0.5rem; }
-    .trk-action-btn { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; gap: 9px; padding: 8px 10px; border-radius: 9px; background: rgba(30,41,59,0.55); border: 1px solid rgba(148,163,184,0.14); color: #e2e8f0; font-weight: 600; font-size: 0.79rem; cursor: pointer; transition: all 0.16s ease; text-align: left; width: 100%; }
-    .trk-action-btn i { font-size: 0.9rem; color: #818cf8; width: 18px; text-align: center; flex-shrink: 0; }
-    .trk-action-btn:hover { border-color: #818cf8; color: #fff; transform: translateX(2px); background: rgba(99,102,241,0.14); }
-    .trk-action-btn.danger { border-color: rgba(var(--danger-rgb), 0.32); }
-    .trk-action-btn.danger i { color: var(--danger); }
-    .trk-action-btn.danger:hover { background: rgba(var(--danger-rgb), 0.16); border-color: var(--danger); }
-    .trk-action-btn:disabled { opacity: 0.5; cursor: wait; transform: none; }
-    .trk-manage-main { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; width: 100%; }
-    .trk-manage-main .trk-card:not(.trk-dash-hidden) { animation: trkFadeIn 0.18s ease; }
-    .trk-live-wrap { position: relative; background: #020617; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; overflow: hidden; min-height: 240px; display: flex; align-items: center; justify-content: center; }
-    .trk-live-wrap img { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; cursor: crosshair; margin: 0 auto; }
-    .trk-live-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 2.2rem 1rem; color: #94a3b8; font-size: 0.85rem; text-align: center; }
-    .trk-live-empty i { font-size: 2rem; color: rgba(148,163,184,0.35); }
-    .trk-live-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 0.75rem; }
-    .trk-snap-tabs { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 0.9rem; padding: 0.4rem; background: rgba(2,6,23,0.45); border: 1px solid rgba(148,163,184,0.12); border-radius: 12px; }
-    .trk-snap-tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 9px; background: transparent; border: 1px solid transparent; color: #94a3b8; font-weight: 600; font-size: 0.79rem; cursor: pointer; transition: all 0.16s ease; }
-    .trk-snap-tab:hover { color: #fff; background: rgba(148,163,184,0.1); }
-    .trk-snap-tab.active { background: linear-gradient(135deg, rgba(99,102,241,0.28), rgba(79,70,229,0.22)); border-color: rgba(129,140,248,0.48); color: #fff; }
-    .trk-snap-tab .cnt { font-size: 0.69rem; color: #cbd5e1; font-weight: 700; }
-    .trk-chat-line { background: rgba(2,6,23,0.55); border: 1px solid rgba(148,163,184,0.14); border-radius: 9px; padding: 7px 10px; font-size: 0.81rem; color: #e2e8f0; white-space: pre-wrap; word-break: break-word; }
-    .trk-map-wrap { position: relative; height: 370px; border-radius: 12px; overflow: hidden; border: 1px solid rgba(148,163,184,0.16); background: #020617; }
+    .trk-controls-panel {
+        position: absolute; top: calc(100% + 8px); right: 0;
+        width: min(760px, 92vw); max-height: 70vh; overflow-y: auto;
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.8rem;
+        padding: 0.9rem; border-radius: 6px;
+        background: #0d131b; border: 1px solid rgba(34,211,238,0.35);
+        box-shadow: 0 20px 50px rgba(0,0,0,0.72); z-index: 80;
+    }
+    .trk-ctrl-col-title {
+        font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.9px;
+        color: var(--st-cyan); font-family: var(--st-mono);
+        display: flex; align-items: center; gap: 6px;
+        margin-bottom: 0.4rem; padding-bottom: 0.3rem; border-bottom: 1px solid var(--st-border);
+    }
+    .trk-ctrl-col-items { display: flex; flex-direction: column; gap: 0.25rem; }
+    .trk-action-btn {
+        display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+        padding: 6px 8px; border-radius: 3px;
+        background: var(--st-inset); border: 1px solid var(--st-border);
+        color: #d1dbe8; font-weight: 600; font-size: 0.74rem; cursor: pointer; white-space: nowrap;
+        transition: all 0.13s ease;
+    }
+    .trk-action-btn i { width: 15px; text-align: center; color: var(--st-cyan); flex-shrink: 0; font-size: 0.8rem; }
+    .trk-action-btn:hover { border-color: var(--st-cyan); color: #fff; background: var(--st-hover); }
+    .trk-action-btn.danger { border-color: rgba(239,68,68,0.32); }
+    .trk-action-btn.danger i { color: var(--st-red); }
+    .trk-action-btn.danger:hover { background: rgba(239,68,68,0.16); border-color: var(--st-red); }
+    .trk-action-btn:disabled { opacity: 0.45; cursor: wait; }
+
+    /* ========= Workspace Layout & Studio 3-Pane IDE Grid ========= */
+    .trk-manage-layout { display: block; width: 100%; }
+    .trk-manage-main { width: 100%; min-width: 0; }
+    .trk-dash-hidden { display: none !important; }
+    .trk-manage-main .trk-card:not(.trk-dash-hidden) { animation: trkFadeIn 0.16s ease; }
+
+    /* When Studio tab is active: exact Concept 4 edge-to-edge 3-pane split (sized to fit beside admin sidebar) */
+    .trk-manage-main[data-active-dash="studio"] {
+        display: grid;
+        grid-template-columns: 248px minmax(0, 1fr) 280px;
+        grid-template-rows: minmax(320px, 1fr) minmax(290px, 1fr);
+        grid-template-areas:
+            "inspector webrtc timeline"
+            "inspector map    timeline";
+        gap: 0;
+        height: calc(100vh - 50px);
+        min-height: 620px;
+        background: #0a0e14;
+    }
+    .trk-manage-main[data-active-dash="studio"] > .trk-grid-2 {
+        display: contents !important;
+    }
+    .trk-manage-main[data-active-dash="studio"] #trkInspectorPane {
+        grid-area: inspector;
+        border: none; border-right: 1px solid #1c2533; border-radius: 0;
+        display: flex; flex-direction: column; gap: 0; padding: 0;
+        background: #0e131b; overflow-y: auto;
+    }
+    .trk-manage-main[data-active-dash="studio"] #trkWebRtcCard {
+        grid-area: webrtc;
+        border: none; border-bottom: 1px solid #1c2533; border-radius: 0;
+        margin: 0; padding: 0.65rem 0.85rem 0.75rem;
+        background: #0b1017;
+        display: flex; flex-direction: column; min-height: 0;
+    }
+    .trk-manage-main[data-active-dash="studio"] #trkWebRtcCard .st-rtc-stage {
+        flex: 1; min-height: 220px; border-radius: 6px;
+    }
+    .trk-manage-main[data-active-dash="studio"] #trkMapCard {
+        grid-area: map;
+        border: none; border-radius: 0; margin: 0;
+        padding: 0.65rem 0.85rem 0.75rem;
+        background: #0b1017;
+        display: flex; flex-direction: column; min-height: 0;
+    }
+    .trk-manage-main[data-active-dash="studio"] #trkMapCard .trk-map-wrap {
+        flex: 1; height: auto !important; min-height: 210px; border-radius: 6px;
+    }
+    .trk-manage-main[data-active-dash="studio"] #trkMapCard .st-route-drawer {
+        display: none;
+    }
+    .trk-manage-main[data-active-dash="studio"] #trkMapCard.st-route-open .st-route-drawer {
+        display: grid;
+    }
+    .trk-manage-main[data-active-dash="studio"] #trkTimelinePane {
+        grid-area: timeline;
+        border: none; border-left: 1px solid #1c2533; border-radius: 0;
+        display: flex; flex-direction: column; padding: 0;
+        background: #0e131b; overflow: hidden;
+    }
+
+    /* Concept 4 WebRTC Floating Stage */
+    .st-card-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+        margin-bottom: 0.55rem; flex-wrap: wrap;
+    }
+    .st-card-title {
+        font-size: 0.72rem; font-weight: 700; color: #c7d4e5;
+        text-transform: uppercase; letter-spacing: 0.9px; font-family: var(--st-mono);
+        display: inline-flex; align-items: center; gap: 7px; margin: 0;
+    }
+    .st-card-title i { color: #22d3ee; }
+    .st-rtc-stage {
+        position: relative; background: #05080d;
+        border: 1px solid #1e2736; border-radius: 6px; overflow: hidden;
+        min-height: 240px; display: flex; align-items: center; justify-content: center;
+    }
+    .st-rtc-stage video { width: 100%; height: 100%; max-height: 460px; object-fit: cover; display: block; background: #05080d; }
+    .st-rtc-top-tag {
+        position: absolute; top: 10px; left: 10px; z-index: 5;
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 4px 9px; border-radius: 5px;
+        background: rgba(10,14,20,0.72); border: 1px solid rgba(148,163,184,0.22);
+        backdrop-filter: blur(8px); font-family: var(--st-mono); font-size: 0.68rem; color: #e2e8f0;
+    }
+    .st-rtc-top-tag .dot { width: 7px; height: 7px; border-radius: 50%; background: #64748b; }
+    .st-rtc-top-tag.is-live .dot { background: #10b981; box-shadow: 0 0 8px #10b981; }
+    .st-rtc-bar {
+        position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 5;
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+        padding: 6px 10px; border-radius: 7px;
+        background: rgba(10,14,20,0.78); border: 1px solid rgba(148,163,184,0.22);
+        backdrop-filter: blur(10px);
+    }
+    .st-rtc-sel {
+        background: #131b26; border: 1px solid #2b384d; color: #e2e8f0;
+        border-radius: 4px; padding: 3px 7px; font-size: 0.72rem; font-family: var(--st-mono); outline: none;
+    }
+    .st-rtc-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; margin: 0 4px; opacity: 0.55; }
+    .st-rtc-eq span { width: 2px; background: #22d3ee; border-radius: 1px; height: 5px; }
+    .st-rtc-eq span:nth-child(2) { height: 11px; }
+    .st-rtc-eq span:nth-child(3) { height: 7px; }
+    .st-rtc-eq span:nth-child(4) { height: 13px; }
+    .st-rtc-eq span:nth-child(5) { height: 6px; }
+    .st-rtc-eq span:nth-child(6) { height: 9px; }
+
+    /* Concept 4 Floating Map Coordinates Pill */
+    .st-map-hud {
+        position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 500;
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        padding: 5px 10px; border-radius: 5px;
+        background: rgba(10,14,20,0.82); border: 1px solid rgba(148,163,184,0.24);
+        backdrop-filter: blur(8px); font-family: var(--st-mono); font-size: 0.69rem; color: #e2e8f0;
+        pointer-events: none;
+    }
+    .leaflet-control-zoom a {
+        background: #111827 !important; color: #cbd5e1 !important; border-color: #243041 !important;
+    }
+    .leaflet-control-zoom a:hover { background: #1e293b !important; color: #22d3ee !important; }
+    .leaflet-control-attribution {
+        background: rgba(10,14,20,0.7) !important; color: #64748b !important; font-size: 9px !important;
+    }
+    .leaflet-control-attribution a { color: #94a3b8 !important; }
+
+    /* Inspector Filter Input */
+    .st-insp-filter {
+        display: flex; align-items: center; gap: 7px;
+        padding: 6px 9px; border-radius: 5px;
+        background: #0a0e14; border: 1px solid #1e2736; color: #94a3b8; font-size: 0.74rem;
+    }
+    .st-insp-filter input {
+        width: 100%; background: transparent; border: none; outline: none;
+        color: #e2e8f0; font-size: 0.74rem;
+    }
+    .st-insp-filter input::placeholder { color: #5c6b82; }
+
+    /* Quick Command Horizontal Pills (matches Concept 4!) */
+    .st-qcmd-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
+    .st-qcmd {
+        display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 5px;
+        padding: 7px 6px; border-radius: 6px;
+        background: #141c27; border: 1px solid #263244;
+        color: #cbd5e1; font-size: 0.7rem; font-weight: 500; cursor: pointer;
+        transition: all 0.14s ease; white-space: nowrap;
+    }
+    .st-qcmd i { font-size: 0.74rem; color: #94a3b8; }
+    .st-qcmd:hover { border-color: #22d3ee; color: #fff; background: rgba(34,211,238,0.12); }
+    .st-qcmd:hover i { color: #22d3ee; }
+
+    /* Styled dark audio clip rows in timeline */
+    .st-tl-audio {
+        display: flex; align-items: center; gap: 8px; margin-top: 5px;
+        padding: 4px 6px; border-radius: 5px;
+        background: #131b26; border: 1px solid #243041;
+    }
+    .st-tl-audio audio { width: 100%; height: 24px; filter: invert(0.92) hue-rotate(180deg); opacity: 0.9; }
+
+    /* Non-Studio tabs: crisp padded hairline workspace */
+    .trk-manage-main:not([data-active-dash="studio"]) {
+        display: flex; flex-direction: column; gap: 0.75rem;
+        padding: 0.85rem;
+    }
+    .trk-manage-main[data-active-dash="live"] > .trk-grid-2 {
+        grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: start;
+    }
+    .trk-manage-main[data-active-dash="live"] #trkWebRtcCard { order: 1; grid-column: auto !important; }
+    .trk-manage-main[data-active-dash="live"] #trkAudioCard { order: 2; grid-column: auto !important; }
+    .trk-manage-main[data-active-dash="live"] #trkMediaCard { order: 3; }
+
+    .trk-manage-main[data-active-dash="rules"] > .trk-grid-2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start;
+    }
+    .trk-manage-main[data-active-dash="rules"] #trkAlertsCard { order: 1; grid-column: auto !important; }
+    .trk-manage-main[data-active-dash="rules"] #trkSmsCmdCard { order: 2; grid-column: auto !important; }
+    .trk-manage-main[data-active-dash="rules"] #trkAppRulesCard { order: 3; grid-column: auto !important; }
+    .trk-manage-main[data-active-dash="rules"] #trkLostModeCard { order: 4; grid-column: auto !important; }
+    .trk-manage-main[data-active-dash="rules"] #trkGeofenceCard { order: 5; grid-column: 1 / -1 !important; }
+    .trk-manage-main[data-active-dash="rules"] #trkScheduleCard { order: 6; grid-column: 1 / -1 !important; }
+
+    .trk-manage-main[data-active-dash="logs"] > .trk-grid-2 {
+        grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start;
+    }
+
+    /* ========= Telemetry Inspector Pane ========= */
+    .st-pane-head {
+        display: flex; align-items: center; justify-content: space-between;
+        padding: 0.6rem 0.9rem; border-bottom: 1px solid var(--st-border);
+        font-family: var(--st-mono); font-size: 0.66rem; font-weight: 700;
+        letter-spacing: 1px; text-transform: uppercase; color: #9eb0c7;
+        background: var(--st-bar);
+    }
+    .st-pane-head i { color: var(--st-cyan); margin-right: 6px; }
+    .st-insp-sec { padding: 0.85rem 0.9rem; border-bottom: 1px solid var(--st-border); }
+    .st-insp-sec:last-child { border-bottom: none; }
+    .st-sec-title { font-size: 0.65rem; font-weight: 700; color: var(--st-muted); text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 0.55rem; font-family: var(--st-mono); }
+    .st-bat-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+    .st-bat-big { font-family: var(--st-mono); font-size: 1.9rem; font-weight: 800; color: var(--st-cyan); line-height: 1; }
+    .st-bat-sub { font-size: 0.68rem; color: var(--st-muted); margin-top: 5px; font-family: var(--st-mono); }
+    .st-spark { width: 105px; height: 38px; display: block; flex-shrink: 0; }
+    .st-res-row { margin-bottom: 0.6rem; }
+    .st-res-row:last-child { margin-bottom: 0; }
+    .st-res-lbl { display: flex; justify-content: space-between; font-size: 0.7rem; font-family: var(--st-mono); margin-bottom: 3px; color: #cbd5e1; }
+    .st-bar { height: 5px; border-radius: 2px; background: #1a2332; overflow: hidden; }
+    .st-bar > span { display: block; height: 100%; border-radius: 2px; transition: width 0.3s ease; }
+    .st-kv { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; font-size: 0.72rem; border-bottom: 1px solid rgba(30,39,54,0.55); }
+    .st-kv:last-child { border-bottom: none; }
+    .st-kv .k { color: var(--st-muted); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .st-kv .k i { width: 13px; text-align: center; color: var(--st-cyan); font-size: 0.7rem; }
+    .st-kv .v { color: #e2e8f0; font-family: var(--st-mono); font-size: 0.7rem; text-align: right; word-break: break-all; }
+    .st-qcmd-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4rem; }
+    .st-qcmd {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+        padding: 0.55rem 0.3rem; border-radius: 4px;
+        background: var(--st-inset); border: 1px solid var(--st-border-strong);
+        color: #cbd5e1; font-size: 0.67rem; font-weight: 600; cursor: pointer;
+        transition: all 0.14s ease;
+    }
+    .st-qcmd i { font-size: 0.85rem; color: var(--st-cyan); }
+    .st-qcmd:hover { border-color: var(--st-cyan); color: #fff; background: var(--st-cyan-dim); }
+    .st-qcmd.danger i { color: var(--st-red); }
+    .st-qcmd.danger:hover { border-color: var(--st-red); background: rgba(239,68,68,0.14); }
+
+    /* ========= Live Event Timeline Pane ========= */
+    .st-tl-filters { display: flex; gap: 0.3rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--st-border); background: var(--st-bar); flex-wrap: wrap; }
+    .st-tl-pill {
+        padding: 2px 9px; border-radius: 3px; font-size: 0.66rem; font-weight: 600;
+        border: 1px solid var(--st-border-strong); background: var(--st-inset);
+        color: var(--st-muted); cursor: pointer; font-family: var(--st-mono);
+    }
+    .st-tl-pill.active, .st-tl-pill:hover { border-color: var(--st-cyan); color: var(--st-cyan); background: var(--st-cyan-dim); }
+    .st-tl-scroll { flex: 1; overflow-y: auto; padding: 0.65rem 0.75rem; scrollbar-width: thin; scrollbar-color: #2b384d transparent; }
+    .st-tl-item {
+        position: relative; display: grid; grid-template-columns: 58px 14px minmax(0, 1fr); gap: 6px;
+        padding-bottom: 0.85rem; font-size: 0.74rem;
+    }
+    .st-tl-time { font-family: var(--st-mono); font-size: 0.65rem; color: var(--st-muted); padding-top: 1px; }
+    .st-tl-rail { position: relative; display: flex; justify-content: center; }
+    .st-tl-rail::before { content: ''; position: absolute; top: 10px; bottom: -4px; width: 1px; background: var(--st-border-strong); }
+    .st-tl-item:last-child .st-tl-rail::before { display: none; }
+    .st-tl-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 3px; flex-shrink: 0; background: var(--st-cyan); box-shadow: 0 0 6px currentColor; }
+    .st-tl-dot.geo { background: var(--st-amber); color: var(--st-amber); }
+    .st-tl-dot.audio { background: var(--st-blue); color: var(--st-blue); }
+    .st-tl-dot.action { background: var(--st-green); color: var(--st-green); }
+    .st-tl-dot.alert { background: var(--st-red); color: var(--st-red); }
+    .st-tl-tag { display: inline-block; font-family: var(--st-mono); font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; padding: 1px 5px; border-radius: 2px; margin-bottom: 2px; background: var(--st-inset); border: 1px solid var(--st-border-strong); color: #9eb0c7; }
+    .st-tl-msg { color: #dce6f2; line-height: 1.38; word-break: break-word; }
+    .st-tl-sub { font-size: 0.67rem; color: var(--st-muted); margin-top: 2px; word-break: break-word; }
+
+    /* Existing sub-components refined for Studio */
+    .trk-live-wrap { position: relative; background: #05080d; border: 1px solid var(--st-border); border-radius: 4px; overflow: hidden; min-height: 220px; display: flex; align-items: center; justify-content: center; }
+    .trk-snap-tabs { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 0.75rem; padding: 0.35rem; background: var(--st-bg); border: 1px solid var(--st-border); border-radius: 4px; }
+    .trk-snap-tab { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 3px; background: transparent; border: 1px solid transparent; color: var(--st-muted); font-weight: 600; font-size: 0.74rem; cursor: pointer; }
+    .trk-snap-tab:hover { color: #fff; background: var(--st-inset); }
+    .trk-snap-tab.active { background: var(--st-cyan-dim); border-color: rgba(34,211,238,0.45); color: var(--st-cyan); }
+    .trk-snap-tab .cnt { font-size: 0.65rem; font-family: var(--st-mono); opacity: 0.85; }
+    .trk-chat-line { background: var(--st-bg); border: 1px solid var(--st-border); border-radius: 3px; padding: 6px 9px; font-size: 0.76rem; color: #dbe6f2; white-space: pre-wrap; word-break: break-word; }
+    .trk-map-wrap { position: relative; height: 350px; border-radius: 4px; overflow: hidden; border: 1px solid var(--st-border); background: #05080d; }
     #trackerMap { width: 100%; height: 100%; z-index: 1; }
-    .trk-map-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #94a3b8; font-size: 0.85rem; z-index: 2; background: rgba(2,6,23,0.92); text-align: center; padding: 1rem; }
-    .trk-map-empty i { font-size: 2rem; color: rgba(148,163,184,0.35); }
-    .trk-media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 0.85rem; }
-    .trk-media-item { border: 1px solid rgba(148,163,184,0.16); border-radius: 12px; overflow: hidden; background: rgba(2,6,23,0.6); position: relative; transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease; }
-    .trk-media-item:hover { border-color: rgba(129,140,248,0.45); transform: translateY(-2px); }
-    .trk-media-item.selected { border-color: #6366f1; box-shadow: 0 0 0 2px rgba(99,102,241,0.4); }
-    .trk-media-check { position: absolute; top: 8px; left: 8px; z-index: 2; width: 20px; height: 20px; border-radius: 6px; background: rgba(15, 23, 42, 0.82); border: 1px solid rgba(255,255,255,0.28); display: flex; align-items: center; justify-content: center; cursor: pointer; }
-    .trk-media-check input { width: 14px; height: 14px; cursor: pointer; accent-color: var(--primary); margin: 0; }
-    .trk-media-toolbar { display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; margin-left: auto; }
-    .trk-media-item img { width: 100%; height: 124px; object-fit: cover; display: block; cursor: zoom-in; background: #000; }
-    .trk-media-meta { padding: 7px 9px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .trk-media-meta span { font-size: 0.68rem; color: #94a3b8; }
-    .trk-media-del { background: rgba(var(--danger-rgb), 0.14); border: none; color: var(--danger); width: 24px; height: 24px; border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 0.72rem; }
-    .trk-media-del:hover { background: var(--danger); color: #fff; }
-    .trk-info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 0.8rem; }
-    .trk-info-item { background: rgba(2,6,23,0.52); border: 1px solid rgba(148,163,184,0.14); border-radius: 11px; padding: 0.75rem 0.9rem; }
-    .trk-info-item .k { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.8px; color: #94a3b8; font-weight: 700; margin-bottom: 3px; }
-    .trk-info-item .v { font-size: 0.85rem; color: #f8fafc; font-weight: 600; word-break: break-word; }
-    .trk-dev-head { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
-    .trk-dev-avatar { width: 52px; height: 52px; border-radius: 15px; background: linear-gradient(135deg, rgba(99,102,241,0.25), rgba(14,165,233,0.18)); border: 1px solid rgba(129,140,248,0.35); color: #a5b4fc; display: flex; align-items: center; justify-content: center; font-size: 1.35rem; flex-shrink: 0; }
-    .trk-result-cell { max-width: 340px; font-size: 0.76rem; color: #94a3b8; word-break: break-word; }
-    .trk-toast-inline { position: fixed; right: 22px; bottom: 22px; z-index: 99999; padding: 12px 16px; border-radius: 12px; font-size: 0.85rem; font-weight: 600; box-shadow: 0 12px 30px rgba(0,0,0,0.45); display: none; align-items: center; gap: 8px; max-width: 360px; }
-    .trk-toast-inline.ok { background: #0d2b22; border: 1px solid rgba(var(--success-rgb), 0.4); color: var(--success); }
-    .trk-toast-inline.err { background: #2b0d16; border: 1px solid rgba(var(--danger-rgb), 0.4); color: var(--danger); }
-    @media (max-width: 1100px) {
-        .trk-grid-2 { grid-template-columns: minmax(0, 1fr); }
+    .trk-map-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--st-muted); font-size: 0.8rem; z-index: 2; background: rgba(10,14,20,0.92); text-align: center; padding: 1rem; }
+    .trk-map-empty i { font-size: 1.8rem; color: var(--st-border-strong); }
+    .trk-media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 0.65rem; }
+    .trk-media-item { border: 1px solid var(--st-border); border-radius: 4px; overflow: hidden; background: var(--st-bg); position: relative; transition: border-color 0.14s ease; }
+    .trk-media-item:hover { border-color: var(--st-cyan); }
+    .trk-media-item.selected { border-color: var(--st-cyan); box-shadow: 0 0 0 1px var(--st-cyan); }
+    .trk-media-check { position: absolute; top: 6px; left: 6px; z-index: 2; width: 18px; height: 18px; border-radius: 3px; background: rgba(10,14,20,0.85); border: 1px solid var(--st-border-strong); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+    .trk-media-check input { width: 13px; height: 13px; cursor: pointer; accent-color: var(--st-cyan); margin: 0; }
+    .trk-media-toolbar { display: flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; margin-left: auto; }
+    .trk-media-item img { width: 100%; height: 120px; object-fit: cover; display: block; cursor: zoom-in; background: #000; }
+    .trk-media-meta { padding: 6px 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-family: var(--st-mono); }
+    .trk-media-meta span { font-size: 0.65rem; color: var(--st-muted); }
+    .trk-media-del { background: rgba(239,68,68,0.14); border: none; color: var(--st-red); width: 22px; height: 22px; border-radius: 3px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; font-size: 0.68rem; }
+    .trk-media-del:hover { background: var(--st-red); color: #fff; }
+    .trk-info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 0.55rem; }
+    .trk-info-item { background: var(--st-bg); border: 1px solid var(--st-border); border-radius: 4px; padding: 0.6rem 0.75rem; }
+    .trk-info-item .k { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.8px; color: var(--st-muted); font-weight: 700; margin-bottom: 2px; font-family: var(--st-mono); }
+    .trk-info-item .v { font-size: 0.8rem; color: #f1f5f9; font-weight: 600; word-break: break-word; font-family: var(--st-mono); }
+    .trk-result-cell { max-width: 320px; font-size: 0.72rem; color: var(--st-muted); word-break: break-word; font-family: var(--st-mono); }
+    .trk-toast-inline { position: fixed; right: 20px; bottom: 20px; z-index: 99999; padding: 10px 14px; border-radius: 4px; font-size: 0.8rem; font-weight: 600; font-family: var(--st-mono); box-shadow: 0 12px 30px rgba(0,0,0,0.55); display: none; align-items: center; gap: 8px; max-width: 360px; }
+    .trk-toast-inline.ok { background: #071e18; border: 1px solid rgba(16,185,129,0.5); color: var(--st-green); }
+    .trk-toast-inline.err { background: #230b11; border: 1px solid rgba(239,68,68,0.5); color: var(--st-red); }
+
+    @media (max-width: 1280px) {
+        .trk-manage-main[data-active-dash="studio"] {
+            grid-template-columns: 250px minmax(0, 1fr);
+            grid-template-areas:
+                "inspector webrtc"
+                "inspector map"
+                "timeline  timeline";
+        }
+        .trk-manage-main[data-active-dash="studio"] #trkTimelinePane {
+            border-left: none; border-top: 1px solid var(--st-border); max-height: 360px;
+        }
     }
     @media (max-width: 992px) {
         .trk-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .trk-manage-layout { grid-template-columns: minmax(0, 1fr); }
-        .trk-cmd-sidebar { position: static; }
-        .trk-submenu { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+        .trk-grid-2,
+        .trk-manage-main[data-active-dash="live"] > .trk-grid-2,
+        .trk-manage-main[data-active-dash="rules"] > .trk-grid-2,
+        .trk-manage-main[data-active-dash="logs"] > .trk-grid-2 {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .trk-manage-main[data-active-dash="studio"] {
+            display: flex; flex-direction: column;
+        }
+        .trk-manage-main[data-active-dash="studio"] #trkInspectorPane { border-right: none; border-bottom: 1px solid var(--st-border); }
+        .trk-clock { display: none; }
     }
     @media (max-width: 576px) {
         .trk-stats { grid-template-columns: 1fr; }
-        .trk-header { padding: 1rem; }
-        .trk-header h1 { font-size: 1.4rem; }
+        .trk-stat { border-right: none; border-bottom: 1px solid var(--st-border); }
+        .trk-stat:last-child { border-bottom: none; }
     }
 </style>
 
 <div class="main-content">
-<div class="trk-wrap">
+<div class="trk-wrap<?php echo ! $device ? ' trk-wrap-list' : ''; ?>">
 
 <?php if (! $device): ?>
 
@@ -886,6 +1326,12 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <p>Track your Android phones, view live location and battery, and control them live from one place.</p>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <form method="POST" style="display:inline;">
+                <input type="hidden" name="action" value="add_demo_device">
+                <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+                <button type="submit" class="trk-btn" title="Add or restore a demo mobile device"><i class="fas fa-flask" style="color:#22d3ee;"></i> Add Demo Device</button>
+            </form>
+            <button type="button" class="trk-btn" id="trkOpenFbBtn" data-open-fb-modal><i class="fas fa-fire" style="color:<?php echo $fbReady ? '#10b981' : '#f59e0b'; ?>;"></i> Firebase<?php echo $fbReady ? ' ✓' : ''; ?></button>
             <button type="button" class="trk-btn" id="trkRefreshList"><i class="fas fa-rotate"></i> Refresh</button>
             <?php if ($apkExists): ?>
                 <a href="<?php echo htmlspecialchars($apkUrl); ?>" class="trk-btn primary" download><i class="fas fa-download"></i> Download APK</a>
@@ -1184,177 +1630,198 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 doDel();
             }
         });
-        setInterval(refresh, 10000);
+        setInterval(function () { if (!document.hidden) refresh(); }, 15000);
     })();
     </script>
 
 <?php else: ?>
 
-    <!-- ================= MANAGE VIEW ================= -->
-    <div class="trk-header">
-        <div class="trk-dev-head">
-            <a href="mobile_tracker.php" class="trk-btn sm" title="Back to devices"><i class="fas fa-arrow-left"></i></a>
-            <div class="trk-dev-avatar"><i class="fas fa-mobile-screen"></i></div>
-            <div>
-                <p class="trk-eyebrow" style="margin-bottom:2px;">Mobile Tracker // Manage Device</p>
-                <h1 id="devTitle"><?php echo htmlspecialchars($devicePub['name'] ?: 'Android Device'); ?></h1>
-                <p id="devSubtitle"><?php echo htmlspecialchars(trim(($devicePub['manufacturer'] ?: '') . ' ' . ($devicePub['model'] ?: '')) ?: 'Unknown model'); ?><?php echo $devicePub['android_version'] !== '' ? ' · Android ' . htmlspecialchars($devicePub['android_version']) : ''; ?></p>
-            </div>
-        </div>
-        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <span class="trk-badge <?php echo $devicePub['online'] ? 'online' : 'offline'; ?>" id="devOnlineBadge"><span class="trk-dot"></span><?php echo $devicePub['online'] ? 'Online' : 'Offline'; ?></span>
-            <span class="trk-badge neutral" id="devBatteryBadge"><i class="fas fa-battery-three-quarters"></i> <?php echo $devicePub['battery'] !== null ? (int) $devicePub['battery'] . '%' : 'Battery —'; ?></span>
-            <button type="button" class="trk-btn sm" id="trkRefreshDevice"><i class="fas fa-rotate"></i> Refresh</button>
-        </div>
-    </div>
-
+    <!-- ================= MANAGE VIEW (Concept 4: Multi-Pane Monitoring Studio) ================= -->
     <?php if ($message !== ''): ?>
         <div class="trk-alert success"><i class="fas fa-circle-check"></i> <?php echo htmlspecialchars($message); ?></div>
     <?php elseif ($error !== ''): ?>
         <div class="trk-alert error"><i class="fas fa-circle-exclamation"></i> <?php echo htmlspecialchars($error); ?></div>
     <?php endif; ?>
 
-    <div class="trk-manage-layout">
-        <!-- Left sidebar: Live Controls (grouped menus + sub-menus) -->
-        <aside class="trk-card trk-cmd-sidebar">
-            <h3><i class="fas fa-satellite-dish"></i> Live Controls</h3>
-            <p class="trk-sub" style="margin:0 0 0.75rem 0;">Actions run on the phone instantly</p>
-            <div class="trk-menu-list">
-                <?php $menuGroups = tracker_command_groups(); $firstGroup = true; ?>
-                <?php foreach ($menuGroups as $groupKey => $group): ?>
-                    <details class="trk-menu-group" <?php echo $firstGroup ? 'open' : ''; ?>>
-                        <summary>
-                            <i class="fas <?php echo htmlspecialchars($group['icon']); ?>"></i>
-                            <span><?php echo htmlspecialchars($group['label']); ?></span>
-                            <i class="fas fa-chevron-down trk-menu-chev"></i>
-                        </summary>
-                        <div class="trk-submenu">
-                            <?php foreach ($group['items'] as $item): ?>
-                                <?php $iconCls = str_contains((string) $item['icon'], ' ') ? (string) $item['icon'] : ('fas ' . (string) $item['icon']); ?>
-                                <?php if (isset($item['command'])): ?>
-                                    <button type="button" class="trk-action-btn <?php echo ! empty($item['danger']) ? 'danger' : ''; ?>" data-command="<?php echo htmlspecialchars($item['command']); ?>" data-label="<?php echo htmlspecialchars($item['label']); ?>" data-confirm="<?php echo htmlspecialchars($item['confirm'] ?? ''); ?>">
-                                        <i class="<?php echo htmlspecialchars($iconCls); ?>"></i>
-                                        <span><?php echo htmlspecialchars($item['label']); ?></span>
-                                    </button>
-                                <?php else: ?>
-                                    <button type="button" class="trk-action-btn" data-menu-action="<?php echo htmlspecialchars($item['action']); ?>" data-target="<?php echo htmlspecialchars($item['target']); ?>" data-label="<?php echo htmlspecialchars($item['label']); ?>">
-                                        <i class="<?php echo htmlspecialchars($iconCls); ?>"></i>
-                                        <span><?php echo htmlspecialchars($item['label']); ?></span>
-                                    </button>
-                                <?php endif; ?>
-                            <?php endforeach; ?>
-                        </div>
-                    </details>
-                <?php $firstGroup = false; endforeach; ?>
+    <div class="trk-studio-shell">
+        <nav class="trk-dash-tabs" id="trkDashTabs" aria-label="Studio Toolbar">
+            <div class="trk-tb-left">
+                <a href="mobile_tracker.php" class="trk-tb-back" title="Back to devices"><i class="fas fa-arrow-left"></i></a>
+                <div class="trk-dev-pill" title="<?php echo htmlspecialchars(trim(($devicePub['manufacturer'] ?: '') . ' ' . ($devicePub['model'] ?: ''))); ?>">
+                    <i class="fas fa-mobile-screen"></i>
+                    <span id="devTitle"><?php echo htmlspecialchars($devicePub['name'] ?: 'Android Device'); ?></span>
+                    <span class="trk-badge <?php echo $devicePub['online'] ? 'online' : 'offline'; ?>" id="devOnlineBadge"><span class="trk-dot"></span><?php echo $devicePub['online'] ? 'Online' : 'Offline'; ?></span>
+                </div>
+                <span class="trk-tb-status-icons"><i class="fas fa-lock"></i><i class="fas fa-wifi"></i></span>
+                <span class="trk-badge neutral" id="devBatteryBadge" style="display:none;"><?php echo $devicePub['battery'] !== null ? (int) $devicePub['battery'] . '%' : '—'; ?></span>
+                <span id="devSubtitle" style="display:none;"><?php echo htmlspecialchars(trim(($devicePub['manufacturer'] ?: '') . ' ' . ($devicePub['model'] ?: '')) ?: 'Unknown model'); ?></span>
             </div>
-        </aside>
 
-        <div class="trk-manage-main">
-            <style>
-                .trk-dash-tabs {
-                    display: flex;
-                    flex-wrap: wrap;
-                    gap: 0.45rem;
-                    padding: 0.55rem;
-                    margin-bottom: 1rem;
-                    background: rgba(15, 23, 42, 0.85);
-                    border: 1px solid rgba(148, 163, 184, 0.16);
-                    border-radius: 12px;
-                    backdrop-filter: blur(8px);
-                    position: sticky;
-                    top: 10px;
-                    z-index: 30;
-                }
-                .trk-dash-tab {
-                    display: inline-flex;
-                    align-items: center;
-                    gap: 6px;
-                    padding: 0.5rem 0.9rem;
-                    border: 1px solid transparent;
-                    border-radius: 8px;
-                    background: transparent;
-                    color: #94a3b8;
-                    font-size: 0.82rem;
-                    font-weight: 600;
-                    cursor: pointer;
-                    transition: all 0.16s ease;
-                }
-                .trk-dash-tab:hover {
-                    color: #f1f5f9;
-                    background: rgba(148, 163, 184, 0.12);
-                }
-                .trk-dash-tab.active {
-                    color: #fff;
-                    background: linear-gradient(135deg, #6366f1, #4f46e5);
-                    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.35);
-                }
-                .trk-dash-hidden {
-                    display: none !important;
-                }
-            </style>
-            <nav class="trk-dash-tabs" id="trkDashTabs" aria-label="Tracker Sections">
-                <button type="button" class="trk-dash-tab active" data-dash="overview"><i class="fas fa-gauge-high"></i> Overview</button>
-                <button type="button" class="trk-dash-tab" data-dash="live"><i class="fas fa-tower-broadcast"></i> Live &amp; Media</button>
-                <button type="button" class="trk-dash-tab" data-dash="data"><i class="fas fa-database"></i> Phone Data</button>
-                <button type="button" class="trk-dash-tab" data-dash="files"><i class="fas fa-folder-tree"></i> File Manager</button>
-                <button type="button" class="trk-dash-tab" data-dash="rules"><i class="fas fa-shield-halved"></i> Rules &amp; Alerts</button>
-                <button type="button" class="trk-dash-tab" data-dash="logs"><i class="fas fa-clock-rotate-left"></i> Logs</button>
-            </nav>
-            <!-- Live Screen -->
-            <div class="trk-card" id="trkLiveCard">
-                <h3><i class="fas fa-tower-broadcast"></i> Live Screen <span class="trk-badge <?php echo $liveMedia ? 'online' : 'offline'; ?>" id="trkLiveState" style="margin-left:auto;"><?php echo $liveMedia ? 'Live' : 'Waiting'; ?></span></h3>
-                <div class="trk-live-wrap">
-                    <img id="trkLiveImg" alt="Live screen" draggable="false" style="user-select:none; touch-action:none; cursor:crosshair; <?php echo $liveMedia ? '' : 'display:none;'; ?>" src="<?php echo $liveMedia ? htmlspecialchars(tracker_media_url($liveMedia['file_path'])) : ''; ?>">
-                    <div class="trk-live-empty" id="trkLiveEmpty" style="<?php echo $liveMedia ? 'display:none;' : ''; ?>">
-                        <i class="fas fa-tower-broadcast"></i>
-                        <span>Waiting for live screen… Live view starts automatically while this page is open.<br>Make sure <strong>Accessibility (Live Control)</strong> is enabled in Device Care on the phone.</span>
-                    </div>
-                </div>
-                <div class="trk-live-controls">
-                    <button type="button" class="trk-btn sm" data-live-nav="back"><i class="fas fa-arrow-left"></i> Back</button>
-                    <button type="button" class="trk-btn sm" data-live-nav="home"><i class="fas fa-house"></i> Home</button>
-                    <button type="button" class="trk-btn sm" data-live-nav="recents"><i class="fas fa-layer-group"></i> Recents</button>
-                    <span class="trk-sub" id="trkLiveHint">Streams automatically while this page is open. Click to tap, drag to swipe on the screen image.</span>
-                </div>
+            <div class="trk-tb-center">
+                <button type="button" class="trk-dash-tab active" data-dash="studio"><i class="fas fa-border-all"></i> Studio</button>
+                <button type="button" class="trk-dash-tab" data-dash="live"><i class="fas fa-tower-broadcast"></i> Media</button>
+                <button type="button" class="trk-dash-tab" data-dash="data"><i class="fas fa-database"></i> Data</button>
+                <button type="button" class="trk-dash-tab" data-dash="files"><i class="fas fa-folder-tree"></i> Files</button>
+                <button type="button" class="trk-dash-tab" data-dash="rules"><i class="fas fa-shield-halved"></i> Rules</button>
+                <button type="button" class="trk-dash-tab" data-dash="logs"><i class="fas fa-clock-rotate-left"></i> Audit</button>
             </div>
+
+            <div class="trk-tb-right">
+                <details class="trk-menu-group trk-controls-mega">
+                    <summary>
+                        <i class="fas fa-wave-square"></i>
+                        <span>Live Controls</span>
+                        <i class="fas fa-chevron-down trk-menu-chev"></i>
+                    </summary>
+                    <div class="trk-controls-panel">
+                        <?php $menuGroups = tracker_command_groups(); ?>
+                        <?php foreach ($menuGroups as $groupKey => $group): ?>
+                            <div>
+                                <div class="trk-ctrl-col-title">
+                                    <i class="fas <?php echo htmlspecialchars($group['icon']); ?>"></i>
+                                    <span><?php echo htmlspecialchars($group['label']); ?></span>
+                                </div>
+                                <div class="trk-ctrl-col-items">
+                                    <?php foreach ($group['items'] as $item): ?>
+                                        <?php $iconCls = str_contains((string) $item['icon'], ' ') ? (string) $item['icon'] : ('fas ' . (string) $item['icon']); ?>
+                                        <?php if (isset($item['command'])): ?>
+                                            <button type="button" class="trk-action-btn <?php echo ! empty($item['danger']) ? 'danger' : ''; ?>" data-command="<?php echo htmlspecialchars($item['command']); ?>" data-label="<?php echo htmlspecialchars($item['label']); ?>" data-confirm="<?php echo htmlspecialchars($item['confirm'] ?? ''); ?>">
+                                                <i class="<?php echo htmlspecialchars($iconCls); ?>"></i>
+                                                <span><?php echo htmlspecialchars($item['label']); ?></span>
+                                            </button>
+                                        <?php else: ?>
+                                            <button type="button" class="trk-action-btn" data-menu-action="<?php echo htmlspecialchars($item['action']); ?>" data-target="<?php echo htmlspecialchars($item['target']); ?>" data-label="<?php echo htmlspecialchars($item['label']); ?>">
+                                                <i class="<?php echo htmlspecialchars($iconCls); ?>"></i>
+                                                <span><?php echo htmlspecialchars($item['label']); ?></span>
+                                            </button>
+                                        <?php endif; ?>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                        <?php endforeach; ?>
+                    </div>
+                </details>
+                <button type="button" class="trk-btn sm" data-open-fb-modal title="Firebase Settings"><i class="fas fa-fire" style="color:<?php echo $fbReady ? '#10b981' : '#f59e0b'; ?>;"></i></button>
+                <button type="button" class="trk-btn sm" id="trkRefreshDevice" title="Refresh Device"><i class="fas fa-rotate"></i></button>
+                <span class="trk-clock" id="studioClock">--:--:--</span>
+            </div>
+        </nav>
+
+        <div class="trk-manage-layout">
+            <div class="trk-manage-main" data-active-dash="studio">
+
+                <!-- LEFT STUDIO PANE: Telemetry Inspector -->
+                <aside class="trk-card" id="trkInspectorPane">
+                    <div class="st-pane-head">
+                        <span><i class="fas fa-sliders"></i> Telemetry Inspector</span>
+                        <button type="button" class="trk-btn sm" style="padding:2px 6px;" id="inspEditDeviceBtn" title="Edit Device Details"><i class="fas fa-gear"></i></button>
+                    </div>
+                    <div class="st-insp-sec" style="padding:0.65rem 0.85rem;">
+                        <label class="st-insp-filter"><i class="fas fa-magnifying-glass"></i><input type="text" id="inspFilterInput" placeholder="Filter telemetry..."></label>
+                    </div>
+                    <div class="st-insp-sec" data-insp-sec="battery">
+                        <div class="st-sec-title">Battery</div>
+                        <div class="st-bat-row">
+                            <div>
+                                <div class="st-bat-big" id="inspBattery"><?php echo $devicePub['battery'] !== null ? (int) $devicePub['battery'] . '%' : '—'; ?></div>
+                                <div class="st-bat-sub" id="inspBatState"><?php echo ! empty($devicePub['is_charging']) ? 'Charging' : 'On Battery'; ?></div>
+                            </div>
+                            <svg class="st-spark" id="inspBatSpark" viewBox="0 0 110 38" preserveAspectRatio="none"></svg>
+                        </div>
+                    </div>
+                    <div class="st-insp-sec" data-insp-sec="resources">
+                        <div class="st-sec-title">System Resources</div>
+                        <div class="st-res-row">
+                            <div class="st-res-lbl"><span>Battery Level</span><span id="inspBatBarLbl"><?php echo $devicePub['battery'] !== null ? (int) $devicePub['battery'] . '%' : '—'; ?></span></div>
+                            <div class="st-bar"><span id="inspBatBar" style="width:<?php echo $devicePub['battery'] !== null ? (int) $devicePub['battery'] : 0; ?>%; background:var(--st-cyan);"></span></div>
+                        </div>
+                        <div class="st-res-row">
+                            <div class="st-res-lbl"><span>Storage Used</span><span id="inspStoragePct">—</span></div>
+                            <div class="st-bar"><span id="inspStorageBar" style="width:0%; background:var(--st-blue);"></span></div>
+                            <div class="trk-sub" id="inspStorageText" style="margin-top:3px; font-family:var(--st-mono); font-size:0.64rem;">Waiting for heartbeat...</div>
+                        </div>
+                    </div>
+                    <div class="st-insp-sec" data-insp-sec="network">
+                        <div class="st-sec-title">Network &amp; Specs</div>
+                        <div class="st-kv"><span class="k"><i class="fas fa-wifi"></i> Network</span><span class="v" id="inspNetwork">—</span></div>
+                        <div class="st-kv"><span class="k"><i class="fas fa-globe"></i> IP</span><span class="v" id="inspIp">—</span></div>
+                        <div class="st-kv"><span class="k"><i class="fas fa-sim-card"></i> SIM</span><span class="v" id="inspSim"><?php echo htmlspecialchars($lastSim !== '' ? $lastSim : '—'); ?></span></div>
+                        <div class="st-kv"><span class="k"><i class="fab fa-android"></i> Android</span><span class="v" id="inspAndroid"><?php echo htmlspecialchars($devicePub['android_version'] ?: '—'); ?></span></div>
+                        <div class="st-kv"><span class="k"><i class="fas fa-code-branch"></i> App</span><span class="v" id="inspApp"><?php echo htmlspecialchars($devicePub['app_version'] ?: '—'); ?></span></div>
+                        <div class="st-kv"><span class="k"><i class="fas fa-clock"></i> Seen</span><span class="v" id="inspLastSeen"><?php echo htmlspecialchars(tracker_time_ago($devicePub['last_seen_at'])); ?></span></div>
+                    </div>
+                    <div class="st-insp-sec" data-insp-sec="commands">
+                        <div class="st-sec-title">Quick Commands</div>
+                        <div class="st-qcmd-grid">
+                            <button type="button" class="st-qcmd" data-command="locate" data-label="Locate Now"><i class="fas fa-location-crosshairs"></i><span>Locate</span></button>
+                            <button type="button" class="st-qcmd" data-command="ring" data-label="Ring Alarm"><i class="fas fa-bell"></i><span>Ring</span></button>
+                            <button type="button" class="st-qcmd" data-command="lock" data-label="Lock Screen"><i class="fas fa-lock"></i><span>Lock</span></button>
+                            <button type="button" class="st-qcmd" data-command="camera_front" data-label="Front Camera"><i class="fas fa-camera"></i><span>Capture</span></button>
+                            <button type="button" class="st-qcmd" data-command="refresh" data-label="Refresh"><i class="fas fa-rotate"></i><span>Ping</span></button>
+                            <button type="button" class="st-qcmd" data-command="record_audio" data-label="Record Audio"><i class="fas fa-microphone"></i><span>Mic</span></button>
+                        </div>
+                    </div>
+                </aside>
+
+                <!-- RIGHT STUDIO PANE: Live Event Timeline -->
+                <aside class="trk-card" id="trkTimelinePane">
+                    <div class="st-pane-head">
+                        <span><i class="fas fa-stream"></i> Live Event Timeline</span>
+                        <span class="trk-sub" id="stTlCount" style="font-family:var(--st-mono);">0</span>
+                    </div>
+                    <div class="st-tl-filters" id="stTlFilters">
+                        <button type="button" class="st-tl-pill active" data-tl-filter="all">All</button>
+                        <button type="button" class="st-tl-pill" data-tl-filter="geo">Geo</button>
+                        <button type="button" class="st-tl-pill" data-tl-filter="audio">Audio</button>
+                        <button type="button" class="st-tl-pill" data-tl-filter="action">System</button>
+                        <button type="button" class="st-tl-pill" data-tl-filter="alert">Alerts</button>
+                    </div>
+                    <div class="st-tl-scroll" id="stTlList">
+                        <div class="trk-muted" style="text-align:center; padding:1.5rem 0.5rem; font-size:0.75rem;">Loading live timeline...</div>
+                    </div>
+                </aside>
 
             <div class="trk-grid-2">
         <!-- Map -->
         <div class="trk-card" id="trkMapCard">
-            <h3><i class="fas fa-map-location-dot"></i> Live Location
-                <a href="#" target="_blank" rel="noopener" id="devMapLink" class="trk-btn sm" style="margin-left:auto; display:none;"><i class="fas fa-up-right-from-square"></i> Google Maps</a>
-            </h3>
+            <div class="st-card-head">
+                <h3 class="st-card-title" style="border:none; padding:0; margin:0;"><i class="fas fa-location-crosshairs"></i> Live Location • GPS Map</h3>
+                <div style="display:inline-flex; gap:5px; align-items:center;">
+                    <button type="button" class="trk-btn sm" id="routeToggleBtn" title="Route Playback"><i class="fas fa-route"></i> Route</button>
+                    <a href="#" target="_blank" rel="noopener" id="devMapLink" class="trk-btn sm" style="display:none;"><i class="fas fa-up-right-from-square"></i> Maps</a>
+                </div>
+            </div>
             <div class="trk-map-wrap">
                 <div id="trackerMap"></div>
                 <div class="trk-map-empty" id="trackerMapEmpty" style="<?php echo ($devicePub['last_lat'] !== null && $devicePub['last_lng'] !== null) ? 'display:none;' : ''; ?>">
                     <i class="fas fa-location-crosshairs"></i>
-                    <span>No location received yet.<br>Location updates automatically; tap <strong>Locate Now</strong> in Live Controls for an instant fix.</span>
+                    <span>No location received yet.<br>Location updates automatically; tap <strong>Locate</strong> in Quick Commands for an instant fix.</span>
+                </div>
+                <div class="st-map-hud">
+                    <span id="devCoords"><?php echo ($devicePub['last_lat'] !== null && $devicePub['last_lng'] !== null) ? number_format($devicePub['last_lat'], 6) . ', ' . number_format($devicePub['last_lng'], 6) : '—'; ?></span>
+                    <span id="devLocTime"><?php echo $devicePub['last_location_at'] ? 'Updated ' . htmlspecialchars(tracker_time_ago($devicePub['last_location_at'])) : 'Waiting for GPS'; ?></span>
                 </div>
             </div>
-            <div style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:0.75rem; font-size:0.8rem; color:var(--text-muted);">
-                <span id="devCoords"><?php echo ($devicePub['last_lat'] !== null && $devicePub['last_lng'] !== null) ? number_format($devicePub['last_lat'], 6) . ', ' . number_format($devicePub['last_lng'], 6) : '—'; ?></span>
-                <span id="devLocTime"><?php echo $devicePub['last_location_at'] ? 'Updated ' . htmlspecialchars(tracker_time_ago($devicePub['last_location_at'])) : ''; ?></span>
-            </div>
-            <div id="trkRouteControls" style="margin-top:0.85rem; padding-top:0.75rem; border-top:1px solid rgba(148,163,184,0.16); display:grid; gap:0.55rem;">
-                <div style="display:flex; flex-wrap:wrap; gap:0.45rem; align-items:center;">
-                    <span style="font-size:0.78rem; font-weight:600; color:#e2e8f0;"><i class="fas fa-route"></i> Route Playback</span>
-                    <input type="date" id="routeDateInput" class="trk-input" style="width:auto; padding:4px 8px; font-size:0.75rem;" value="<?php echo date('Y-m-d'); ?>">
+            <div id="trkRouteControls" class="st-route-drawer" style="margin-top:0.55rem; padding-top:0.55rem; border-top:1px solid #1e2736; gap:0.45rem;">
+                <div style="display:flex; flex-wrap:wrap; gap:0.4rem; align-items:center;">
+                    <span style="font-size:0.72rem; font-weight:600; color:#cbd5e1; font-family:var(--st-mono);"><i class="fas fa-route" style="color:#22d3ee;"></i> Playback</span>
+                    <input type="date" id="routeDateInput" class="trk-input" style="width:auto; padding:3px 7px; font-size:0.72rem;" value="<?php echo date('Y-m-d'); ?>">
                     <button type="button" id="routeLoadBtn" class="trk-btn sm primary"><i class="fas fa-magnifying-glass-location"></i> Load</button>
                     <button type="button" id="routePlayBtn" class="trk-btn sm" disabled><i class="fas fa-play"></i> Play</button>
-                    <select id="routeSpeedSel" class="trk-input" style="width:auto; padding:4px 6px; font-size:0.75rem;">
+                    <select id="routeSpeedSel" class="trk-input" style="width:auto; padding:3px 6px; font-size:0.72rem;">
                         <option value="800">1x</option>
                         <option value="400">2x</option>
                         <option value="180">4x</option>
                     </select>
                     <button type="button" id="routeClearBtn" class="trk-btn sm" style="margin-left:auto;" disabled><i class="fas fa-xmark"></i> Clear</button>
                 </div>
-                <input type="range" id="routeSlider" min="0" max="0" value="0" disabled style="width:100%; accent-color:#6366f1;">
-                <div id="routeSummary" class="trk-muted" style="font-size:0.75rem;">Select a date and click Load to replay movement history on the map.</div>
+                <input type="range" id="routeSlider" min="0" max="0" value="0" disabled style="width:100%; accent-color:#22d3ee;">
+                <div id="routeSummary" class="trk-muted" style="font-size:0.7rem; font-family:var(--st-mono);">Select a date and click Load to replay movement history on the map.</div>
             </div>
         </div>
 
         <!-- Device info -->
-        <div class="trk-card">
+        <div class="trk-card" id="trkDeviceDetailsCard">
             <h3><i class="fas fa-circle-info"></i> Device Details</h3>
             <div class="trk-info-grid">
                 <div class="trk-info-item"><div class="k">Device ID</div><div class="v">#<?php echo (int) $devicePub['id']; ?></div></div>
@@ -1604,7 +2071,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         </div>
 
         <!-- Action log -->
-        <div class="trk-card">
+        <div class="trk-card" id="trkActionLogCard">
             <h3><i class="fas fa-bolt"></i> Live Action Log</h3>
             <div class="trk-table-wrap" style="max-height:360px; overflow-y:auto;">
                 <table class="trk-table">
@@ -1670,23 +2137,24 @@ require_once dirname(__DIR__) . '/includes/header.php';
         </div>
 
         <div class="trk-card" id="trkWebRtcCard">
-            <h3><i class="fas fa-tower-broadcast"></i> WebRTC Live Stream (Low-Latency)
-                <span id="rtcStatusBadge" class="trk-badge offline" style="margin-left:auto;">Idle</span>
-            </h3>
-            <p class="trk-muted" style="font-size:0.78rem; margin:0 0 0.7rem;">Uses peer-to-peer WebRTC signaling via this server (STUN: Google). Works with the v1.5.0+ APK for Front/Back Camera and Audio Only (screen capture uses Live Screen Auto unless MediaProjection consent is active).</p>
-            <div style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center; margin-bottom:0.65rem;">
-                <select id="rtcSourceSel" class="trk-input" style="width:auto; padding:4px 8px; font-size:0.78rem;">
-                    <option value="screen">Live Screen</option>
-                    <option value="camera_front">Front Camera</option>
-                    <option value="camera_back">Back Camera</option>
-                    <option value="audio">Audio Only</option>
-                </select>
-                <button type="button" class="trk-btn primary sm" id="rtcStartBtn"><i class="fas fa-play"></i> Start WebRTC</button>
-                <button type="button" class="trk-btn danger sm" id="rtcStopBtn" disabled><i class="fas fa-stop"></i> Stop</button>
-                <button type="button" class="trk-btn sm" id="rtcFullBtn" style="margin-left:auto;"><i class="fas fa-expand"></i> Fullscreen</button>
+            <div class="st-card-head">
+                <h3 class="st-card-title" style="border:none; padding:0; margin:0;"><i class="fas fa-video"></i> Live Camera Stream • WebRTC</h3>
+                <span id="rtcStatusBadge" class="trk-badge offline">Idle</span>
             </div>
-            <div style="background:#020617; border:1px solid rgba(148,163,184,0.2); border-radius:10px; overflow:hidden; min-height:220px; display:flex; align-items:center; justify-content:center;">
-                <video id="rtcVideo" autoplay playsinline controls style="width:100%; max-height:420px; display:block; background:#020617;"></video>
+            <div class="st-rtc-stage">
+                <div class="st-rtc-top-tag" id="rtcTopTag"><span class="dot"></span><span>WEBRTC • P2P</span></div>
+                <video id="rtcVideo" autoplay playsinline></video>
+                <div class="st-rtc-bar">
+                    <button type="button" class="trk-btn primary sm" id="rtcStartBtn"><i class="fas fa-play"></i> Start</button>
+                    <button type="button" class="trk-btn danger sm" id="rtcStopBtn" disabled><i class="fas fa-stop"></i> Stop</button>
+                    <select id="rtcSourceSel" class="st-rtc-sel">
+                        <option value="camera_front" selected>Front Cam</option>
+                        <option value="camera_back">Back Cam</option>
+                        <option value="audio">Audio Only</option>
+                    </select>
+                    <div class="st-rtc-eq" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+                    <button type="button" class="trk-btn sm" id="rtcFullBtn" style="margin-left:auto;" title="Fullscreen"><i class="fas fa-expand"></i></button>
+                </div>
             </div>
         </div>
 
@@ -2012,7 +2480,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
     </div>
 
     <!-- Events -->
-    <div class="trk-card">
+    <div class="trk-card" id="trkActivityCard">
         <h3><i class="fas fa-list-ul"></i> Recent Activity</h3>
         <div class="trk-table-wrap">
             <table class="trk-table">
@@ -2036,6 +2504,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
     </div>
         </div><!-- /.trk-manage-main -->
     </div><!-- /.trk-manage-layout -->
+    </div><!-- /.trk-studio-shell -->
 
     <div class="trk-toast-inline" id="trkToast"></div>
 
@@ -2432,9 +2901,10 @@ require_once dirname(__DIR__) . '/includes/header.php';
     function initMap() {
         if (typeof L === 'undefined') return;
         map = L.map('trackerMap', { zoomControl: true, attributionControl: true }).setView([23.8103, 90.4125], 6);
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
             maxZoom: 19,
-            attribution: '&copy; OpenStreetMap contributors'
+            subdomains: 'abcd',
+            attribution: '&copy; OpenStreetMap &copy; CARTO'
         }).addTo(map);
         map.on('click', function (e) {
             var latEl = document.getElementById('geoLatInput');
@@ -2769,7 +3239,9 @@ require_once dirname(__DIR__) . '/includes/header.php';
         function setStatus(txt, cls) {
             if (!badge) return;
             badge.textContent = txt;
-            badge.className = 'trk-badge ' + (cls || 'neutral');
+            badge.className = 'trk-badge ' + (cls || 'offline');
+            var tag = document.getElementById('rtcTopTag');
+            if (tag) tag.classList.toggle('is-live', cls === 'online');
         }
         function pushSignal(type, payload) {
             return fetch(ADMIN_URL + '/tracker/device/' + DEVICE_ID + '/webrtc/signal', {
@@ -2803,8 +3275,10 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 fmSend('webrtc_stop', {});
             }
         }
+        var sigPolling = false;
         function pollSignals() {
-            if (!active || !pc) return;
+            if (!active || !pc || sigPolling) return;
+            sigPolling = true;
             fetch(ADMIN_URL + '/tracker/device/' + DEVICE_ID + '/webrtc/signals?after=' + lastSigId, {
                 headers: { 'Accept': 'application/json' },
                 credentials: 'same-origin'
@@ -2824,7 +3298,8 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         }
                     });
                 })
-                .catch(function () {});
+                .catch(function () {})
+                .finally(function () { sigPolling = false; });
         }
         startBtn.addEventListener('click', function () {
             if (typeof RTCPeerConnection === 'undefined') {
@@ -2839,7 +3314,13 @@ require_once dirname(__DIR__) . '/includes/header.php';
             if (stopBtn) stopBtn.disabled = false;
             setStatus('Connecting...', 'sent');
 
-            pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+            pc = new RTCPeerConnection({
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:stun1.l.google.com:19302' },
+                    { urls: 'stun:global.stun.twilio.com:3478' }
+                ]
+            });
             pc.ontrack = function (ev) {
                 if (connectTimer) { clearTimeout(connectTimer); connectTimer = null; }
                 var stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : (ev.track ? new MediaStream([ev.track]) : null);
@@ -2884,7 +3365,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                             pushSignal('ice', pendingLocalIce.shift()).catch(function () {});
                         }
                         fmSend('webrtc_start', { source: selectedSource });
-                        pollTimer = setInterval(pollSignals, 1500);
+                        pollTimer = setInterval(pollSignals, 2000);
                         connectTimer = setTimeout(function () {
                             if (active && (!videoEl.srcObject)) {
                                 toast('WebRTC timed out: device did not answer within 30s (ensure APK v1.5.0+ is online).', false);
@@ -2937,7 +3418,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         });
     })();
 
-    // ---- Battery, Storage & Network Analytics ----
+    // ---- Battery, Storage & Network Analytics + Concept 4 Telemetry Inspector ----
     function renderAnalytics(list) {
         list = Array.isArray(list) ? list : [];
         var last = list.length ? list[list.length - 1] : null;
@@ -2947,19 +3428,68 @@ require_once dirname(__DIR__) . '/includes/header.php';
         var ipEl = document.getElementById('anaIp');
         var bars = document.getElementById('anaBatteryBars');
         var body = document.getElementById('anaHistoryBody');
+
+        // Concept 4 Telemetry Inspector elements
+        var iBat = document.getElementById('inspBattery');
+        var iBatState = document.getElementById('inspBatState');
+        var iBatBar = document.getElementById('inspBatBar');
+        var iBatBarLbl = document.getElementById('inspBatBarLbl');
+        var iSpark = document.getElementById('inspBatSpark');
+        var iStPct = document.getElementById('inspStoragePct');
+        var iStBar = document.getElementById('inspStorageBar');
+        var iStTxt = document.getElementById('inspStorageText');
+        var iNet = document.getElementById('inspNetwork');
+        var iIp = document.getElementById('inspIp');
+
         if (last) {
-            if (batEl) batEl.textContent = (last.battery != null ? last.battery + '%' : '—') + (last.charging ? ' (Charging)' : '');
-            if (stEl) {
-                if (last.storage_total_mb > 0) {
-                    var freeGb = (Number(last.storage_free_mb || 0) / 1024).toFixed(1);
-                    var totGb = (Number(last.storage_total_mb || 0) / 1024).toFixed(1);
-                    stEl.textContent = (last.storage_used_pct != null ? last.storage_used_pct + '% ' : '') + '(' + freeGb + '/' + totGb + ' GB free)';
-                } else {
-                    stEl.textContent = '—';
+            var batPct = last.battery != null ? Math.max(0, Math.min(100, Number(last.battery))) : null;
+            if (batEl) batEl.textContent = (batPct != null ? batPct + '%' : '—') + (last.charging ? ' (Charging)' : '');
+            if (iBat && batPct != null) {
+                iBat.textContent = batPct + '%';
+                iBat.style.color = batPct <= 20 ? '#ef4444' : (last.charging ? '#10b981' : '#22d3ee');
+            }
+            if (iBatState) iBatState.textContent = last.charging ? 'Charging' : 'On Battery';
+            if (iBatBar && batPct != null) {
+                iBatBar.style.width = batPct + '%';
+                iBatBar.style.background = batPct <= 20 ? '#ef4444' : (last.charging ? '#10b981' : '#22d3ee');
+            }
+            if (iBatBarLbl && batPct != null) iBatBarLbl.textContent = batPct + '%';
+
+            if (last.storage_total_mb > 0) {
+                var freeGb = (Number(last.storage_free_mb || 0) / 1024).toFixed(1);
+                var totGb = (Number(last.storage_total_mb || 0) / 1024).toFixed(1);
+                var usedPct = last.storage_used_pct != null ? Math.max(0, Math.min(100, Number(last.storage_used_pct))) : 0;
+                if (stEl) stEl.textContent = usedPct + '% (' + freeGb + '/' + totGb + ' GB free)';
+                if (iStPct) iStPct.textContent = usedPct + '%';
+                if (iStBar) {
+                    iStBar.style.width = usedPct + '%';
+                    iStBar.style.background = usedPct >= 88 ? '#ef4444' : (usedPct >= 70 ? '#f59e0b' : '#3b82f6');
                 }
+                if (iStTxt) iStTxt.textContent = freeGb + ' GB free of ' + totGb + ' GB';
+            } else {
+                if (stEl) stEl.textContent = '—';
             }
             if (netEl) netEl.textContent = last.network || 'Unknown';
             if (ipEl) ipEl.textContent = last.ip || '—';
+            if (iNet) iNet.textContent = last.network || 'Unknown';
+            if (iIp) iIp.textContent = last.ip || '—';
+        }
+        if (iSpark) {
+            var pts = list.filter(function (it) { return it.battery != null; }).slice(-24);
+            if (pts.length >= 2) {
+                var w = 110, h = 38, pad = 3;
+                var coords = pts.map(function (it, idx) {
+                    var x = pad + (idx / (pts.length - 1)) * (w - pad * 2);
+                    var y = h - pad - (Math.max(0, Math.min(100, Number(it.battery))) / 100) * (h - pad * 2);
+                    return x.toFixed(1) + ',' + y.toFixed(1);
+                });
+                var area = 'M' + pad + ',' + (h - pad) + ' L' + coords.join(' L') + ' L' + (w - pad) + ',' + (h - pad) + ' Z';
+                iSpark.innerHTML =
+                    '<path d="' + area + '" fill="rgba(34,211,238,0.16)"></path>' +
+                    '<polyline points="' + coords.join(' ') + '" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></polyline>';
+            } else {
+                iSpark.innerHTML = '<line x1="4" y1="22" x2="106" y2="22" stroke="#1e2736" stroke-width="1.5" stroke-dasharray="3,3"></line>';
+            }
         }
         if (bars) {
             if (!list.length) {
@@ -2968,7 +3498,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                 var bh = '';
                 list.forEach(function (it) {
                     var pct = it.battery != null ? Math.max(4, Math.min(100, Number(it.battery))) : 4;
-                    var col = pct <= 20 ? '#ef4444' : (it.charging ? '#10b981' : '#6366f1');
+                    var col = pct <= 20 ? '#ef4444' : (it.charging ? '#10b981' : '#22d3ee');
                     bh += '<div title="' + esc((it.battery != null ? it.battery + '%' : '—') + ' · ' + fmtDate(it.at)) + '" style="flex:1; min-width:3px; height:' + pct + '%; background:' + col + '; border-radius:2px 2px 0 0;"></div>';
                 });
                 bars.innerHTML = bh;
@@ -2983,7 +3513,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     th += '<tr><td>' + esc(fmtDate(it.at)) + '</td>' +
                         '<td>' + (it.battery != null ? it.battery + '%' : '—') + (it.charging ? ' ⚡' : '') + '</td>' +
                         '<td>' + esc(it.network || '—') + '</td>' +
-                        '<td style="font-family:monospace; font-size:0.74rem;">' + esc(it.ip || '—') + '</td>' +
+                        '<td style="font-family:var(--st-mono); font-size:0.72rem;">' + esc(it.ip || '—') + '</td>' +
                         '<td>' + (it.storage_used_pct != null ? it.storage_used_pct + '%' : '—') + '</td></tr>';
                 });
                 body.innerHTML = th;
@@ -2992,74 +3522,225 @@ require_once dirname(__DIR__) . '/includes/header.php';
     }
     renderAnalytics(<?php echo json_encode($telemetry ?? []); ?>);
 
-    // ---- 6-Tab Dashboard Redesign Controller ----
+    // ---- Concept 4 Live Clock & Event Timeline ----
+    (function initStudioClock() {
+        var el = document.getElementById('studioClock');
+        if (!el) return;
+        function tick() {
+            var now = new Date();
+            el.textContent = now.toTimeString().slice(0, 8);
+        }
+        tick();
+        setInterval(tick, 1000);
+    })();
+
+    var stTlFilter = 'all';
+    <?php
+        $stInitCmds = array_map(static function ($c) {
+            return [
+                'command'    => (string) ($c['command'] ?? ''),
+                'label'      => tracker_command_label((string) ($c['command'] ?? '')),
+                'status'     => (string) ($c['status'] ?? ''),
+                'result'     => (string) ($c['result'] ?? ''),
+                'created_at' => (string) ($c['created_at'] ?? ''),
+            ];
+        }, $commands ?? []);
+        $stInitMedia = array_map(static function ($m) {
+            return [
+                'id'         => (int) ($m['id'] ?? 0),
+                'media_type' => (string) ($m['media_type'] ?? ''),
+                'file_size'  => (int) ($m['file_size'] ?? 0),
+                'created_at' => (string) ($m['created_at'] ?? ''),
+                'url'        => ! empty($m['file_path']) ? tracker_media_url((string) $m['file_path']) : '',
+            ];
+        }, $mediaList ?? []);
+    ?>
+    var stTlCache = { commands: <?php echo json_encode($stInitCmds); ?>, events: <?php echo json_encode($events ?? []); ?>, media: <?php echo json_encode($stInitMedia); ?> };
+    function shortClock(ts) {
+        if (!ts) return '--:--:--';
+        var s = String(ts).replace('T', ' ');
+        var m = s.match(/(\d{2}:\d{2}:\d{2})/);
+        return m ? m[1] : s.slice(0, 8);
+    }
+    function renderStudioTimeline(commands, events, media) {
+        var box = document.getElementById('stTlList');
+        var cnt = document.getElementById('stTlCount');
+        if (!box) return;
+        if (commands !== undefined) stTlCache.commands = Array.isArray(commands) ? commands : [];
+        if (events !== undefined) stTlCache.events = Array.isArray(events) ? events : [];
+        if (media !== undefined) stTlCache.media = Array.isArray(media) ? media : [];
+
+        var items = [];
+        stTlCache.commands.slice(0, 20).forEach(function (c) {
+            var isFail = c.status === 'failed';
+            items.push({
+                ts: c.created_at || '',
+                kind: isFail ? 'alert' : 'action',
+                tag: (c.status || 'action'),
+                dot: isFail ? 'alert' : 'action',
+                msg: c.label || c.command || 'Command',
+                sub: c.result || ''
+            });
+        });
+        stTlCache.events.slice(0, 15).forEach(function (ev) {
+            var t = String(ev.event_type || 'event').toLowerCase();
+            var isGeo = t.indexOf('geo') >= 0 || t.indexOf('zone') >= 0;
+            var isAlert = t.indexOf('alert') >= 0 || t.indexOf('sim') >= 0 || t.indexOf('fail') >= 0;
+            items.push({
+                ts: ev.created_at || '',
+                kind: isGeo ? 'geo' : (isAlert ? 'alert' : 'action'),
+                tag: ev.event_type || 'event',
+                dot: isAlert ? 'alert' : (isGeo ? 'geo' : ''),
+                msg: ev.message || ev.event_type || 'Event',
+                sub: ev.ip_address || ''
+            });
+        });
+        stTlCache.media.filter(function (m) { return String(m.media_type || '') === 'audio'; }).slice(0, 10).forEach(function (m) {
+            var url = m.url || '';
+            items.push({
+                ts: m.created_at || '',
+                kind: 'audio',
+                tag: 'Audio Clip',
+                dot: 'audio',
+                msg: 'Recorded Audio (' + fmtSize(m.file_size || 0) + ')',
+                audioUrl: url
+            });
+        });
+
+        items.sort(function (a, b) { return String(b.ts).localeCompare(String(a.ts)); });
+        if (stTlFilter !== 'all') {
+            items = items.filter(function (it) { return it.kind === stTlFilter; });
+        }
+        if (cnt) cnt.textContent = items.length;
+        if (!items.length) {
+            box.innerHTML = '<div class="trk-muted" style="text-align:center; padding:1.5rem 0.5rem; font-size:0.74rem;">No events in this filter.</div>';
+            return;
+        }
+        var html = '';
+        items.slice(0, 35).forEach(function (it) {
+            html += '<div class="st-tl-item">' +
+                '<div class="st-tl-time">' + esc(shortClock(it.ts)) + '</div>' +
+                '<div class="st-tl-rail"><span class="st-tl-dot ' + esc(it.dot) + '"></span></div>' +
+                '<div>' +
+                    '<span class="st-tl-tag">' + esc(it.tag) + '</span>' +
+                    '<div class="st-tl-msg">' + esc(it.msg) + '</div>' +
+                    (it.sub ? '<div class="st-tl-sub">' + esc(it.sub) + '</div>' : '') +
+                    (it.audioUrl ? '<div class="st-tl-audio"><audio controls preload="none" src="' + esc(it.audioUrl) + '"></audio></div>' : '') +
+                '</div></div>';
+        });
+        box.innerHTML = html;
+    }
+    (function initTimelineFilters() {
+        var wrap = document.getElementById('stTlFilters');
+        if (!wrap) return;
+        wrap.querySelectorAll('.st-tl-pill').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                stTlFilter = btn.getAttribute('data-tl-filter') || 'all';
+                wrap.querySelectorAll('.st-tl-pill').forEach(function (b) { b.classList.toggle('active', b === btn); });
+                renderStudioTimeline();
+            });
+        });
+    })();
+    (function initStudioWidgets() {
+        var rtBtn = document.getElementById('routeToggleBtn');
+        var mapCard = document.getElementById('trkMapCard');
+        if (rtBtn && mapCard) {
+            rtBtn.addEventListener('click', function () {
+                mapCard.classList.toggle('st-route-open');
+                if (typeof map !== 'undefined' && map && map.invalidateSize) {
+                    setTimeout(function () { map.invalidateSize(); }, 90);
+                }
+            });
+        }
+        var filterIn = document.getElementById('inspFilterInput');
+        if (filterIn) {
+            filterIn.addEventListener('input', function () {
+                var q = String(filterIn.value || '').trim().toLowerCase();
+                document.querySelectorAll('#trkInspectorPane .st-kv').forEach(function (row) {
+                    row.style.display = (!q || row.textContent.toLowerCase().indexOf(q) >= 0) ? '' : 'none';
+                });
+            });
+        }
+    })();
+    renderStudioTimeline();
+
+    // ---- 6-Tab Studio Controller (Concept 4) ----
     (function initDashboardTabs() {
         var nav = document.getElementById('trkDashTabs');
         if (!nav) return;
 
         var groups = {
-            overview: ['trkMapCard', 'trkAnalyticsCard'],
-            live: ['trkLiveCard', 'trkWebRtcCard', 'trkAudioCard', 'trkMediaCard'],
+            studio: ['trkInspectorPane', 'trkWebRtcCard', 'trkMapCard', 'trkTimelinePane'],
+            live: ['trkWebRtcCard', 'trkAudioCard', 'trkMediaCard'],
             data: ['trkDataCard', 'trkSnapCard'],
             files: ['trkFileManagerCard'],
             rules: ['trkGeofenceCard', 'trkAppRulesCard', 'trkScheduleCard', 'trkLostModeCard', 'trkAlertsCard', 'trkSmsCmdCard'],
-            logs: ['trkLocHistoryCard', 'trkActivityCard']
+            logs: ['trkAnalyticsCard', 'trkLocHistoryCard', 'trkActionLogCard', 'trkActivityCard', 'trkDeviceDetailsCard']
         };
 
-        // Also include the sibling device details card inside Overview and Action Log inside Logs
-        var mapCard = document.getElementById('trkMapCard');
-        var mapGrid = mapCard ? mapCard.parentElement : null;
-        var locHist = document.getElementById('trkLocHistoryCard');
-        var logsGrid = locHist ? locHist.parentElement : null;
         var allMainCards = [];
         document.querySelectorAll('.trk-manage-main > .trk-card, .trk-manage-main > .trk-grid-2 > .trk-card').forEach(function (el) {
             allMainCards.push(el);
         });
 
         function tabForElement(el) {
-            if (!el) return 'overview';
+            if (!el) return 'studio';
             var id = el.id || '';
             for (var k in groups) {
                 if (groups[k].indexOf(id) >= 0) return k;
             }
             var h = (el.querySelector('h3') ? el.querySelector('h3').textContent : '').toLowerCase();
-            if (h.indexOf('device details') >= 0) return 'overview';
+            if (h.indexOf('device details') >= 0) return 'logs';
             if (h.indexOf('phone data') >= 0) return 'data';
             if (h.indexOf('action log') >= 0 || h.indexOf('recent activity') >= 0) return 'logs';
             if (h.indexOf('gallery') >= 0 || h.indexOf('media') >= 0 || h.indexOf('picture') >= 0) return 'live';
-            return 'overview';
+            return 'studio';
         }
 
         function setDashTab(tab) {
-            if (!groups[tab]) tab = 'overview';
+            if (tab === 'overview') tab = 'studio';
+            if (!groups[tab]) tab = 'studio';
+            var mainWrap = document.querySelector('.trk-manage-main');
+            if (mainWrap) mainWrap.setAttribute('data-active-dash', tab);
             nav.querySelectorAll('.trk-dash-tab').forEach(function (b) {
                 b.classList.toggle('active', b.getAttribute('data-dash') === tab);
             });
             allMainCards.forEach(function (card) {
-                var owner = tabForElement(card);
-                card.classList.toggle('trk-dash-hidden', owner !== tab);
+                var show = card.id ? (groups[tab].indexOf(card.id) >= 0) : (tabForElement(card) === tab);
+                card.classList.toggle('trk-dash-hidden', !show);
             });
-            var fullWidthCards = ['trkFileManagerCard', 'trkGeofenceCard', 'trkScheduleCard', 'trkAnalyticsCard', 'trkWebRtcCard', 'trkLiveCard', 'trkMediaCard'];
+            var fullWidthCards = ['trkFileManagerCard', 'trkGeofenceCard', 'trkScheduleCard', 'trkAnalyticsCard', 'trkMediaCard', 'trkActivityCard', 'trkDeviceDetailsCard'];
             document.querySelectorAll('.trk-manage-main > .trk-grid-2').forEach(function (grid) {
                 var visible = [];
                 grid.querySelectorAll(':scope > .trk-card').forEach(function (c) {
                     if (!c.classList.contains('trk-dash-hidden')) {
                         visible.push(c);
-                        c.classList.toggle('trk-span-full', fullWidthCards.indexOf(c.id) >= 0);
+                        c.classList.toggle('trk-span-full', tab !== 'studio' && fullWidthCards.indexOf(c.id) >= 0);
                     } else {
                         c.classList.remove('trk-span-full');
                     }
                 });
                 grid.classList.toggle('trk-dash-hidden', visible.length === 0);
-                grid.classList.toggle('trk-grid-single', visible.length === 1);
-                if (visible.length === 1) {
+                grid.classList.toggle('trk-grid-single', tab !== 'studio' && visible.length === 1);
+                if (tab !== 'studio' && visible.length === 1) {
                     visible[0].classList.add('trk-span-full');
                 }
             });
             try { localStorage.setItem('trk_dash_tab', tab); } catch (e) {}
-            if (tab === 'overview' && typeof map !== 'undefined' && map && map.invalidateSize) {
-                setTimeout(function () { map.invalidateSize(); }, 80);
+            if (tab === 'studio' && typeof map !== 'undefined' && map && map.invalidateSize) {
+                setTimeout(function () { map.invalidateSize(); }, 90);
             }
+        }
+
+        var gearBtn = document.getElementById('inspEditDeviceBtn');
+        if (gearBtn) {
+            gearBtn.addEventListener('click', function () {
+                setDashTab('logs');
+                setTimeout(function () {
+                    var dc = document.getElementById('trkDeviceDetailsCard');
+                    if (dc) dc.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 80);
+            });
         }
 
         nav.querySelectorAll('.trk-dash-tab').forEach(function (btn) {
@@ -3082,8 +3763,28 @@ require_once dirname(__DIR__) . '/includes/header.php';
             });
         });
 
-        var saved = 'overview';
-        try { saved = localStorage.getItem('trk_dash_tab') || 'overview'; } catch (e) {}
+        // Close Live Controls dropdown when clicking outside or selecting an item
+        var menuGroups = document.querySelectorAll('.trk-menu-group');
+        menuGroups.forEach(function (det) {
+            det.addEventListener('toggle', function () {
+                if (det.open) {
+                    menuGroups.forEach(function (other) {
+                        if (other !== det) other.open = false;
+                    });
+                }
+            });
+            det.querySelectorAll('.trk-action-btn').forEach(function (b) {
+                b.addEventListener('click', function () { det.open = false; });
+            });
+        });
+        document.addEventListener('click', function (ev) {
+            if (!ev.target.closest('.trk-menu-group')) {
+                menuGroups.forEach(function (d) { d.open = false; });
+            }
+        });
+
+        var saved = 'studio';
+        try { saved = localStorage.getItem('trk_dash_tab') || 'studio'; } catch (e) {}
         setDashTab(saved);
     })();
     function updateMap(device) {
@@ -3103,8 +3804,14 @@ require_once dirname(__DIR__) . '/includes/header.php';
             }
             if (map) {
                 if (!marker) {
-                    marker = L.marker([lat, lng]).addTo(map);
-                    circle = L.circle([lat, lng], { radius: Math.max(15, Number(device.last_accuracy || 25)), color: '#6366f1', fillColor: '#6366f1', fillOpacity: 0.15, weight: 1 }).addTo(map);
+                    var cyanPin = L.divIcon({
+                        className: '',
+                        html: '<div style="width:14px;height:14px;border-radius:50%;background:#22d3ee;border:2.5px solid #fff;box-shadow:0 0 14px #22d3ee,0 0 5px #06b6d4;"></div>',
+                        iconSize: [14, 14],
+                        iconAnchor: [7, 7]
+                    });
+                    marker = L.marker([lat, lng], { icon: cyanPin }).addTo(map);
+                    circle = L.circle([lat, lng], { radius: Math.max(15, Number(device.last_accuracy || 25)), color: '#22d3ee', fillColor: '#22d3ee', fillOpacity: 0.14, weight: 1.5 }).addTo(map);
                     map.setView([lat, lng], 15);
                 } else {
                     marker.setLatLng([lat, lng]);
@@ -3137,10 +3844,16 @@ require_once dirname(__DIR__) . '/includes/header.php';
         if (bat) bat.innerHTML = '<i class="fas fa-battery-three-quarters"></i> ' + (d.battery != null ? d.battery + '%' : 'Battery —');
         var ls = document.getElementById('infoLastSeen');
         if (ls) ls.textContent = fmtDate(d.last_seen_at);
+        var iLs = document.getElementById('inspLastSeen');
+        if (iLs) iLs.textContent = timeAgo(d.last_seen_at);
         var andr = document.getElementById('infoAndroid');
         if (andr) andr.textContent = (d.android_version || '—') + (d.sdk_int ? ' (SDK ' + d.sdk_int + ')' : '');
+        var iAndr = document.getElementById('inspAndroid');
+        if (iAndr) iAndr.textContent = d.android_version || '—';
         var appv = document.getElementById('infoApp');
         if (appv) appv.textContent = d.app_version || '—';
+        var iApp = document.getElementById('inspApp');
+        if (iApp) iApp.textContent = d.app_version || '—';
         var owner = document.getElementById('infoOwner');
         if (owner) owner.innerHTML = d.is_device_owner ? '<span class="trk-badge online">Yes</span>' : '<span class="trk-badge offline">No</span>';
         var adm = document.getElementById('infoAdmin');
@@ -3181,30 +3894,32 @@ require_once dirname(__DIR__) . '/includes/header.php';
             }
         }
 
-        // Media
-        var grid = document.getElementById('trkMediaGrid');
-        var countEl = document.getElementById('mediaCount');
-        if (countEl) countEl.textContent = '(' + ((data.media || []).length) + ')';
-        if (grid) {
-            if (!data.media || !data.media.length) {
-                grid.innerHTML = '<div class="trk-empty" style="grid-column:1/-1; padding:1.4rem 0.5rem;"><i class="fas fa-camera"></i>No photos, gallery images or screenshots yet. Tap Sync Gallery, Camera or Screenshot in Live Controls.</div>';
-            } else {
-                var mh = '';
-                data.media.forEach(function (m) {
-                    var isVid = String(m.mime_type || '').toLowerCase().indexOf('video/') === 0 || /\.(mp4|3gp|webm|mov)$/i.test(String(m.file_path || m.url || ''));
-                    var mIcon = isVid ? 'fa-video' : (m.media_type === 'screenshot' ? 'fa-crop-simple' : (m.media_type === 'gallery' ? 'fa-images' : 'fa-camera'));
-                    var isSel = selectedMediaIds.has(String(m.id));
-                    var mediaBody = isVid
-                        ? '<video src="' + esc(m.url) + '" controls preload="metadata" style="width:100%; height:120px; object-fit:cover; display:block; background:#000;"></video>'
-                        : '<a href="' + esc(m.url) + '" target="_blank" rel="noopener"><img src="' + esc(m.url) + '" alt="' + esc(m.media_type) + '" loading="lazy"></a>';
-                    mh += '<div class="trk-media-item' + (isSel ? ' selected' : '') + '" data-media-id="' + m.id + '">' +
-                        '<label class="trk-media-check" title="Mark to save/download"><input type="checkbox" data-media-select="' + m.id + '"' + (isSel ? ' checked' : '') + '></label>' +
-                        mediaBody +
-                        '<div class="trk-media-meta"><span><i class="fas ' + mIcon + '"></i> ' + esc(isVid ? 'Video' : (m.media_type.charAt(0).toUpperCase() + m.media_type.slice(1))) + ' · ' + esc(timeAgo(m.created_at)) + '</span>' +
-                        '<button type="button" class="trk-media-del" data-media-delete="' + m.id + '" title="Delete media"><i class="fas fa-trash"></i></button></div></div>';
-                });
-                grid.innerHTML = mh;
-                syncMediaSelectionUi();
+        // Media (skip re-render on ?lite=1 polls so existing gallery stays intact)
+        if (Array.isArray(data.media)) {
+            var grid = document.getElementById('trkMediaGrid');
+            var countEl = document.getElementById('mediaCount');
+            if (countEl) countEl.textContent = '(' + data.media.length + ')';
+            if (grid) {
+                if (!data.media.length) {
+                    grid.innerHTML = '<div class="trk-empty" style="grid-column:1/-1; padding:1.4rem 0.5rem;"><i class="fas fa-camera"></i>No photos, gallery images or screenshots yet. Tap Sync Gallery, Camera or Screenshot in Live Controls.</div>';
+                } else {
+                    var mh = '';
+                    data.media.forEach(function (m) {
+                        var isVid = String(m.mime_type || '').toLowerCase().indexOf('video/') === 0 || /\.(mp4|3gp|webm|mov)$/i.test(String(m.file_path || m.url || ''));
+                        var mIcon = isVid ? 'fa-video' : (m.media_type === 'screenshot' ? 'fa-crop-simple' : (m.media_type === 'gallery' ? 'fa-images' : 'fa-camera'));
+                        var isSel = selectedMediaIds.has(String(m.id));
+                        var mediaBody = isVid
+                            ? '<video src="' + esc(m.url) + '" controls preload="metadata" style="width:100%; height:120px; object-fit:cover; display:block; background:#000;"></video>'
+                            : '<a href="' + esc(m.url) + '" target="_blank" rel="noopener"><img src="' + esc(m.url) + '" alt="' + esc(m.media_type) + '" loading="lazy"></a>';
+                        mh += '<div class="trk-media-item' + (isSel ? ' selected' : '') + '" data-media-id="' + m.id + '">' +
+                            '<label class="trk-media-check" title="Mark to save/download"><input type="checkbox" data-media-select="' + m.id + '"' + (isSel ? ' checked' : '') + '></label>' +
+                            mediaBody +
+                            '<div class="trk-media-meta"><span><i class="fas ' + mIcon + '"></i> ' + esc(isVid ? 'Video' : (m.media_type.charAt(0).toUpperCase() + m.media_type.slice(1))) + ' · ' + esc(timeAgo(m.created_at)) + '</span>' +
+                            '<button type="button" class="trk-media-del" data-media-delete="' + m.id + '" title="Delete media"><i class="fas fa-trash"></i></button></div></div>';
+                    });
+                    grid.innerHTML = mh;
+                    syncMediaSelectionUi();
+                }
             }
         }
 
@@ -3242,19 +3957,25 @@ require_once dirname(__DIR__) . '/includes/header.php';
             }
         }
 
-        // Snapshots (Messages / Call Logs / Apps)
-        renderSnapshots(data.snapshots || {});
+        // Snapshots (Messages / Call Logs / Apps) — skip on ?lite=1 polls
+        if (data.snapshots !== undefined) {
+            renderSnapshots(data.snapshots || {});
+            if (typeof renderFileManager === 'function') {
+                renderFileManager(data.snapshots || {});
+            }
+        }
         if (Array.isArray(data.geofences)) {
             renderGeofencesOnMap(data.geofences);
         }
-        if (typeof renderFileManager === 'function') {
-            renderFileManager(data.snapshots || {});
-        }
-        if (typeof renderAudioList === 'function') {
-            renderAudioList(data.media || []);
+        var audioSource = Array.isArray(data.media) ? data.media : (Array.isArray(data.audio) ? data.audio : null);
+        if (audioSource && typeof renderAudioList === 'function') {
+            renderAudioList(audioSource);
         }
         if (typeof renderAnalytics === 'function') {
             renderAnalytics(data.telemetry || []);
+        }
+        if (typeof renderStudioTimeline === 'function') {
+            renderStudioTimeline(data.commands || [], data.events || [], audioSource !== null ? audioSource : undefined);
         }
 
         // Events
@@ -3273,10 +3994,11 @@ require_once dirname(__DIR__) . '/includes/header.php';
     }
 
     var polling = false;
-    function refreshDevice() {
+    function refreshDevice(forceFull) {
         if (polling) return;
         polling = true;
-        fetch(ADMIN_URL + '/tracker/device/' + DEVICE_ID, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+        var qs = forceFull ? '' : '?lite=1';
+        fetch(ADMIN_URL + '/tracker/device/' + DEVICE_ID + qs, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
             .then(function (r) { return r.json(); })
             .then(function (d) { if (d && d.success) renderDevice(d); })
             .catch(function () {})
@@ -3316,9 +4038,9 @@ require_once dirname(__DIR__) . '/includes/header.php';
         } catch (e) {}
     }
     function startWatch() {
-        if (watchTimer) return;
-        sendWatch(true);
-        watchTimer = setInterval(function () { if (!document.hidden) sendWatch(true); }, 4000);
+        // Live Screen streaming is disabled to save server bandwidth; ensure phone stops auto-uploading frames.
+        if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
+        if (watchActive) sendWatch(false);
     }
     function stopWatch() {
         if (watchTimer) { clearInterval(watchTimer); watchTimer = null; }
@@ -3389,7 +4111,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
         doSend();
     }
 
-    document.querySelectorAll('.trk-action-btn').forEach(function (btn) {
+    document.querySelectorAll('.trk-action-btn, .st-qcmd').forEach(function (btn) {
         btn.addEventListener('click', function () {
             if (btn.getAttribute('data-command')) sendCommand(btn);
             else if (btn.getAttribute('data-menu-action')) handleMenuAction(btn);
@@ -3543,7 +4265,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
             fetch(ADMIN_URL + '/tracker/media/' + id + '/delete', { method: 'POST', credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
                 .then(function (r) { return r.json(); })
                 .then(function (j) {
-                    if (j && j.success) { toast('Media deleted.', true); refreshDevice(); }
+                    if (j && j.success) { toast('Media deleted.', true); refreshDevice(true); }
                     else toast((j && j.message) || 'Delete failed.', false);
                 })
                 .catch(function () { toast('Network error.', false); });
@@ -3556,14 +4278,132 @@ require_once dirname(__DIR__) . '/includes/header.php';
     });
 
     var refreshBtn = document.getElementById('trkRefreshDevice');
-    if (refreshBtn) refreshBtn.addEventListener('click', function () { refreshDevice(); toast('Device refreshed.', true); });
+    if (refreshBtn) refreshBtn.addEventListener('click', function () { refreshDevice(true); toast('Device refreshed.', true); });
+
+    // Trigger a full load when switching to heavy data tabs
+    document.querySelectorAll('#trkDashTabs .trk-dash-tab').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var dt = b.getAttribute('data-dash');
+            if (dt === 'live' || dt === 'data' || dt === 'files') {
+                refreshDevice(true);
+            }
+        });
+    });
 
     initMap();
-    refreshDevice();
-    startWatch();
-    setInterval(refreshDevice, 1500);
+    refreshDevice(true);
+    sendWatch(false);
+    setInterval(function () {
+        if (!document.hidden) refreshDevice(false);
+    }, 8000);
 })();
 </script>
 <?php endif; ?>
+
+<!-- Firebase Configuration Popup Modal -->
+<style>
+    .trk-modal-backdrop {
+        position: fixed; inset: 0; z-index: 99990;
+        background: rgba(5, 8, 13, 0.78); backdrop-filter: blur(6px);
+        display: none; align-items: center; justify-content: center; padding: 1rem;
+    }
+    .trk-modal-backdrop.open { display: flex; }
+    .trk-modal-box {
+        width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto;
+        background: #0f141c; border: 1px solid #263244; border-radius: 8px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72); color: #e6edf5;
+    }
+    .trk-modal-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+        padding: 0.85rem 1.1rem; background: #0c1118; border-bottom: 1px solid #1e2736;
+    }
+    .trk-modal-head h3 {
+        margin: 0; font-size: 0.84rem; font-weight: 700; text-transform: uppercase;
+        letter-spacing: 0.8px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        display: flex; align-items: center; gap: 8px; color: #f8fafc;
+    }
+    .trk-modal-body { padding: 1.05rem 1.15rem; display: grid; gap: 0.85rem; }
+    .trk-modal-note {
+        padding: 0.65rem 0.8rem; border-radius: 5px; font-size: 0.75rem; line-height: 1.5;
+        background: rgba(34, 211, 238, 0.08); border: 1px solid rgba(34, 211, 238, 0.25); color: #bae6fd;
+    }
+    .trk-modal-foot {
+        display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap;
+        padding: 0.8rem 1.15rem; background: #0c1118; border-top: 1px solid #1e2736;
+    }
+</style>
+<div class="trk-modal-backdrop" id="trkFirebaseModal" aria-hidden="true">
+    <div class="trk-modal-box" role="dialog" aria-modal="true" aria-labelledby="trkFbModalTitle">
+        <div class="trk-modal-head">
+            <h3 id="trkFbModalTitle"><i class="fas fa-fire" style="color:#f59e0b;"></i> Firebase Settings (FCM + RTDB)</h3>
+            <button type="button" class="trk-btn sm" data-close-fb-modal title="Close"><i class="fas fa-xmark"></i></button>
+        </div>
+        <form method="POST" enctype="multipart/form-data">
+            <input type="hidden" name="action" value="save_firebase_config">
+            <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
+            <div class="trk-modal-body">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+                    <span class="trk-badge <?php echo $fbReady ? 'online' : 'pending'; ?>">
+                        <span class="trk-dot"></span><?php echo $fbReady ? 'Configured • FCM Active' : (! empty($fbCfg['has_service_account']) ? 'Key Saved • Disabled' : 'Not Configured'); ?>
+                    </span>
+                    <?php if (! empty($fbCfg['client_email'])): ?>
+                        <span class="trk-sub" style="font-family:monospace; font-size:0.68rem;"><?php echo htmlspecialchars($fbCfg['client_email']); ?></span>
+                    <?php endif; ?>
+                </div>
+
+                <label style="display:inline-flex; align-items:center; gap:8px; font-size:0.82rem; font-weight:600; color:#f1f5f9; cursor:pointer;">
+                    <input type="checkbox" name="firebase_enabled" value="1" <?php echo ! empty($fbCfg['enabled']) ? 'checked' : ''; ?>>
+                    Enable Instant FCM Push Commands &amp; Realtime Database Signaling
+                </label>
+
+                <div style="display:grid; grid-template-columns:1fr; gap:0.7rem;">
+                    <div>
+                        <label class="trk-label">Firebase Project ID</label>
+                        <input type="text" name="firebase_project_id" class="trk-input" value="<?php echo htmlspecialchars($fbCfg['project_id'] ?? 'nur-device-care'); ?>" placeholder="nur-device-care" required>
+                    </div>
+                    <div>
+                        <label class="trk-label">Realtime Database URL</label>
+                        <input type="url" name="firebase_database_url" class="trk-input" value="<?php echo htmlspecialchars($fbCfg['database_url'] ?? 'https://nur-device-care-default-rtdb.asia-southeast1.firebasedatabase.app'); ?>" placeholder="https://nur-device-care-default-rtdb.asia-southeast1.firebasedatabase.app">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="trk-label">Service Account JSON (Upload file or paste below)</label>
+                    <input type="file" name="firebase_sa_file" accept=".json,application/json" class="trk-input" style="margin-bottom:0.45rem; font-size:0.75rem;">
+                    <textarea name="firebase_sa_json" class="trk-textarea" rows="4" style="font-family:monospace; font-size:0.72rem;" placeholder='<?php echo ! empty($fbCfg['has_service_account']) ? 'A service account key is already saved securely. Leave blank to keep it, or paste a new JSON to replace.' : 'Paste contents of nur-device-care-firebase-adminsdk-*.json here...'; ?>'></textarea>
+                </div>
+
+                <div class="trk-modal-note">
+                    <strong style="color:#fff;">Where files go:</strong><br>
+                    • Server key is saved securely to <code class="trk-code">writable/firebase-service-account.json</code> (and backed up in DB settings; private key is never shown again).<br>
+                    • Android app config <code class="trk-code">google-services.json</code> goes in <code class="trk-code">mobile-tracker-app/app/google-services.json</code> before building the APK.
+                </div>
+            </div>
+            <div class="trk-modal-foot">
+                <div>
+                    <?php if (! empty($fbCfg['has_service_account'])): ?>
+                        <button type="submit" name="action" value="clear_firebase_sa" class="trk-btn danger sm" onclick="return confirm('Remove saved Firebase Service Account key?');"><i class="fas fa-trash"></i> Remove Key</button>
+                    <?php endif; ?>
+                </div>
+                <div style="display:flex; gap:0.5rem;">
+                    <button type="button" class="trk-btn sm" data-close-fb-modal>Cancel</button>
+                    <button type="submit" class="trk-btn primary sm"><i class="fas fa-floppy-disk"></i> Save Firebase Config</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+<script>
+(function initFirebaseModal() {
+    var modal = document.getElementById('trkFirebaseModal');
+    if (!modal) return;
+    function openFb() { modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false'); }
+    function closeFb() { modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true'); }
+    document.querySelectorAll('[data-open-fb-modal]').forEach(function (btn) { btn.addEventListener('click', openFb); });
+    document.querySelectorAll('[data-close-fb-modal]').forEach(function (btn) { btn.addEventListener('click', closeFb); });
+    modal.addEventListener('click', function (ev) { if (ev.target === modal) closeFb(); });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && modal.classList.contains('open')) closeFb(); });
+})();
+</script>
 
 <?php require_once dirname(__DIR__) . '/includes/footer.php'; ?>

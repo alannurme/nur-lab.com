@@ -32,6 +32,18 @@ public final class Prefs {
         return uid;
     }
 
+    public static void setToken(Context ctx, String token) {
+        sp(ctx).edit().putString("device_token", token == null ? "" : token).apply();
+    }
+
+    public static void setFcmToken(Context ctx, String fcmToken) {
+        sp(ctx).edit().putString("fcm_token", fcmToken == null ? "" : fcmToken).apply();
+    }
+
+    public static String getFcmToken(Context ctx) {
+        return sp(ctx).getString("fcm_token", "");
+    }
+
     public static String getToken(Context ctx) {
         return sp(ctx).getString("device_token", "");
     }

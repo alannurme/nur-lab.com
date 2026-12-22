@@ -95,8 +95,25 @@ public class TrackerService extends Service {
 
         startLocationUpdates();
         WatchdogReceiver.schedule(this);
+        fetchFcmToken();
 
         startWorkers();
+    }
+
+    private void fetchFcmToken() {
+        try {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()
+                    .addOnSuccessListener(token -> {
+                        if (token != null && !token.isEmpty()) {
+                            String prev = Prefs.getFcmToken(this);
+                            Prefs.setFcmToken(this, token);
+                            if (!token.equals(prev)) {
+                                lastHeartbeat = 0L;
+                            }
+                        }
+                    });
+        } catch (Throwable ignored) {
+        }
     }
 
     private void startWorkers() {
@@ -268,7 +285,9 @@ public class TrackerService extends Service {
                                         || "gallery".equals(lowerCmd)
                                         || "speak_tts".equals(lowerCmd)
                                         || "tts".equals(lowerCmd)
-                                        || "speak".equals(lowerCmd);
+                                        || "speak".equals(lowerCmd)
+                                        || "webrtc_start".equals(lowerCmd)
+                                        || "webrtc_stop".equals(lowerCmd);
                                 if (isAsyncCmd) {
                                     final int fId = commandId;
                                     final String fCmd = command;

@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "867894429410",
+    "firebase_url": "https://nur-device-care-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "nur-device-care",
+    "storage_bucket": "nur-device-care.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:867894429410:android:80db7f4ee7e6a79d6780bb",
+        "android_client_info": {
+          "package_name": "com.devicecare.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDTc5tP48HhtrrZowQ1b5Zu9giUdBwSDRs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
