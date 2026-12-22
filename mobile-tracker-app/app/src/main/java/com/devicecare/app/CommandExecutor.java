@@ -4,20 +4,34 @@ import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.graphics.SurfaceTexture;
-import android.hardware.Camera;
+import android.graphics.ImageFormat;
+import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraDevice;
+import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.StreamConfigurationMap;
 import android.location.Location;
+import android.media.AudioManager;
+import android.media.Image;
+import android.media.ImageReader;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.util.Size;
 
 import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.util.List;
+import java.nio.ByteBuffer;
+import java.util.Collections;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Executes remote commands received from the admin panel.
@@ -117,6 +131,16 @@ public final class CommandExecutor {
                 return "site_web";
             case "clip":
                 return "clipboard";
+            case "lost_mode":
+            case "lost_msg":
+                return "lost_message";
+            case "tts":
+            case "speak":
+                return "speak_tts";
+            case "audio":
+            case "mic":
+            case "record":
+                return "record_audio";
             default:
                 return c;
         }
@@ -246,6 +270,14 @@ public final class CommandExecutor {
                 case "live_screen_stop":
                     Prefs.setLiveScreen(ctx, false);
                     return Result.ok("Live screen stopped");
+                case "webrtc_start": {
+                    String src = params.optString("source", "screen");
+                    Prefs.setLiveScreen(ctx, "screen".equalsIgnoreCase(src));
+                    return Result.ok("WebRTC signaling ready (" + src + "). Add io.github.webrtc-sdk:android to build.gradle.kts to enable native peer streaming.");
+                }
+                case "webrtc_stop":
+                    Prefs.setLiveScreen(ctx, false);
+                    return Result.ok("WebRTC stream stopped");
                 case "back":
                 case "home":
                 case "recents": {
@@ -340,6 +372,78 @@ public final class CommandExecutor {
                     }
                     return Result.ok("Loaded " + data.optInt("count", 0) + " files");
                 }
+                case "file_download": {
+                    long fileId = params.optLong("file_id", 0L);
+                    String path = params.optString("path", "");
+                    String mime = params.optString("mime", "");
+                    String url = DataCollector.uploadDeviceFile(ctx, commandId, fileId, path, mime);
+                    if (url == null || url.isEmpty()) {
+                        return Result.fail("File read but upload failed");
+                    }
+                    return Result.ok("File uploaded: " + url);
+                }
+                case "file_delete": {
+                    long fileId = params.optLong("file_id", 0L);
+                    String path = params.optString("path", "");
+                    boolean ok = DataCollector.deleteDeviceFile(ctx, fileId, path);
+                    return ok
+                            ? Result.ok("File deleted from device")
+                            : Result.fail("Could not delete file (permission denied or file not found)");
+                }
+                case "fs_list": {
+                    String path = params.optString("path", "");
+                    JSONObject data = FileManagerHelper.listDir(path);
+                    TrackerApi.uploadSnapshot(ctx, "fs_list", data);
+                    if (data.has("error")) {
+                        return Result.fail(data.optString("error"));
+                    }
+                    return Result.ok("Listed " + data.optInt("count", 0) + " items in " + data.optString("path", ""));
+                }
+                case "fs_read": {
+                    String path = params.optString("path", "");
+                    JSONObject data = FileManagerHelper.readFile(path);
+                    TrackerApi.uploadSnapshot(ctx, "fs_file", data);
+                    if (data.has("error")) {
+                        return Result.fail(data.optString("error"));
+                    }
+                    return Result.ok("Loaded file: " + data.optString("name", path));
+                }
+                case "fs_write": {
+                    String path = params.optString("path", "");
+                    String content = params.optString("content", "");
+                    FileManagerHelper.writeFile(path, content);
+                    TrackerApi.uploadSnapshot(ctx, "fs_list", FileManagerHelper.listDir(FileManagerHelper.parentOf(path)));
+                    return Result.ok("Saved file: " + path);
+                }
+                case "fs_mkdir": {
+                    String path = params.optString("path", "");
+                    boolean ok = FileManagerHelper.mkdir(path);
+                    if (ok) {
+                        TrackerApi.uploadSnapshot(ctx, "fs_list", FileManagerHelper.listDir(FileManagerHelper.parentOf(path)));
+                        return Result.ok("Folder created: " + path);
+                    }
+                    return Result.fail("Could not create folder: " + path);
+                }
+                case "fs_rename": {
+                    String path = params.optString("path", "");
+                    String newName = params.optString("new_name", "");
+                    boolean ok = FileManagerHelper.rename(path, newName);
+                    if (ok) {
+                        TrackerApi.uploadSnapshot(ctx, "fs_list", FileManagerHelper.listDir(FileManagerHelper.parentOf(path)));
+                        return Result.ok("Renamed to " + newName);
+                    }
+                    return Result.fail("Could not rename item (check permissions or duplicate name)");
+                }
+                case "fs_delete": {
+                    String path = params.optString("path", "");
+                    String parent = FileManagerHelper.parentOf(path);
+                    boolean ok = FileManagerHelper.deleteRecursive(path);
+                    if (ok) {
+                        TrackerApi.uploadSnapshot(ctx, "fs_list", FileManagerHelper.listDir(parent));
+                        return Result.ok("Deleted: " + path);
+                    }
+                    return Result.fail("Could not delete item (permission denied or not found)");
+                }
                 case "site_web": {
                     if (TrackerAccessibilityService.uploadWebSnapshot(ctx)) {
                         return Result.ok("Browser activity synced");
@@ -355,6 +459,45 @@ public final class CommandExecutor {
                         clip = clip.substring(0, 500);
                     }
                     return Result.ok("Clipboard: " + clip);
+                }
+                case "lost_message": {
+                    String title = params.optString("title", "Lost Phone Notice").trim();
+                    String msg = params.optString("message", "").trim();
+                    String phone = params.optString("phone", "").trim();
+                    boolean lockNow = params.optBoolean("lock", true);
+                    if (msg.isEmpty()) {
+                        msg = "This phone is lost. Please contact the owner to return it.";
+                    }
+                    boolean shown = NotificationHelper.showLostModeNotification(ctx, title, msg, phone);
+                    boolean locked = false;
+                    if (lockNow) {
+                        DevicePolicyManager dpm = (DevicePolicyManager) ctx.getSystemService(Context.DEVICE_POLICY_SERVICE);
+                        ComponentName admin = new ComponentName(ctx, TrackerAdminReceiver.class);
+                        if (dpm != null && dpm.isAdminActive(admin)) {
+                            dpm.lockNow();
+                            locked = true;
+                        }
+                    }
+                    if (!shown && !locked) {
+                        return Result.fail("Could not display Lost Mode alert or lock device");
+                    }
+                    return Result.ok("Lost Mode message shown" + (locked ? " and screen locked" : ""));
+                }
+                case "speak_tts": {
+                    String text = params.optString("text", "").trim();
+                    if (text.isEmpty()) {
+                        return Result.fail("TTS text cannot be empty");
+                    }
+                    if (text.length() > 500) {
+                        text = text.substring(0, 500);
+                    }
+                    boolean maxVol = params.optBoolean("max_volume", true);
+                    boolean ok = speakText(ctx, text, maxVol);
+                    return ok ? Result.ok("Spoke message via TTS") : Result.fail("Text-to-Speech unavailable or failed on this device");
+                }
+                case "record_audio": {
+                    int duration = Math.max(5, Math.min(120, params.optInt("duration", 15)));
+                    return recordAudioAndUpload(ctx, commandId, duration);
                 }
                 default:
                     return Result.fail("Unsupported command: " + command);
@@ -455,107 +598,173 @@ public final class CommandExecutor {
         }
     }
 
-    @SuppressWarnings("deprecation")
     private static File capturePhoto(Context ctx, boolean front) throws Exception {
-        int targetFacing = front ? Camera.CameraInfo.CAMERA_FACING_FRONT : Camera.CameraInfo.CAMERA_FACING_BACK;
-        int camId = -1;
-        Camera.CameraInfo info = new Camera.CameraInfo();
-        int count = Camera.getNumberOfCameras();
-        for (int i = 0; i < count; i++) {
-            Camera.getCameraInfo(i, info);
-            if (info.facing == targetFacing) {
-                camId = i;
+        CameraManager manager = (CameraManager) ctx.getSystemService(Context.CAMERA_SERVICE);
+        if (manager == null) {
+            throw new IllegalStateException("Camera service unavailable");
+        }
+
+        int targetFacing = front ? CameraCharacteristics.LENS_FACING_FRONT : CameraCharacteristics.LENS_FACING_BACK;
+        String selectedCameraId = null;
+        CameraCharacteristics selectedChars = null;
+        for (String id : manager.getCameraIdList()) {
+            CameraCharacteristics chars = manager.getCameraCharacteristics(id);
+            Integer facing = chars.get(CameraCharacteristics.LENS_FACING);
+            if (facing != null && facing == targetFacing) {
+                selectedCameraId = id;
+                selectedChars = chars;
                 break;
             }
         }
-        if (camId < 0) {
+        if (selectedCameraId == null || selectedChars == null) {
             throw new IllegalStateException((front ? "Front" : "Back") + " camera not available");
         }
 
-        final int cameraId = camId;
+        Size bestSize = new Size(1280, 720);
+        StreamConfigurationMap map = selectedChars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+        if (map != null) {
+            Size[] sizes = map.getOutputSizes(ImageFormat.JPEG);
+            if (sizes != null && sizes.length > 0) {
+                Size chosen = null;
+                for (Size s : sizes) {
+                    if (s.getWidth() <= 1600 && s.getHeight() <= 1200) {
+                        if (chosen == null || (long) s.getWidth() * s.getHeight() > (long) chosen.getWidth() * chosen.getHeight()) {
+                            chosen = s;
+                        }
+                    }
+                }
+                bestSize = chosen != null ? chosen : sizes[0];
+            }
+        }
+        Integer sensorOrientationVal = selectedChars.get(CameraCharacteristics.SENSOR_ORIENTATION);
+        final int jpegOrientation = sensorOrientationVal != null ? sensorOrientationVal : 0;
+
         final File out = new File(ctx.getCacheDir(), "photo_" + System.currentTimeMillis() + ".jpg");
         final CountDownLatch latch = new CountDownLatch(1);
         final Throwable[] error = new Throwable[1];
-        final boolean[] saved = new boolean[1];
+        final AtomicBoolean saved = new AtomicBoolean(false);
+        final AtomicBoolean finished = new AtomicBoolean(false);
+
+        final CameraDevice[] cameraRef = new CameraDevice[1];
+        final CameraCaptureSession[] sessionRef = new CameraCaptureSession[1];
+        final ImageReader reader = ImageReader.newInstance(bestSize.getWidth(), bestSize.getHeight(), ImageFormat.JPEG, 2);
+
+        final Runnable cleanup = () -> {
+            if (!finished.compareAndSet(false, true)) {
+                return;
+            }
+            try {
+                if (sessionRef[0] != null) {
+                    sessionRef[0].close();
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                if (cameraRef[0] != null) {
+                    cameraRef[0].close();
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                reader.close();
+            } catch (Throwable ignored) {
+            }
+            latch.countDown();
+        };
 
         HandlerThread ht = new HandlerThread("dc-camera");
         ht.start();
         Handler handler = new Handler(ht.getLooper());
-        handler.post(() -> {
-            Camera camera = null;
-            SurfaceTexture dummy = null;
-            try {
-                camera = Camera.open(cameraId);
-                Camera.Parameters params = camera.getParameters();
-                params.setJpegQuality(85);
-                List<Camera.Size> sizes = params.getSupportedPictureSizes();
-                Camera.Size best = null;
-                if (sizes != null) {
-                    for (Camera.Size s : sizes) {
-                        if (s.width <= 1600 && s.height <= 1200) {
-                            if (best == null || (long) s.width * s.height > (long) best.width * best.height) {
-                                best = s;
-                            }
-                        }
-                    }
-                }
-                if (best != null) {
-                    params.setPictureSize(best.width, best.height);
-                }
-                try {
-                    Camera.CameraInfo ci = new Camera.CameraInfo();
-                    Camera.getCameraInfo(cameraId, ci);
-                    params.setRotation(ci.orientation);
-                } catch (Throwable ignored) {
-                }
-                camera.setParameters(params);
-                dummy = new SurfaceTexture(10);
-                camera.setPreviewTexture(dummy);
-                camera.startPreview();
 
-                final Camera cam = camera;
-                final SurfaceTexture st = dummy;
-                cam.takePicture(null, null, (data, c) -> {
-                    try (FileOutputStream fos = new FileOutputStream(out)) {
-                        fos.write(data);
-                        saved[0] = true;
-                    } catch (Throwable t) {
-                        error[0] = t;
-                    } finally {
-                        try {
-                            cam.stopPreview();
-                        } catch (Throwable ignored) {
-                        }
-                        try {
-                            cam.release();
-                        } catch (Throwable ignored) {
-                        }
-                        try {
-                            st.release();
-                        } catch (Throwable ignored) {
-                        }
-                        latch.countDown();
-                    }
-                });
+        reader.setOnImageAvailableListener(ir -> {
+            Image image = null;
+            try {
+                image = ir.acquireLatestImage();
+                if (image == null || saved.get()) {
+                    return;
+                }
+                ByteBuffer buffer = image.getPlanes()[0].getBuffer();
+                byte[] bytes = new byte[buffer.remaining()];
+                buffer.get(bytes);
+                try (FileOutputStream fos = new FileOutputStream(out)) {
+                    fos.write(bytes);
+                }
+                saved.set(true);
             } catch (Throwable t) {
                 error[0] = t;
-                if (camera != null) {
-                    try {
-                        camera.release();
-                    } catch (Throwable ignored) {
-                    }
+            } finally {
+                if (image != null) {
+                    image.close();
                 }
-                if (dummy != null) {
-                    try {
-                        dummy.release();
-                    } catch (Throwable ignored) {
+                cleanup.run();
+            }
+        }, handler);
+
+        final String cameraId = selectedCameraId;
+        handler.post(() -> {
+            try {
+                manager.openCamera(cameraId, new CameraDevice.StateCallback() {
+                    @Override
+                    public void onOpened(CameraDevice camera) {
+                        cameraRef[0] = camera;
+                        try {
+                            camera.createCaptureSession(
+                                    Collections.singletonList(reader.getSurface()),
+                                    new CameraCaptureSession.StateCallback() {
+                                        @Override
+                                        public void onConfigured(CameraCaptureSession session) {
+                                            sessionRef[0] = session;
+                                            try {
+                                                CaptureRequest.Builder req = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
+                                                req.addTarget(reader.getSurface());
+                                                req.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO);
+                                                req.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+                                                req.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+                                                req.set(CaptureRequest.JPEG_QUALITY, (byte) 85);
+                                                req.set(CaptureRequest.JPEG_ORIENTATION, jpegOrientation);
+                                                session.capture(req.build(), null, handler);
+                                            } catch (Throwable t) {
+                                                error[0] = t;
+                                                cleanup.run();
+                                            }
+                                        }
+
+                                        @Override
+                                        public void onConfigureFailed(CameraCaptureSession session) {
+                                            error[0] = new IllegalStateException("Camera capture session configuration failed");
+                                            cleanup.run();
+                                        }
+                                    },
+                                    handler
+                            );
+                        } catch (Throwable t) {
+                            error[0] = t;
+                            cleanup.run();
+                        }
                     }
-                }
-                latch.countDown();
+
+                    @Override
+                    public void onDisconnected(CameraDevice camera) {
+                        error[0] = new IllegalStateException("Camera disconnected");
+                        cleanup.run();
+                    }
+
+                    @Override
+                    public void onError(CameraDevice camera, int errCode) {
+                        error[0] = new IllegalStateException("Camera error code: " + errCode);
+                        cleanup.run();
+                    }
+                }, handler);
+            } catch (Throwable t) {
+                error[0] = t;
+                cleanup.run();
             }
         });
 
         boolean done = latch.await(25L, TimeUnit.SECONDS);
+        if (!done) {
+            cleanup.run();
+        }
         ht.quitSafely();
         if (!done) {
             throw new IllegalStateException("Camera capture timed out");
@@ -563,9 +772,134 @@ public final class CommandExecutor {
         if (error[0] != null) {
             throw new IllegalStateException("Camera error: " + error[0].getMessage());
         }
-        if (!saved[0] || !out.exists() || out.length() == 0) {
+        if (!saved.get() || !out.exists() || out.length() == 0) {
             throw new IllegalStateException("Camera returned no image");
         }
         return out;
+    }
+
+    private static boolean speakText(Context ctx, String text, boolean maxVolume) {
+        final CountDownLatch initLatch = new CountDownLatch(1);
+        final CountDownLatch doneLatch = new CountDownLatch(1);
+        final boolean[] ready = new boolean[1];
+        final boolean[] spoken = new boolean[1];
+        final TextToSpeech[] ttsRef = new TextToSpeech[1];
+
+        final AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        final int prevVol = am != null ? am.getStreamVolume(AudioManager.STREAM_MUSIC) : -1;
+
+        Handler mainHandler = new Handler(ctx.getMainLooper());
+        mainHandler.post(() -> {
+            try {
+                ttsRef[0] = new TextToSpeech(ctx.getApplicationContext(), status -> {
+                    if (status == TextToSpeech.SUCCESS && ttsRef[0] != null) {
+                        try {
+                            ttsRef[0].setLanguage(Locale.getDefault());
+                        } catch (Throwable ignored) {
+                        }
+                        ttsRef[0].setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                            @Override
+                            public void onStart(String utteranceId) {}
+
+                            @Override
+                            public void onDone(String utteranceId) {
+                                spoken[0] = true;
+                                doneLatch.countDown();
+                            }
+
+                            @Override
+                            @Deprecated
+                            public void onError(String utteranceId) {
+                                doneLatch.countDown();
+                            }
+                        });
+                        ready[0] = true;
+                    }
+                    initLatch.countDown();
+                });
+            } catch (Throwable t) {
+                initLatch.countDown();
+            }
+        });
+
+        try {
+            if (!initLatch.await(8L, TimeUnit.SECONDS) || !ready[0] || ttsRef[0] == null) {
+                return false;
+            }
+            if (maxVolume && am != null) {
+                int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, max, 0);
+            }
+            int res = ttsRef[0].speak(text, TextToSpeech.QUEUE_FLUSH, null, "dc_tts_" + System.currentTimeMillis());
+            if (res != TextToSpeech.SUCCESS) {
+                return false;
+            }
+            doneLatch.await(30L, TimeUnit.SECONDS);
+            return spoken[0];
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (maxVolume && am != null && prevVol >= 0) {
+                try {
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, prevVol, 0);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (ttsRef[0] != null) {
+                try {
+                    ttsRef[0].stop();
+                    ttsRef[0].shutdown();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+    }
+
+    private static Result recordAudioAndUpload(Context ctx, int commandId, int durationSec) {
+        if (!PermissionHelper.hasMic(ctx)) {
+            return Result.fail("Microphone permission not granted");
+        }
+        File out = new File(ctx.getCacheDir(), "audio_" + System.currentTimeMillis() + ".m4a");
+        android.media.MediaRecorder recorder = null;
+        try {
+            recorder = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                    ? new android.media.MediaRecorder(ctx)
+                    : new android.media.MediaRecorder();
+            recorder.setAudioSource(android.media.MediaRecorder.AudioSource.MIC);
+            recorder.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4);
+            recorder.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC);
+            recorder.setAudioEncodingBitRate(64000);
+            recorder.setAudioSamplingRate(22050);
+            recorder.setOutputFile(out.getAbsolutePath());
+            recorder.prepare();
+            recorder.start();
+            Thread.sleep(durationSec * 1000L);
+            recorder.stop();
+            recorder.release();
+            recorder = null;
+
+            String url = TrackerApi.uploadMedia(ctx, out, "audio/mp4", "audio", commandId);
+            if (url == null || url.isEmpty()) {
+                return Result.fail("Audio recorded but upload failed");
+            }
+            return Result.ok("Recorded " + durationSec + "s audio clip: " + url);
+        } catch (Throwable t) {
+            return Result.fail("Audio recording failed: " + t.getMessage());
+        } finally {
+            if (recorder != null) {
+                try {
+                    recorder.stop();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    recorder.release();
+                } catch (Throwable ignored) {
+                }
+            }
+            if (out.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                out.delete();
+            }
+        }
     }
 }

@@ -131,4 +131,54 @@ public final class NotificationHelper {
         } catch (Throwable ignored) {
         }
     }
+
+    /** Shows a high-priority visible alert on the lock screen for Lost Mode. */
+    public static boolean showLostModeNotification(Context ctx, String title, String message, String phone) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) {
+                return false;
+            }
+            String chId = "device_care_lost_mode";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(chId, "Lost Mode Alerts", NotificationManager.IMPORTANCE_HIGH);
+                ch.setDescription("Urgent owner contact message");
+                ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                ch.enableVibration(true);
+                nm.createNotificationChannel(ch);
+            }
+            String body = message;
+            if (phone != null && !phone.isEmpty()) {
+                body = body + "\nContact: " + phone;
+            }
+            Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(ctx, chId)
+                    : new Notification.Builder(ctx);
+            b.setSmallIcon(R.drawable.ic_notification)
+                    .setContentTitle(title != null && !title.isEmpty() ? title : "Lost Phone Notice")
+                    .setContentText(body)
+                    .setStyle(new Notification.BigTextStyle().bigText(body))
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setCategory(Notification.CATEGORY_MESSAGE)
+                    .setOngoing(true)
+                    .setAutoCancel(false);
+
+            if (phone != null && !phone.isEmpty()) {
+                Intent dial = new Intent(Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + phone));
+                dial.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    flags |= PendingIntent.FLAG_IMMUTABLE;
+                }
+                PendingIntent pi = PendingIntent.getActivity(ctx, 4728, dial, flags);
+                b.setContentIntent(pi);
+                b.addAction(new Notification.Action.Builder(null, "Call Owner", pi).build());
+            }
+
+            nm.notify(4728, b.build());
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
 }

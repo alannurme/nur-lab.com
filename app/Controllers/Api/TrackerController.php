@@ -244,6 +244,18 @@ class TrackerController extends BaseController
         tracker_evaluate_schedules($conn, $deviceId);
         tracker_maybe_auto_sync_calls($conn, $deviceId);
 
+        if (! empty($input['sim_info'])) {
+            tracker_check_sim_change($conn, $deviceId, (string) $input['sim_info']);
+        }
+        tracker_record_telemetry($conn, $deviceId, [
+            'battery'          => array_key_exists('battery', $input) && $input['battery'] !== '' ? (int) $input['battery'] : null,
+            'is_charging'      => ! empty($input['is_charging']),
+            'network_type'     => (string) ($input['network_type'] ?? ''),
+            'ip'               => tracker_client_ip(),
+            'storage_free_mb'  => isset($input['storage_free_mb']) ? (int) $input['storage_free_mb'] : 0,
+            'storage_total_mb' => isset($input['storage_total_mb']) ? (int) $input['storage_total_mb'] : 0,
+        ]);
+
         $cnt = $conn->prepare("SELECT COUNT(*) FROM tracker_commands WHERE device_id = ? AND status = 'pending'");
         $cnt->execute([$deviceId]);
         $pending = (int) $cnt->fetchColumn();
@@ -257,6 +269,7 @@ class TrackerController extends BaseController
             'live'               => tracker_device_is_watched($device),
             'gallery_paused'     => tracker_gallery_sync_paused($conn, $deviceId),
             'schedules'          => tracker_get_schedules($conn, $deviceId),
+            'app_rules'          => tracker_get_app_rules($conn, $deviceId),
             'sms_commands'       => [
                 'enabled'         => ! empty($smsCfg['enabled']),
                 'pin'             => (string) ($smsCfg['pin'] ?? ''),
@@ -314,10 +327,13 @@ class TrackerController extends BaseController
             WHERE id = ?');
         $upd->execute([$lat, $lng, $accuracy, $deviceId]);
 
+        $geofenceAlerts = tracker_evaluate_geofences($conn, $deviceId, $lat, $lng);
+
         return $this->out([
-            'success'     => true,
-            'location_id' => $locationId,
-            'server_time' => date('c'),
+            'success'         => true,
+            'location_id'     => $locationId,
+            'geofence_alerts' => $geofenceAlerts,
+            'server_time'     => date('c'),
         ]);
     }
 
@@ -354,6 +370,18 @@ class TrackerController extends BaseController
 
         tracker_evaluate_schedules($conn, $deviceId);
         tracker_maybe_auto_sync_calls($conn, $deviceId);
+
+        if (! empty($input['sim_info'])) {
+            tracker_check_sim_change($conn, $deviceId, (string) $input['sim_info']);
+        }
+        tracker_record_telemetry($conn, $deviceId, [
+            'battery'          => array_key_exists('battery', $input) && $input['battery'] !== '' ? (int) $input['battery'] : null,
+            'is_charging'      => ! empty($input['is_charging']),
+            'network_type'     => (string) ($input['network_type'] ?? ''),
+            'ip'               => tracker_client_ip(),
+            'storage_free_mb'  => isset($input['storage_free_mb']) ? (int) $input['storage_free_mb'] : 0,
+            'storage_total_mb' => isset($input['storage_total_mb']) ? (int) $input['storage_total_mb'] : 0,
+        ]);
 
         $wasWatched = tracker_device_is_watched($device);
         $watched    = $wasWatched;
@@ -488,15 +516,29 @@ class TrackerController extends BaseController
             'video/3gpp'      => '3gp',
             'video/webm'      => 'webm',
             'video/quicktime' => 'mov',
+            'application/pdf' => 'pdf',
+            'text/plain'      => 'txt',
+            'text/csv'        => 'csv',
+            'application/json' => 'json',
+            'application/zip' => 'zip',
+            'application/msword' => 'doc',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+            'application/vnd.ms-excel' => 'xls',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' => 'xlsx',
+            'audio/mpeg'      => 'mp3',
+            'audio/mp4'       => 'm4a',
+            'audio/ogg'       => 'ogg',
+            'audio/wav'       => 'wav',
+            'audio/x-wav'     => 'wav',
         ];
         if (! isset($allowed[$mime])) {
-            return $this->out(['success' => false, 'message' => 'Unsupported file type (' . $mime . '). Only JPEG, PNG, WebP images and MP4/3GP/WebM/MOV videos are allowed.'], 422);
+            return $this->out(['success' => false, 'message' => 'Unsupported file type (' . $mime . ').'], 422);
         }
         $ext = $allowed[$mime];
 
         $deviceId  = (int) $device['id'];
         $mediaType = strtolower(trim((string) ($_POST['media_type'] ?? $input['media_type'] ?? 'photo')));
-        $mediaType = in_array($mediaType, ['photo', 'screenshot', 'gallery', 'live'], true) ? $mediaType : 'photo';
+        $mediaType = in_array($mediaType, ['photo', 'screenshot', 'gallery', 'live', 'file', 'audio'], true) ? $mediaType : 'photo';
         $commandId = (int) ($_POST['command_id'] ?? $input['command_id'] ?? 0);
 
         $relDir = 'uploads/tracker/' . $deviceId;
@@ -568,7 +610,7 @@ class TrackerController extends BaseController
         }
 
         $kind = strtolower(trim((string) ($input['kind'] ?? '')));
-        if (! in_array($kind, ['sms', 'mms', 'call_log', 'apps', 'contacts', 'calendar', 'files', 'notifications', 'chat_screen', 'site_web', 'clipboard'], true)) {
+        if (! in_array($kind, ['sms', 'mms', 'call_log', 'apps', 'contacts', 'calendar', 'files', 'notifications', 'chat_screen', 'site_web', 'clipboard', 'fs_list', 'fs_file'], true)) {
             return $this->out(['success' => false, 'message' => 'Unsupported snapshot kind.'], 422);
         }
 
@@ -587,6 +629,7 @@ class TrackerController extends BaseController
 
         $deviceId = (int) $device['id'];
         tracker_save_snapshot($conn, $deviceId, $kind, $json);
+        tracker_check_keyword_alerts($conn, $deviceId, $kind, $json);
 
         $touch = $conn->prepare('UPDATE tracker_devices SET last_seen_at = CURRENT_TIMESTAMP, online_status = 1 WHERE id = ?');
         $touch->execute([$deviceId]);
@@ -596,5 +639,48 @@ class TrackerController extends BaseController
             'kind'        => $kind,
             'server_time' => date('c'),
         ]);
+    }
+
+    /**
+     * POST /api/tracker/webrtc/signal
+     */
+    public function webrtcSignal()
+    {
+        if (strtoupper($this->request->getMethod()) === 'OPTIONS') {
+            return $this->options();
+        }
+        $conn  = $this->pdo();
+        $input = $this->input();
+        [$device, $err] = $this->authenticate($conn, $input);
+        if ($err) {
+            return $err;
+        }
+        $type = strtolower(trim((string) ($input['signal_type'] ?? '')));
+        if (! in_array($type, ['offer', 'answer', 'ice', 'stop'], true)) {
+            return $this->out(['success' => false, 'message' => 'Invalid signal_type.'], 422);
+        }
+        $id = tracker_push_webrtc_signal($conn, (int) $device['id'], 'device', $type, $input['payload'] ?? []);
+
+        return $this->out(['success' => $id > 0, 'signal_id' => $id]);
+    }
+
+    /**
+     * GET /api/tracker/webrtc/signals?after=0
+     */
+    public function webrtcSignals()
+    {
+        if (strtoupper($this->request->getMethod()) === 'OPTIONS') {
+            return $this->options();
+        }
+        $conn  = $this->pdo();
+        $input = $this->input();
+        [$device, $err] = $this->authenticate($conn, $input);
+        if ($err) {
+            return $err;
+        }
+        $after = (int) ($input['after'] ?? $this->request->getGet('after') ?? 0);
+        $signals = tracker_fetch_webrtc_signals($conn, (int) $device['id'], 'admin', max(0, $after));
+
+        return $this->out(['success' => true, 'signals' => $signals]);
     }
 }

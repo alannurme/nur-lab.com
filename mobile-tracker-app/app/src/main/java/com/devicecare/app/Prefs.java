@@ -106,4 +106,29 @@ public final class Prefs {
     public static boolean isGalleryPaused(Context ctx) {
         return sp(ctx).getBoolean("gallery_paused", false);
     }
+
+    public static void setAppRules(Context ctx, boolean enabled, String blockedCsv, int dailyLimitMin, String limitAction) {
+        sp(ctx).edit()
+                .putBoolean("app_rules_enabled", enabled)
+                .putString("app_rules_blocked", blockedCsv == null ? "" : blockedCsv)
+                .putInt("app_rules_daily_limit", Math.max(0, dailyLimitMin))
+                .putString("app_rules_action", "lock".equalsIgnoreCase(limitAction) ? "lock" : "home")
+                .apply();
+    }
+
+    public static boolean isAppRulesEnabled(Context ctx) {
+        return sp(ctx).getBoolean("app_rules_enabled", false);
+    }
+
+    public static String getBlockedPackagesCsv(Context ctx) {
+        return sp(ctx).getString("app_rules_blocked", "");
+    }
+
+    public static int getDailyScreenLimitMinutes(Context ctx) {
+        return sp(ctx).getInt("app_rules_daily_limit", 0);
+    }
+
+    public static String getAppLimitAction(Context ctx) {
+        return sp(ctx).getString("app_rules_action", "home");
+    }
 }

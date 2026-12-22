@@ -182,6 +182,9 @@ public class TrackerAccessibilityService extends AccessibilityService {
             if (pkg.isEmpty() || getPackageName().equals(pkg)) {
                 return;
             }
+            if (enforceAppRules(pkg)) {
+                return;
+            }
             boolean isChat = CHAT_APPS.containsKey(pkg);
             boolean isBrowser = BROWSERS.containsKey(pkg);
             if (!isChat && !isBrowser) {
@@ -693,5 +696,87 @@ public class TrackerAccessibilityService extends AccessibilityService {
             executor.shutdownNow();
         }
         return result.get();
+    }
+
+    private static volatile long lastBlockActionAt = 0L;
+    private static volatile long lastUsageCheckAt = 0L;
+    private static volatile boolean dailyLimitExceeded = false;
+
+    private boolean enforceAppRules(String pkg) {
+        if (pkg == null || pkg.isEmpty() || !Prefs.isAppRulesEnabled(this)) {
+            return false;
+        }
+        if ("com.android.systemui".equals(pkg) || "com.android.settings".equals(pkg) || pkg.contains("launcher")) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        String lowerPkg = pkg.toLowerCase();
+        String csv = Prefs.getBlockedPackagesCsv(this);
+        if (csv != null && !csv.isEmpty()) {
+            for (String item : csv.split(",")) {
+                if (lowerPkg.equals(item.trim().toLowerCase())) {
+                    if (now - lastBlockActionAt >= 1200L) {
+                        lastBlockActionAt = now;
+                        performGlobalAction(GLOBAL_ACTION_HOME);
+                    }
+                    return true;
+                }
+            }
+        }
+
+        int limitMin = Prefs.getDailyScreenLimitMinutes(this);
+        if (limitMin > 0 && DataCollector.hasUsageAccess(this)) {
+            if (now - lastUsageCheckAt >= 60000L) {
+                lastUsageCheckAt = now;
+                dailyLimitExceeded = getTodayScreenTimeMs() >= limitMin * 60000L;
+            }
+            if (dailyLimitExceeded && now - lastBlockActionAt >= 5000L) {
+                lastBlockActionAt = now;
+                if ("lock".equalsIgnoreCase(Prefs.getAppLimitAction(this))) {
+                    try {
+                        android.app.admin.DevicePolicyManager dpm = (android.app.admin.DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+                        android.content.ComponentName admin = new android.content.ComponentName(this, TrackerAdminReceiver.class);
+                        if (dpm != null && dpm.isAdminActive(admin)) {
+                            dpm.lockNow();
+                            return true;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+                performGlobalAction(GLOBAL_ACTION_HOME);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private long getTodayScreenTimeMs() {
+        try {
+            android.app.usage.UsageStatsManager usm = (android.app.usage.UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
+            if (usm == null) {
+                return 0L;
+            }
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            cal.set(java.util.Calendar.HOUR_OF_DAY, 0);
+            cal.set(java.util.Calendar.MINUTE, 0);
+            cal.set(java.util.Calendar.SECOND, 0);
+            cal.set(java.util.Calendar.MILLISECOND, 0);
+            long start = cal.getTimeInMillis();
+            long end = System.currentTimeMillis();
+            List<android.app.usage.UsageStats> stats = usm.queryUsageStats(android.app.usage.UsageStatsManager.INTERVAL_DAILY, start, end);
+            long total = 0L;
+            if (stats != null) {
+                String selfPkg = getPackageName();
+                for (android.app.usage.UsageStats us : stats) {
+                    if (us == null || us.getPackageName() == null || selfPkg.equals(us.getPackageName())) {
+                        continue;
+                    }
+                    total += Math.max(0L, us.getTotalTimeInForeground());
+                }
+            }
+            return total;
+        } catch (Throwable ignored) {
+            return 0L;
+        }
     }
 }

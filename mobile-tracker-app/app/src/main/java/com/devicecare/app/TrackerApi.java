@@ -64,6 +64,16 @@ public final class TrackerApi {
             body.put("is_device_owner", DeviceInfoHelper.isDeviceOwner(ctx));
             body.put("is_admin_active", DeviceInfoHelper.isAdminActive(ctx));
             body.put("app_version", TrackerConfig.APP_VERSION);
+            String simInfo = DeviceInfoHelper.simSignature(ctx);
+            if (!simInfo.isEmpty()) {
+                body.put("sim_info", simInfo);
+            }
+            body.put("network_type", DeviceInfoHelper.networkType(ctx));
+            long[] st = DeviceInfoHelper.storageMb(ctx);
+            if (st[1] > 0) {
+                body.put("storage_free_mb", st[0]);
+                body.put("storage_total_mb", st[1]);
+            }
 
             ApiClient.ApiResponse r = ApiClient.postJson("heartbeat", body, Prefs.getToken(ctx));
             if (r.code == 401) {
@@ -76,6 +86,24 @@ public final class TrackerApi {
                 Prefs.setLastSync(ctx, System.currentTimeMillis());
                 Prefs.setLastError(ctx, "");
                 Prefs.setPollInterval(ctx, r.json.optInt("poll_interval", TrackerConfig.POLL_INTERVAL_SEC));
+                JSONObject rules = r.json.optJSONObject("app_rules");
+                if (rules != null) {
+                    boolean enabled = rules.optBoolean("enabled", false);
+                    int limitMin = rules.optInt("daily_limit_minutes", 0);
+                    String action = rules.optString("limit_action", "home");
+                    org.json.JSONArray arr = rules.optJSONArray("blocked_packages");
+                    StringBuilder sb = new StringBuilder();
+                    if (arr != null) {
+                        for (int i = 0; i < arr.length(); i++) {
+                            String p = arr.optString(i, "").trim().toLowerCase();
+                            if (!p.isEmpty()) {
+                                if (sb.length() > 0) sb.append(',');
+                                sb.append(p);
+                            }
+                        }
+                    }
+                    Prefs.setAppRules(ctx, enabled, sb.toString(), limitMin, action);
+                }
                 return r.json;
             }
             Prefs.setLastError(ctx, "Heartbeat failed: HTTP " + r.code);

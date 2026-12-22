@@ -200,6 +200,8 @@ class TrackerController extends BaseController
             'media'       => $media,
             'live'        => $live,
             'snapshots'   => tracker_get_snapshots($conn, $id),
+            'geofences'   => tracker_get_geofences($conn, $id),
+            'telemetry'   => tracker_get_telemetry($conn, $id),
             'commands'    => $commands,
             'events'      => $events,
             'server_time' => date('c'),
@@ -411,5 +413,100 @@ class TrackerController extends BaseController
             'success'  => true,
             'watching' => $active,
         ]);
+    }
+
+    /**
+     * GET /admin/tracker/device/{id}/route?date=YYYY-MM-DD
+     * Returns chronologically ordered location points for Route Playback.
+     */
+    public function route(int $id)
+    {
+        $conn = $this->pdo();
+        if (! $this->findDevice($conn, $id)) {
+            return $this->out(['success' => false, 'message' => 'Device not found.'], 404);
+        }
+
+        $date = trim((string) ($this->request->getGet('date') ?? ''));
+        if ($date !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+            $stmt = $conn->prepare('SELECT id, lat, lng, accuracy, speed, provider, created_at
+                                    FROM tracker_locations
+                                    WHERE device_id = ? AND DATE(created_at) = ?
+                                    ORDER BY created_at ASC, id ASC
+                                    LIMIT 1000');
+            $stmt->execute([$id, $date]);
+        } else {
+            $date = '';
+            $stmt = $conn->prepare('SELECT id, lat, lng, accuracy, speed, provider, created_at
+                                    FROM tracker_locations
+                                    WHERE device_id = ?
+                                    ORDER BY created_at ASC, id ASC
+                                    LIMIT 500');
+            $stmt->execute([$id]);
+        }
+
+        $rows = $stmt->fetchAll();
+        $points = [];
+        $totalMeters = 0.0;
+        $prev = null;
+        foreach ($rows as $r) {
+            $lat = (float) $r['lat'];
+            $lng = (float) $r['lng'];
+            if ($prev !== null) {
+                $totalMeters += tracker_haversine_meters($prev['lat'], $prev['lng'], $lat, $lng);
+            }
+            $pt = [
+                'id'         => (int) $r['id'],
+                'lat'        => $lat,
+                'lng'        => $lng,
+                'accuracy'   => $r['accuracy'] !== null ? (float) $r['accuracy'] : null,
+                'speed'      => $r['speed'] !== null ? (float) $r['speed'] : null,
+                'provider'   => (string) ($r['provider'] ?? ''),
+                'created_at' => (string) $r['created_at'],
+            ];
+            $points[] = $pt;
+            $prev = $pt;
+        }
+
+        return $this->out([
+            'success'      => true,
+            'date'         => $date,
+            'count'        => count($points),
+            'distance_km'  => round($totalMeters / 1000.0, 2),
+            'points'       => $points,
+        ]);
+    }
+
+    /**
+     * POST /admin/tracker/device/{id}/webrtc/signal
+     */
+    public function webrtcSignal(int $id)
+    {
+        $conn = $this->pdo();
+        if (! $this->findDevice($conn, $id)) {
+            return $this->out(['success' => false, 'message' => 'Device not found.'], 404);
+        }
+        $input = $this->input();
+        $type = strtolower(trim((string) ($input['signal_type'] ?? '')));
+        if (! in_array($type, ['offer', 'answer', 'ice', 'stop'], true)) {
+            return $this->out(['success' => false, 'message' => 'Invalid signal_type.'], 422);
+        }
+        $sigId = tracker_push_webrtc_signal($conn, $id, 'admin', $type, $input['payload'] ?? []);
+
+        return $this->out(['success' => $sigId > 0, 'signal_id' => $sigId]);
+    }
+
+    /**
+     * GET /admin/tracker/device/{id}/webrtc/signals?after=0
+     */
+    public function webrtcSignals(int $id)
+    {
+        $conn = $this->pdo();
+        if (! $this->findDevice($conn, $id)) {
+            return $this->out(['success' => false, 'message' => 'Device not found.'], 404);
+        }
+        $after = (int) ($this->request->getGet('after') ?? 0);
+        $signals = tracker_fetch_webrtc_signals($conn, $id, 'device', max(0, $after));
+
+        return $this->out(['success' => true, 'signals' => $signals]);
     }
 }

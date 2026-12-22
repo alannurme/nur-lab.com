@@ -85,6 +85,62 @@ public final class DeviceInfoHelper {
         }
     }
 
+    /** Returns a non-privileged SIM signature (operator|country|state) for SIM-change alerts. */
+    public static String simSignature(Context ctx) {
+        try {
+            android.telephony.TelephonyManager tm = (android.telephony.TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
+            if (tm == null) {
+                return "";
+            }
+            int state = tm.getSimState();
+            if (state == android.telephony.TelephonyManager.SIM_STATE_ABSENT) {
+                return "NO_SIM";
+            }
+            String op = tm.getSimOperatorName();
+            String country = tm.getSimCountryIso();
+            String sig = (op == null ? "" : op.trim()) + "|" + (country == null ? "" : country.trim().toUpperCase()) + "|" + state;
+            return sig.replaceAll("\\s+", " ");
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    public static String networkType(Context ctx) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) {
+                return "Unknown";
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Network n = cm.getActiveNetwork();
+                if (n == null) {
+                    return "Offline";
+                }
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc == null) {
+                    return "Offline";
+                }
+                if (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "WiFi";
+                if (nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "Cellular";
+                if (nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return "Ethernet";
+                return "Other";
+            }
+        } catch (Throwable ignored) {
+        }
+        return "Unknown";
+    }
+
+    public static long[] storageMb(Context ctx) {
+        try {
+            StatFs sf = new StatFs(Environment.getDataDirectory().getPath());
+            long total = sf.getTotalBytes() / (1024L * 1024L);
+            long free = sf.getAvailableBytes() / (1024L * 1024L);
+            return new long[]{free, total};
+        } catch (Throwable ignored) {
+            return new long[]{0L, 0L};
+        }
+    }
+
     public static JSONObject deviceInfoJson(Context ctx) {
         JSONObject o = new JSONObject();
         try {

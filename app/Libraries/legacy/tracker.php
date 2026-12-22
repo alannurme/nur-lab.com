@@ -99,6 +99,36 @@ if (! function_exists('tracker_ensure_tables')) {
                     PRIMARY KEY (device_id),
                     CONSTRAINT fk_tracker_smscmd_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $conn->exec("CREATE TABLE IF NOT EXISTS tracker_geofences (
+                    id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    device_id INT UNSIGNED NOT NULL,
+                    label VARCHAR(120) NOT NULL,
+                    lat DECIMAL(10,7) NOT NULL,
+                    lng DECIMAL(10,7) NOT NULL,
+                    radius_m INT UNSIGNED NOT NULL DEFAULT 200,
+                    zone_type VARCHAR(16) NOT NULL DEFAULT 'safe',
+                    alert_on_enter TINYINT(1) NOT NULL DEFAULT 1,
+                    alert_on_exit TINYINT(1) NOT NULL DEFAULT 1,
+                    action VARCHAR(32) NOT NULL DEFAULT 'none',
+                    enabled TINYINT(1) NOT NULL DEFAULT 1,
+                    last_state VARCHAR(16) DEFAULT NULL,
+                    last_triggered_at DATETIME DEFAULT NULL,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (id),
+                    KEY idx_tracker_geo_device (device_id),
+                    CONSTRAINT fk_tracker_geo_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                $conn->exec("CREATE TABLE IF NOT EXISTS tracker_webrtc_signals (
+                    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    device_id INT UNSIGNED NOT NULL,
+                    role VARCHAR(16) NOT NULL DEFAULT 'admin',
+                    signal_type VARCHAR(16) NOT NULL,
+                    payload LONGTEXT DEFAULT NULL,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (id),
+                    KEY idx_tracker_rtc_device_role (device_id, role, id),
+                    CONSTRAINT fk_tracker_rtc_device FOREIGN KEY (device_id) REFERENCES tracker_devices (id) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
                 try {
                     $col = $conn->query("SHOW COLUMNS FROM tracker_devices LIKE 'live_watch_until'")->fetch();
                     if (! $col) {
@@ -396,13 +426,13 @@ if (! function_exists('tracker_command_groups')) {
             ]],
             'live' => ['label' => 'Live viewing', 'icon' => 'fa-tower-broadcast', 'items' => [
                 ['action' => 'scroll', 'target' => 'trkLiveCard', 'label' => 'Live Screen (Auto)', 'icon' => 'fa-tower-broadcast'],
+                ['action' => 'scroll', 'target' => 'trkWebRtcCard', 'label' => 'WebRTC Stream (Low-Latency)', 'icon' => 'fa-video'],
                 ['command' => 'camera_front', 'label' => 'Front Camera', 'icon' => 'fa-camera'],
                 ['command' => 'camera_back', 'label' => 'Back Camera', 'icon' => 'fa-camera-retro'],
                 ['command' => 'screenshot', 'label' => 'Screenshot', 'icon' => 'fa-crop-simple'],
             ]],
-            'files' => ['label' => 'File Explorer', 'icon' => 'fa-folder-open', 'items' => [
-                ['command' => 'files', 'label' => 'Sync Files', 'icon' => 'fa-rotate'],
-                ['action' => 'tab', 'target' => 'files', 'label' => 'View Files', 'icon' => 'fa-eye'],
+            'files' => ['label' => 'File Manager', 'icon' => 'fa-folder-tree', 'items' => [
+                ['action' => 'scroll', 'target' => 'trkFileManagerCard', 'label' => 'Open File Manager', 'icon' => 'fa-folder-tree'],
             ]],
             'device' => ['label' => 'Device Control', 'icon' => 'fa-shield-halved', 'items' => [
                 ['command' => 'uninstall', 'label' => 'Uninstall App', 'icon' => 'fa-trash-can', 'danger' => true, 'confirm' => 'Remove Device Care from this phone? Device Owner/Admin protection will be cleared and the system uninstall screen will appear on the phone.'],
@@ -428,11 +458,16 @@ if (! function_exists('tracker_command_catalog')) {
             'ring'              => ['label' => 'Ring Alarm',          'icon' => 'fa-bell',                   'danger' => false, 'confirm' => '', 'group' => 'alert'],
             'stop_ring'         => ['label' => 'Stop Ring',           'icon' => 'fa-bell-slash',             'danger' => false, 'confirm' => '', 'group' => 'alert'],
             'vibrate'           => ['label' => 'Vibrate',             'icon' => 'fa-mobile-screen',          'danger' => false, 'confirm' => '', 'group' => 'alert'],
+            'lost_message'      => ['label' => 'Lost Mode Message',   'icon' => 'fa-message',                'danger' => false, 'confirm' => '', 'group' => 'alert'],
+            'speak_tts'         => ['label' => 'Speak (TTS)',         'icon' => 'fa-volume-high',            'danger' => false, 'confirm' => '', 'group' => 'alert'],
+            'record_audio'      => ['label' => 'Record Audio',        'icon' => 'fa-microphone',             'danger' => false, 'confirm' => '', 'group' => 'alert'],
             'camera_front'      => ['label' => 'Front Camera',        'icon' => 'fa-camera',                 'danger' => false, 'confirm' => '', 'group' => 'pictures'],
             'camera_back'       => ['label' => 'Back Camera',         'icon' => 'fa-camera-retro',           'danger' => false, 'confirm' => '', 'group' => 'pictures'],
             'screenshot'        => ['label' => 'Screenshot',          'icon' => 'fa-crop-simple',            'danger' => false, 'confirm' => '', 'group' => 'screenshot'],
             'live_screen_start' => ['label' => 'Start Live Screen',   'icon' => 'fa-tower-broadcast',        'danger' => false, 'confirm' => '', 'group' => 'live', 'hidden' => true],
             'live_screen_stop'  => ['label' => 'Stop Live Screen',    'icon' => 'fa-stop',                   'danger' => false, 'confirm' => '', 'group' => 'live', 'hidden' => true],
+            'webrtc_start'      => ['label' => 'Start WebRTC Stream', 'icon' => 'fa-video',                  'danger' => false, 'confirm' => '', 'group' => 'live', 'hidden' => true],
+            'webrtc_stop'       => ['label' => 'Stop WebRTC Stream',  'icon' => 'fa-video-slash',            'danger' => false, 'confirm' => '', 'group' => 'live', 'hidden' => true],
             'back'              => ['label' => 'Back Button',         'icon' => 'fa-arrow-left',             'danger' => false, 'confirm' => '', 'group' => 'remote'],
             'home'              => ['label' => 'Home Button',         'icon' => 'fa-house',                  'danger' => false, 'confirm' => '', 'group' => 'remote'],
             'recents'           => ['label' => 'Recent Apps',         'icon' => 'fa-layer-group',            'danger' => false, 'confirm' => '', 'group' => 'remote'],
@@ -445,6 +480,14 @@ if (! function_exists('tracker_command_catalog')) {
             'contacts'          => ['label' => 'Read Contacts',       'icon' => 'fa-address-book',           'danger' => false, 'confirm' => '', 'group' => 'contacts'],
             'calendar'          => ['label' => 'Read Calendar',       'icon' => 'fa-calendar-days',          'danger' => false, 'confirm' => '', 'group' => 'calendar'],
             'files'             => ['label' => 'List Files',          'icon' => 'fa-folder-open',            'danger' => false, 'confirm' => '', 'group' => 'files'],
+            'file_download'     => ['label' => 'Download File',       'icon' => 'fa-download',               'danger' => false, 'confirm' => '', 'group' => 'files', 'hidden' => true],
+            'file_delete'       => ['label' => 'Delete File',         'icon' => 'fa-trash',                  'danger' => true,  'confirm' => 'Delete this file from the device?', 'group' => 'files', 'hidden' => true],
+            'fs_list'           => ['label' => 'Browse Folder',       'icon' => 'fa-folder-tree',            'danger' => false, 'confirm' => '', 'group' => 'files', 'hidden' => true],
+            'fs_read'           => ['label' => 'Read File',           'icon' => 'fa-file-lines',             'danger' => false, 'confirm' => '', 'group' => 'files', 'hidden' => true],
+            'fs_write'          => ['label' => 'Save File',           'icon' => 'fa-floppy-disk',            'danger' => false, 'confirm' => '', 'group' => 'files', 'hidden' => true],
+            'fs_mkdir'          => ['label' => 'New Folder',          'icon' => 'fa-folder-plus',            'danger' => false, 'confirm' => '', 'group' => 'files', 'hidden' => true],
+            'fs_rename'         => ['label' => 'Rename Item',         'icon' => 'fa-i-cursor',               'danger' => false, 'confirm' => '', 'group' => 'files', 'hidden' => true],
+            'fs_delete'         => ['label' => 'Delete Item',         'icon' => 'fa-trash-can',              'danger' => true,  'confirm' => 'Delete this item from the device?', 'group' => 'files', 'hidden' => true],
             'site_web'          => ['label' => 'Browser Activity',    'icon' => 'fa-globe',                  'danger' => false, 'confirm' => '', 'group' => 'site_web'],
             'clipboard'         => ['label' => 'Read Clipboard',      'icon' => 'fa-clipboard',              'danger' => false, 'confirm' => '', 'group' => 'clipboard'],
             'apps'              => ['label' => 'Apps & Usage',        'icon' => 'fa-table-cells-large',      'danger' => false, 'confirm' => '', 'group' => 'apps'],
@@ -705,20 +748,6 @@ if (! function_exists('tracker_get_snapshots')) {
         }
 
         return $out;
-    }
-}
-
-if (! function_exists('tracker_gallery_sync_paused')) {
-    function tracker_gallery_sync_paused(PDO $conn, int $deviceId): bool
-    {
-        return tracker_get_setting($conn, 'tracker_gallery_paused_' . $deviceId, '0') === '1';
-    }
-}
-
-if (! function_exists('tracker_set_gallery_sync_paused')) {
-    function tracker_set_gallery_sync_paused(PDO $conn, int $deviceId, bool $paused): void
-    {
-        tracker_save_setting($conn, 'tracker_gallery_paused_' . $deviceId, $paused ? '1' : '0');
     }
 }
 
@@ -1020,16 +1049,386 @@ if (! function_exists('tracker_call_log_summary')) {
     }
 }
 
-if (! function_exists('tracker_gallery_sync_paused')) {
-    function tracker_gallery_sync_paused(PDO $conn, int $deviceId): bool
+if (! function_exists('tracker_haversine_meters')) {
+    function tracker_haversine_meters(float $lat1, float $lng1, float $lat2, float $lng2): float
     {
-        return tracker_get_setting($conn, 'tracker_gallery_paused_' . $deviceId, '0') === '1';
+        $earthRadius = 6371000.0;
+        $dLat = deg2rad($lat2 - $lat1);
+        $dLng = deg2rad($lng2 - $lng1);
+        $a = sin($dLat / 2) * sin($dLat / 2)
+            + cos(deg2rad($lat1)) * cos(deg2rad($lat2))
+            * sin($dLng / 2) * sin($dLng / 2);
+        $c = 2 * atan2(sqrt($a), sqrt(max(0.0, 1.0 - $a)));
+
+        return $earthRadius * $c;
     }
 }
 
-if (! function_exists('tracker_set_gallery_sync_paused')) {
-    function tracker_set_gallery_sync_paused(PDO $conn, int $deviceId, bool $paused): void
+if (! function_exists('tracker_get_geofences')) {
+    function tracker_get_geofences(PDO $conn, int $deviceId): array
     {
-        tracker_save_setting($conn, 'tracker_gallery_paused_' . $deviceId, $paused ? '1' : '0');
+        try {
+            $stmt = $conn->prepare('SELECT * FROM tracker_geofences WHERE device_id = ? ORDER BY id DESC');
+            $stmt->execute([$deviceId]);
+
+            return $stmt->fetchAll();
+        } catch (Throwable $e) {
+            return [];
+        }
+    }
+}
+
+if (! function_exists('tracker_evaluate_geofences')) {
+    function tracker_evaluate_geofences(PDO $conn, int $deviceId, float $lat, float $lng): array
+    {
+        $triggered = [];
+        $zones = tracker_get_geofences($conn, $deviceId);
+        if (! $zones) {
+            return $triggered;
+        }
+
+        foreach ($zones as $z) {
+            if (empty($z['enabled'])) {
+                continue;
+            }
+            $gid = (int) $z['id'];
+            $radius = max(25, (int) ($z['radius_m'] ?? 200));
+            $dist = tracker_haversine_meters($lat, $lng, (float) $z['lat'], (float) $z['lng']);
+            $newState = $dist <= $radius ? 'inside' : 'outside';
+            $prevState = isset($z['last_state']) && $z['last_state'] !== '' ? (string) $z['last_state'] : null;
+
+            if ($prevState === null) {
+                $conn->prepare('UPDATE tracker_geofences SET last_state = ? WHERE id = ?')
+                    ->execute([$newState, $gid]);
+                continue;
+            }
+
+            if ($prevState === $newState) {
+                continue;
+            }
+
+            $isEnter = ($newState === 'inside');
+            $shouldAlert = $isEnter ? ! empty($z['alert_on_enter']) : ! empty($z['alert_on_exit']);
+
+            $conn->prepare('UPDATE tracker_geofences SET last_state = ?, last_triggered_at = IF(?, CURRENT_TIMESTAMP, last_triggered_at) WHERE id = ?')
+                ->execute([$newState, $shouldAlert ? 1 : 0, $gid]);
+
+            if (! $shouldAlert) {
+                continue;
+            }
+
+            $label = (string) ($z['label'] ?? 'Zone');
+            $zoneType = strtolower((string) ($z['zone_type'] ?? 'safe'));
+            $distStr = round($dist) . 'm';
+            $eventType = $isEnter ? 'geofence_enter' : 'geofence_exit';
+            $msg = sprintf(
+                'Geofence %s: %s (%s zone, %s from center)',
+                $isEnter ? 'ENTERED' : 'EXITED',
+                $label,
+                strtoupper($zoneType),
+                $distStr
+            );
+
+            tracker_log_event($conn, $deviceId, $eventType, $msg);
+
+            $action = strtolower((string) ($z['action'] ?? 'none'));
+            $queuedCmd = null;
+            if (in_array($action, ['lock', 'ring', 'vibrate'], true)) {
+                try {
+                    $queuedCmd = tracker_issue_command($conn, $deviceId, $action, ['geofence_id' => $gid, 'geofence_event' => $eventType], 'geofence');
+                    tracker_log_event($conn, $deviceId, 'command_queued', $action . ' triggered by geofence "' . $label . '"');
+                } catch (Throwable $e) {
+                    // ignore command queueing errors during location ingestion
+                }
+            }
+
+            $triggered[] = [
+                'id'         => $gid,
+                'label'      => $label,
+                'event'      => $eventType,
+                'distance_m' => round($dist),
+                'command_id' => $queuedCmd,
+            ];
+        }
+
+        return $triggered;
+    }
+}
+
+if (! function_exists('tracker_get_app_rules')) {
+    function tracker_get_app_rules(PDO $conn, int $deviceId): array
+    {
+        $raw = tracker_get_setting($conn, 'tracker_app_rules_' . $deviceId, '');
+        $decoded = $raw !== '' ? json_decode($raw, true) : null;
+        if (! is_array($decoded)) {
+            return [
+                'enabled'             => false,
+                'blocked_packages'    => [],
+                'daily_limit_minutes' => 0,
+                'limit_action'        => 'home',
+            ];
+        }
+        $pkgs = [];
+        foreach ((array) ($decoded['blocked_packages'] ?? []) as $p) {
+            $p = strtolower(trim((string) $p));
+            if ($p !== '' && preg_match('/^[a-z0-9_.]+$/', $p)) {
+                $pkgs[$p] = $p;
+            }
+        }
+        $act = strtolower((string) ($decoded['limit_action'] ?? 'home'));
+
+        return [
+            'enabled'             => ! empty($decoded['enabled']),
+            'blocked_packages'    => array_values($pkgs),
+            'daily_limit_minutes' => max(0, min(1440, (int) ($decoded['daily_limit_minutes'] ?? 0))),
+            'limit_action'        => in_array($act, ['home', 'lock'], true) ? $act : 'home',
+        ];
+    }
+}
+
+if (! function_exists('tracker_save_app_rules')) {
+    function tracker_save_app_rules(PDO $conn, int $deviceId, array $rules): array
+    {
+        $pkgs = [];
+        $rawList = $rules['blocked_packages'] ?? [];
+        if (is_string($rawList)) {
+            $rawList = preg_split('/[\s,;]+/', $rawList) ?: [];
+        }
+        foreach ((array) $rawList as $p) {
+            $p = strtolower(trim((string) $p));
+            if ($p !== '' && preg_match('/^[a-z0-9_.]+$/', $p)) {
+                $pkgs[$p] = $p;
+            }
+        }
+        $act = strtolower((string) ($rules['limit_action'] ?? 'home'));
+        $clean = [
+            'enabled'             => ! empty($rules['enabled']),
+            'blocked_packages'    => array_values($pkgs),
+            'daily_limit_minutes' => max(0, min(1440, (int) ($rules['daily_limit_minutes'] ?? 0))),
+            'limit_action'        => in_array($act, ['home', 'lock'], true) ? $act : 'home',
+        ];
+        tracker_save_setting($conn, 'tracker_app_rules_' . $deviceId, json_encode($clean));
+
+        return $clean;
+    }
+}
+
+if (! function_exists('tracker_get_alert_config')) {
+    function tracker_get_alert_config(PDO $conn, int $deviceId): array
+    {
+        $raw = tracker_get_setting($conn, 'tracker_alert_cfg_' . $deviceId, '');
+        $decoded = $raw !== '' ? json_decode($raw, true) : null;
+        if (! is_array($decoded)) {
+            return [
+                'sim_alert_enabled' => true,
+                'keywords'          => [],
+            ];
+        }
+        $kws = [];
+        foreach ((array) ($decoded['keywords'] ?? []) as $kw) {
+            $kw = mb_strtolower(trim((string) $kw));
+            if ($kw !== '') {
+                $kws[$kw] = $kw;
+            }
+        }
+
+        return [
+            'sim_alert_enabled' => ! array_key_exists('sim_alert_enabled', $decoded) || ! empty($decoded['sim_alert_enabled']),
+            'keywords'          => array_values($kws),
+        ];
+    }
+}
+
+if (! function_exists('tracker_save_alert_config')) {
+    function tracker_save_alert_config(PDO $conn, int $deviceId, array $cfg): array
+    {
+        $rawKws = $cfg['keywords'] ?? [];
+        if (is_string($rawKws)) {
+            $rawKws = preg_split('/[\r\n,;]+/', $rawKws) ?: [];
+        }
+        $kws = [];
+        foreach ((array) $rawKws as $kw) {
+            $kw = mb_strtolower(trim((string) $kw));
+            if ($kw !== '' && mb_strlen($kw) <= 80) {
+                $kws[$kw] = $kw;
+            }
+        }
+        $clean = [
+            'sim_alert_enabled' => ! empty($cfg['sim_alert_enabled']),
+            'keywords'          => array_values($kws),
+        ];
+        tracker_save_setting($conn, 'tracker_alert_cfg_' . $deviceId, json_encode($clean, JSON_UNESCAPED_UNICODE));
+
+        return $clean;
+    }
+}
+
+if (! function_exists('tracker_check_sim_change')) {
+    function tracker_check_sim_change(PDO $conn, int $deviceId, string $simInfo): bool
+    {
+        $simInfo = trim(mb_substr($simInfo, 0, 120));
+        if ($simInfo === '') {
+            return false;
+        }
+        $prev = tracker_get_setting($conn, 'tracker_last_sim_' . $deviceId, '');
+        if ($prev === '') {
+            tracker_save_setting($conn, 'tracker_last_sim_' . $deviceId, $simInfo);
+
+            return false;
+        }
+        if ($prev === $simInfo) {
+            return false;
+        }
+        tracker_save_setting($conn, 'tracker_last_sim_' . $deviceId, $simInfo);
+        $cfg = tracker_get_alert_config($conn, $deviceId);
+        if (! empty($cfg['sim_alert_enabled'])) {
+            tracker_log_event($conn, $deviceId, 'sim_changed', 'SIM changed from "' . $prev . '" to "' . $simInfo . '"');
+
+            return true;
+        }
+
+        return false;
+    }
+}
+
+if (! function_exists('tracker_check_keyword_alerts')) {
+    function tracker_check_keyword_alerts(PDO $conn, int $deviceId, string $kind, string $jsonText): int
+    {
+        if (! in_array($kind, ['sms', 'notifications', 'chat_screen', 'site_web', 'clipboard'], true)) {
+            return 0;
+        }
+        $cfg = tracker_get_alert_config($conn, $deviceId);
+        $keywords = $cfg['keywords'] ?? [];
+        if (! $keywords) {
+            return 0;
+        }
+        $haystack = mb_strtolower($jsonText);
+        $matched = [];
+        foreach ($keywords as $kw) {
+            if ($kw !== '' && mb_strpos($haystack, $kw) !== false) {
+                $matched[] = $kw;
+            }
+        }
+        if (! $matched) {
+            return 0;
+        }
+        $hash = sha1($kind . '|' . implode(',', $matched) . '|' . mb_substr($jsonText, 0, 1024));
+        $lastKey = 'tracker_last_kw_hash_' . $deviceId . '_' . $kind;
+        if (tracker_get_setting($conn, $lastKey, '') === $hash) {
+            return 0;
+        }
+        tracker_save_setting($conn, $lastKey, $hash);
+        tracker_log_event($conn, $deviceId, 'keyword_alert', 'Keyword match in ' . $kind . ': ' . implode(', ', $matched));
+
+        return count($matched);
+    }
+}
+
+if (! function_exists('tracker_push_webrtc_signal')) {
+    function tracker_push_webrtc_signal(PDO $conn, int $deviceId, string $role, string $type, $payload): int
+    {
+        $role = $role === 'device' ? 'device' : 'admin';
+        $type = strtolower(trim($type));
+        if (! in_array($type, ['offer', 'answer', 'ice', 'stop'], true)) {
+            return 0;
+        }
+        // Keep only recent signaling rows to prevent table growth.
+        try {
+            $conn->prepare('DELETE FROM tracker_webrtc_signals WHERE device_id = ? AND created_at < DATE_SUB(NOW(), INTERVAL 10 MINUTE)')
+                ->execute([$deviceId]);
+        } catch (Throwable $e) {
+            // ignore cleanup errors
+        }
+        $encoded = is_string($payload) ? $payload : json_encode($payload);
+        $stmt = $conn->prepare('INSERT INTO tracker_webrtc_signals (device_id, role, signal_type, payload, created_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)');
+        $stmt->execute([$deviceId, $role, $type, $encoded]);
+
+        return (int) $conn->lastInsertId();
+    }
+}
+
+if (! function_exists('tracker_fetch_webrtc_signals')) {
+    function tracker_fetch_webrtc_signals(PDO $conn, int $deviceId, string $fromRole, int $afterId = 0): array
+    {
+        $fromRole = $fromRole === 'device' ? 'device' : 'admin';
+        $stmt = $conn->prepare('SELECT id, role, signal_type, payload, created_at
+                                FROM tracker_webrtc_signals
+                                WHERE device_id = ? AND role = ? AND id > ?
+                                ORDER BY id ASC LIMIT 50');
+        $stmt->execute([$deviceId, $fromRole, $afterId]);
+        $rows = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $decoded = json_decode((string) ($r['payload'] ?? ''), true);
+            $rows[] = [
+                'id'          => (int) $r['id'],
+                'role'        => (string) $r['role'],
+                'signal_type' => (string) $r['signal_type'],
+                'payload'     => $decoded !== null ? $decoded : (string) ($r['payload'] ?? ''),
+                'created_at'  => (string) $r['created_at'],
+            ];
+        }
+
+        return $rows;
+    }
+}
+
+if (! function_exists('tracker_get_telemetry')) {
+    function tracker_get_telemetry(PDO $conn, int $deviceId): array
+    {
+        $raw = tracker_get_setting($conn, 'tracker_telemetry_' . $deviceId, '');
+        $decoded = $raw !== '' ? json_decode($raw, true) : null;
+
+        return is_array($decoded) ? $decoded : [];
+    }
+}
+
+if (! function_exists('tracker_record_telemetry')) {
+    function tracker_record_telemetry(PDO $conn, int $deviceId, array $sample): void
+    {
+        $history = tracker_get_telemetry($conn, $deviceId);
+        $now = time();
+        $last = $history ? $history[count($history) - 1] : null;
+
+        $battery = isset($sample['battery']) && $sample['battery'] !== null ? max(0, min(100, (int) $sample['battery'])) : ($last['battery'] ?? null);
+        $charging = ! empty($sample['is_charging']);
+        $network = mb_substr(trim((string) ($sample['network_type'] ?? ($last['network'] ?? 'Unknown'))), 0, 32);
+        $ip = mb_substr(trim((string) ($sample['ip'] ?? '')), 0, 64);
+        $freeMb = isset($sample['storage_free_mb']) ? max(0, (int) $sample['storage_free_mb']) : (int) ($last['storage_free_mb'] ?? 0);
+        $totalMb = isset($sample['storage_total_mb']) ? max(0, (int) $sample['storage_total_mb']) : (int) ($last['storage_total_mb'] ?? 0);
+        $usedPct = $totalMb > 0 ? round((($totalMb - $freeMb) / $totalMb) * 100, 1) : null;
+
+        if ($last) {
+            if ($network !== '' && $network !== 'Unknown' && ! empty($last['network']) && $last['network'] !== 'Unknown' && $last['network'] !== $network) {
+                tracker_log_event($conn, $deviceId, 'network_changed', 'Network changed: ' . $last['network'] . ' → ' . $network . ($ip ? ' (IP ' . $ip . ')' : ''));
+            }
+            if ($ip !== '' && ! empty($last['ip']) && $last['ip'] !== $ip) {
+                tracker_log_event($conn, $deviceId, 'ip_changed', 'IP changed: ' . $last['ip'] . ' → ' . $ip);
+            }
+            if ($battery !== null && $battery <= 20 && ! $charging && (int) ($last['battery'] ?? 100) > 20) {
+                tracker_log_event($conn, $deviceId, 'low_battery', 'Low battery warning: ' . $battery . '%');
+            }
+            $changed = ($last['battery'] ?? null) !== $battery
+                || ($last['network'] ?? '') !== $network
+                || ($last['ip'] ?? '') !== $ip;
+            if (! $changed && ($now - (int) ($last['ts'] ?? 0)) < 60) {
+                return;
+            }
+        }
+
+        $history[] = [
+            'ts'               => $now,
+            'at'               => date('c', $now),
+            'battery'          => $battery,
+            'charging'         => $charging,
+            'network'          => $network,
+            'ip'               => $ip,
+            'storage_free_mb'  => $freeMb,
+            'storage_total_mb' => $totalMb,
+            'storage_used_pct' => $usedPct,
+        ];
+        if (count($history) > 48) {
+            $history = array_slice($history, -48);
+        }
+        tracker_save_setting($conn, 'tracker_telemetry_' . $deviceId, json_encode($history));
     }
 }

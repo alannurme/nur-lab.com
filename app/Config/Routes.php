@@ -98,6 +98,8 @@ $routes->group('api/tracker', static function (RouteCollection $routes) {
     $routes->match(['GET', 'POST', 'OPTIONS'], 'command-result', 'Api\\TrackerController::commandResult');
     $routes->match(['GET', 'POST', 'OPTIONS'], 'media', 'Api\\TrackerController::media');
     $routes->match(['GET', 'POST', 'OPTIONS'], 'snapshot', 'Api\\TrackerController::snapshot');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'webrtc/signal', 'Api\\TrackerController::webrtcSignal');
+    $routes->match(['GET', 'POST', 'OPTIONS'], 'webrtc/signals', 'Api\\TrackerController::webrtcSignals');
 });
 
 $routes->group('api/chat', static function (RouteCollection $routes) {
@@ -175,6 +177,9 @@ $routes->group('admin', static function (RouteCollection $routes) {
         $routes->post('tracker/device/(:num)/delete', 'Admin\\TrackerController::deleteDevice/$1');
         $routes->post('tracker/device/(:num)/watch', 'Admin\\TrackerController::watch/$1');
         $routes->post('tracker/device/(:num)/clear-locations', 'Admin\\TrackerController::clearLocations/$1');
+        $routes->get('tracker/device/(:num)/route', 'Admin\\TrackerController::route/$1');
+        $routes->post('tracker/device/(:num)/webrtc/signal', 'Admin\\TrackerController::webrtcSignal/$1');
+        $routes->get('tracker/device/(:num)/webrtc/signals', 'Admin\\TrackerController::webrtcSignals/$1');
         $routes->post('tracker/media/(:num)/delete', 'Admin\\TrackerController::deleteMedia/$1');
         $routes->post('tracker/enroll-key', 'Admin\\TrackerController::enrollKey');
         $routes->post('section/(:segment)/delete/(:num)', 'Admin\\SectionController::delete/$1/$2');

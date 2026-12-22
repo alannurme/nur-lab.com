@@ -14,7 +14,7 @@ $adminInitial = strtoupper(mb_substr($adminName, 0, 1));
 
 $railActive = [
     'dashboard'    => $current_page === 'dashboard.php',
-    'users'        => in_array($current_page, ['users.php', 'admins.php', 'admin_roles.php'], true),
+    'users'        => $current_page === 'users.php',
     'administration' => in_array($current_page, ['administration.php', 'role_manager.php', 'permission_manager.php'], true),
     'file_manager' => $current_page === 'file_manager.php',
     'services'     => in_array($current_page, ['services.php', 'service_categories.php'], true),
