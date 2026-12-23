@@ -334,6 +334,30 @@ class Pages extends BaseController
         ]), 'sms-subscription.css', $seo);
     }
 
+    public function mosqueManagement(): string
+    {
+        require_once APPPATH . 'Libraries/legacy/mosque_manager.php';
+        $packages = [];
+        $apkInfo  = mosque_apk_info();
+        try {
+            $conn = mosque_pdo();
+            mosque_ensure_tables($conn);
+            $packages = mosque_active_packages($conn);
+        } catch (\Throwable $e) {
+            log_message('error', 'Mosque management packages load failed: ' . $e->getMessage());
+        }
+
+        $seo = [
+            'description' => 'Download the Mosque Management Android app (APK) and view subscription packages.',
+            'canonical'   => site_url('mosque-management'),
+        ];
+
+        return $this->render('mosque-management', 'Mosque Management', view('pages/mosque_management', [
+            'packages' => $packages,
+            'apkInfo'  => $apkInfo,
+        ]), 'sms-subscription.css', $seo);
+    }
+
     public function resource(string $slugOrId)
     {
         helper('resource');

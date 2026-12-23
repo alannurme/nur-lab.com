@@ -9,6 +9,7 @@
 require_once __DIR__ . '/currency.php';
 require_once __DIR__ . '/tracker.php';
 require_once __DIR__ . '/sms_manager.php';
+require_once __DIR__ . '/mosque_manager.php';
 
 if (! defined('LEGACY_BASE')) {
     define('LEGACY_BASE', __DIR__);

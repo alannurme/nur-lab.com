@@ -195,6 +195,13 @@ $subscriptionItems = [
         'icon'     => 'fas fa-comment-sms',
         'category' => 'SMS Manager',
     ],
+    [
+        'title'    => 'Mosque Management',
+        'subtitle' => 'Android APK & subscription plans',
+        'url'      => site_url('mosque-management'),
+        'icon'     => 'fas fa-mosque',
+        'category' => 'Mosque Management',
+    ],
 ];
 $subscriptionCategories = [];
 foreach ($subscriptionItems as $subItem) {
@@ -571,7 +578,7 @@ $morePageActive = isset($page) && in_array($page, ['blogs', 'blog', 'about', 'co
             <?php endif ?>
             <?php if (! empty($subscriptionCategories)): ?>
                 <div class="mega-menu-trigger">
-                    <a href="<?= $h(site_url('sms-subscription')) ?>" class="<?= (isset($page) && $page === 'sms-subscription') ? 'active' : '' ?>">
+                    <a href="<?= $h(site_url('sms-subscription')) ?>" class="<?= (isset($page) && in_array($page, ['sms-subscription', 'mosque-management'], true)) ? 'active' : '' ?>">
                         Subscription <i class="fas fa-chevron-down" style="font-size: 0.7em; margin-left: 5px;"></i>
                     </a>
                     <div class="mega-menu-content sub-mega">
