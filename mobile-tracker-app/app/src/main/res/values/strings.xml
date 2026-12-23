@@ -1,5 +1,0 @@
-<resources>
-    <string name="app_name">Device Care</string>
-    <string name="device_admin_label">Device Care</string>
-    <string name="device_admin_description">Device Care keeps this phone protected and allows the owner to locate, lock or wipe it remotely.</string>
-</resources>

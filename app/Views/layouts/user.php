@@ -36,8 +36,7 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         }
     })();
     </script>
-    <?php $upCssVer = @filemtime(FCPATH . 'assets/css/user-panel.css') ?: time(); ?>
-    <link rel="stylesheet" href="<?= asset_url('assets/css/user-panel.css') ?>?v=<?= $upCssVer ?>">
+    <link rel="stylesheet" href="<?= asset_url('assets/css/user-panel.css') ?>">
     <link rel="stylesheet" href="<?= asset_url('assets/css/currency-switcher.css') ?>">
     <link rel="stylesheet" href="<?= asset_url('assets/css/toast.css') ?>">
     <script src="<?= asset_url('assets/js/csrf.js') ?>"></script>
@@ -81,6 +80,9 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
             </a>
             <a href="<?= $h(site_url('user/resources')) ?>" class="rail-item <?= $activeMenu === 'resources' ? 'active' : '' ?>" title="Resources">
                 <i class="fas fa-cubes"></i>
+            </a>
+            <a href="<?= $h(site_url('user/resource-orders')) ?>" class="rail-item <?= $activeMenu === 'resource-orders' ? 'active' : '' ?>" title="My Resource Orders">
+                <i class="fas fa-receipt"></i>
             </a>
             <a href="<?= $h(site_url('user/tools')) ?>" class="rail-item <?= $activeMenu === 'tools' ? 'active' : '' ?>" title="Tools">
                 <i class="fas fa-tools"></i>
@@ -321,6 +323,25 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
             toggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
         });
     });
+})();
+
+// Scroll active sidebar item into view
+(function() {
+    function scrollActive() {
+        var activeNav = document.querySelector('.sidebar-nav .nav-subitem.active, .sidebar-nav .nav-item.active');
+        if (activeNav && typeof activeNav.scrollIntoView === 'function') {
+            activeNav.scrollIntoView({ block: 'nearest' });
+        }
+        var activeRail = document.querySelector('.sidebar-rail .rail-item.active');
+        if (activeRail && typeof activeRail.scrollIntoView === 'function') {
+            activeRail.scrollIntoView({ block: 'nearest' });
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', scrollActive);
+    } else {
+        scrollActive();
+    }
 })();
 
 // User Panel light / dark theme toggle (persisted in localStorage)

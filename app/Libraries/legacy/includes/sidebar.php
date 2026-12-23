@@ -2,8 +2,49 @@
 // admin/includes/sidebar.php — two-panel dark sidebar design
 require_once dirname(__DIR__) . '/chat_system.php';
 $reqPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '';
-$current_page = basename($reqPath);
-if ($current_page === '' || $current_page === 'admin' || $current_page === 'dashboard' || $current_page === 'index.php') { $current_page = 'dashboard.php'; }
+$reqBase = basename(rtrim($reqPath, '/'));
+$hasPresetPage = isset($current_page) && is_string($current_page) && trim($current_page) !== '';
+if (! $hasPresetPage) {
+    $current_page = $reqBase;
+}
+$current_page = strtolower(trim((string) $current_page));
+
+// Normalize extension-less clean URLs (e.g. /admin/pages/services -> services.php)
+if ($current_page === '' || $current_page === 'admin' || $current_page === 'dashboard' || $current_page === 'dashboard.php' || $current_page === 'index.php' || $current_page === 'index') {
+    $current_page = 'dashboard.php';
+} elseif (str_contains($reqPath, '/admin/tracker/')) {
+    $current_page = 'mobile_tracker.php';
+} elseif (! in_array($current_page, ['profile', 'orders', 'resources'], true) && ! str_ends_with($current_page, '.php')) {
+    $current_page .= '.php';
+}
+
+// Respect $currentSection passed from CI4 controllers (e.g. SectionController, OrderController, ProfileController)
+if (! empty($currentSection) && is_string($currentSection)) {
+    $sectionPageMap = [
+        'users'              => 'users.php',
+        'services'           => 'services.php',
+        'service_categories' => 'service_categories.php',
+        'tools'              => 'tools.php',
+        'tool_categories'    => 'tool_categories.php',
+        'menus'              => 'appearance.php',
+        'hero_slides'        => 'hero_settings.php',
+        'seo_configs'        => 'seo_settings.php',
+        'team_members'       => 'team.php',
+        'testimonials'       => 'testimonials.php',
+        'service_orders'     => 'orders.php',
+        'dynamic_pages'      => 'page_manager.php',
+        'blogs'              => 'blogs.php',
+        'configured_drives'  => 'manage_drive.php',
+        'settings'           => 'settings.php',
+        'login_logs'         => 'login_logs.php',
+        'profile'            => 'profile',
+    ];
+    if (isset($sectionPageMap[$currentSection])) {
+        $current_page = $sectionPageMap[$currentSection];
+    }
+}
+
+$actionParam = strtolower(trim((string) ($_GET['action'] ?? '')));
 
 $adminName = trim((string)($_SESSION['full_name'] ?? ''));
 if ($adminName === '') { $adminName = trim((string)($_SESSION['username'] ?? 'Admin')); }
@@ -13,29 +54,29 @@ if ($adminEmail === '') { $adminEmail = strtolower($adminName) . '@nur-lab.com';
 $adminInitial = strtoupper(mb_substr($adminName, 0, 1));
 
 $railActive = [
-    'dashboard'    => $current_page === 'dashboard.php',
-    'users'        => $current_page === 'users.php',
+    'dashboard'      => $current_page === 'dashboard.php',
+    'users'          => $current_page === 'users.php',
     'administration' => in_array($current_page, ['administration.php', 'role_manager.php', 'permission_manager.php'], true),
-    'file_manager' => $current_page === 'file_manager.php',
-    'services'     => in_array($current_page, ['services.php', 'service_categories.php'], true),
-    'tools'        => in_array($current_page, ['tools.php', 'tool_categories.php'], true),
-    'saas_service' => $current_page === 'saas-service.php',
-    'appearance'   => in_array($current_page, ['appearance.php', 'hero_settings.php', 'top_bar.php', 'theme_settings.php'], true),
-    'team'         => $current_page === 'team.php',
-    'testimonials' => $current_page === 'testimonials.php',
-    'orders'       => $current_page === 'orders.php' || str_contains($reqPath, '/admin/orders'),
-    'blogs'        => in_array($current_page, ['blogs.php', 'blog_categories.php'], true),
-    'drive'        => in_array($current_page, ['manage_drive.php', 'add_drive.php', 'list_drive.php', 'shared_links.php'], true),
-    'visitors'     => in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true),
+    'file_manager'   => $current_page === 'file_manager.php',
+    'services'       => in_array($current_page, ['services.php', 'service_categories.php'], true),
+    'tools'          => in_array($current_page, ['tools.php', 'tool_categories.php'], true),
+    'saas_service'   => $current_page === 'saas-service.php',
+    'appearance'     => in_array($current_page, ['appearance.php', 'hero_settings.php', 'top_bar.php', 'theme_settings.php'], true),
+    'team'           => $current_page === 'team.php',
+    'testimonials'   => $current_page === 'testimonials.php',
+    'orders'         => $current_page === 'orders.php' || $current_page === 'orders' || str_contains($reqPath, '/admin/orders'),
+    'blogs'          => in_array($current_page, ['blogs.php', 'blog_categories.php'], true),
+    'drive'          => in_array($current_page, ['manage_drive.php', 'add_drive.php', 'list_drive.php', 'edit_drive.php', 'shared_links.php'], true),
+    'visitors'       => in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true),
     'mobile_tracker' => $current_page === 'mobile_tracker.php',
-    'sms_manager'  => in_array($current_page, ['sms_manager.php', 'sms_packages.php', 'sms_gateways.php', 'sms_send.php', 'sms_logs.php', 'sms_clients.php', 'sms_api_docs.php'], true),
-    'chat_manager' => $current_page === 'chat_manager.php',
-    'passwords'    => in_array($current_page, ['password_manager.php', 'password_categories.php'], true),
-    'resources'    => str_contains($reqPath, '/admin/resources'),
-    'meetings'     => $current_page === 'meetings.php',
-    'ads_manager'  => $current_page === 'ads_manager.php',
-    'page_manager' => $current_page === 'page_manager.php',
-    'settings'     => in_array($current_page, ['settings.php', 'email_settings.php', 'automation.php', 'payment_gateway.php', 'currency_settings.php', 'login_logs.php', 'seo_settings.php', 'google_setup.php', 'google_analytics.php', 'google_meet.php', 'robots_txt.php', 'sitemap_settings.php'], true),
+    'sms_manager'    => in_array($current_page, ['sms_manager.php', 'sms_packages.php', 'sms_gateways.php', 'sms_send.php', 'sms_logs.php', 'sms_clients.php', 'sms_api_docs.php'], true),
+    'chat_manager'   => $current_page === 'chat_manager.php',
+    'passwords'      => in_array($current_page, ['password_manager.php', 'password_categories.php'], true),
+    'resources'      => ($currentSection ?? '') === 'resources' || str_contains($reqPath, '/admin/resources'),
+    'meetings'       => $current_page === 'meetings.php',
+    'ads_manager'    => $current_page === 'ads_manager.php',
+    'page_manager'   => $current_page === 'page_manager.php',
+    'settings'       => in_array($current_page, ['settings.php', 'email_settings.php', 'automation.php', 'payment_gateway.php', 'currency_settings.php', 'login_logs.php', 'seo_settings.php', 'google_setup.php', 'google_analytics.php', 'google_meet.php', 'robots_txt.php', 'sitemap_settings.php'], true),
 ];
 $logoSetting = getSetting('site_logo');
 $logoIconPath = 'assets/images/logo-icon.png';
@@ -269,8 +310,8 @@ $logoIconPath = 'assets/images/logo-icon.png';
                         <i class="fas fa-chevron-down dropdown-arrow"></i>
                     </div>
                     <div class="dropdown-content" <?php echo $current_page == 'users.php' ? 'style="display: block;"' : ''; ?>>
-                        <a href="<?php echo ADMIN_URL; ?>/pages/users.php" class="<?php echo $current_page == 'users.php' && !isset($_GET['action']) ? 'active-sub' : ''; ?>">Users List</a>
-                        <a href="<?php echo ADMIN_URL; ?>/pages/users.php?action=add" class="<?php echo $current_page == 'users.php' && isset($_GET['action']) && $_GET['action'] == 'add' ? 'active-sub' : ''; ?>">Add User</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/users.php" class="<?php echo $current_page == 'users.php' && $actionParam !== 'add' ? 'active-sub' : ''; ?>">Users List</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/users.php?action=add" class="<?php echo $current_page == 'users.php' && $actionParam === 'add' ? 'active-sub' : ''; ?>">Add User</a>
                     </div>
                 </div>
 
@@ -280,7 +321,7 @@ $logoIconPath = 'assets/images/logo-icon.png';
                         <i class="fas fa-chevron-down dropdown-arrow"></i>
                     </div>
                     <div class="dropdown-content" <?php echo in_array($current_page, ['administration.php', 'role_manager.php', 'permission_manager.php']) ? 'style="display: block;"' : ''; ?>>
-                        <a href="<?php echo ADMIN_URL; ?>/pages/administration.php" class="<?php echo $current_page == 'administration.php' && !isset($_GET['action']) ? 'active-sub' : ''; ?>">Administration Users</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/administration.php" class="<?php echo $current_page == 'administration.php' ? 'active-sub' : ''; ?>">Administration Users</a>
                         <a href="<?php echo ADMIN_URL; ?>/pages/role_manager.php" class="<?php echo $current_page == 'role_manager.php' ? 'active-sub' : ''; ?>">Role Manager</a>
                         <a href="<?php echo ADMIN_URL; ?>/pages/permission_manager.php" class="<?php echo $current_page == 'permission_manager.php' ? 'active-sub' : ''; ?>">Permission Manager</a>
                     </div>
@@ -296,7 +337,7 @@ $logoIconPath = 'assets/images/logo-icon.png';
                         <i class="fas fa-chevron-down dropdown-arrow"></i>
                     </div>
                     <div class="dropdown-content" <?php echo in_array($current_page, ['blogs.php', 'blog_categories.php']) ? 'style="display: block;"' : ''; ?>>
-                        <a href="<?php echo ADMIN_URL; ?>/pages/blogs.php" class="<?php echo $current_page == 'blogs.php' && !isset($_GET['action']) ? 'active-sub' : ''; ?>">All Posts</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/blogs.php" class="<?php echo $current_page == 'blogs.php' ? 'active-sub' : ''; ?>">All Posts</a>
                         <a href="<?php echo ADMIN_URL; ?>/pages/blog_categories.php" class="<?php echo $current_page == 'blog_categories.php' ? 'active-sub' : ''; ?>">Blog Categories</a>
                     </div>
                 </div>
@@ -371,7 +412,7 @@ $logoIconPath = 'assets/images/logo-icon.png';
                 </div>
 
                 <div class="nav-group">
-                    <a href="<?php echo ADMIN_URL; ?>/orders" class="nav-item <?php echo ($current_page == 'orders.php' || str_contains($reqPath, '/admin/orders')) ? 'active' : ''; ?>">
+                    <a href="<?php echo ADMIN_URL; ?>/orders" class="nav-item <?php echo $railActive['orders'] ? 'active' : ''; ?>">
                         <i class="fas fa-shopping-cart"></i><span>Service Orders</span>
                     </a>
                 </div>
@@ -382,7 +423,7 @@ $logoIconPath = 'assets/images/logo-icon.png';
                         <i class="fas fa-chevron-down dropdown-arrow"></i>
                     </div>
                     <div class="dropdown-content" <?php echo $railActive['resources'] ? 'style="display: block;"' : ''; ?>>
-                        <a href="<?php echo ADMIN_URL; ?>/resources" class="<?php echo str_contains($reqPath, '/admin/resources') && ! str_contains($reqPath, '/licenses') && ! str_contains($reqPath, '/orders') && ! str_contains($reqPath, '/api-docs') && ! str_contains($reqPath, '/create') && ! str_contains($reqPath, '/edit') ? 'active-sub' : ''; ?>">All Resources</a>
+                        <a href="<?php echo ADMIN_URL; ?>/resources" class="<?php echo str_contains($reqPath, '/admin/resources') && ! str_contains($reqPath, '/licenses') && ! str_contains($reqPath, '/orders') && ! str_contains($reqPath, '/api-docs') && ! str_contains($reqPath, '/create') && ! str_contains($reqPath, '/edit') && ! str_contains($reqPath, '/categories') ? 'active-sub' : ''; ?>">All Resources</a>
                         <a href="<?php echo ADMIN_URL; ?>/resources/create" class="<?php echo str_contains($reqPath, '/admin/resources/create') ? 'active-sub' : ''; ?>">Add Resource</a>
                         <a href="<?php echo ADMIN_URL; ?>/resources/orders" class="<?php echo str_contains($reqPath, '/admin/resources/orders') ? 'active-sub' : ''; ?>">Resource Orders</a>
                         <a href="<?php echo ADMIN_URL; ?>/resources/licenses" class="<?php echo str_contains($reqPath, '/admin/resources/licenses') ? 'active-sub' : ''; ?>">Licenses</a>
@@ -405,14 +446,14 @@ $logoIconPath = 'assets/images/logo-icon.png';
                 </div>
 
                 <div class="nav-group">
-                    <div class="nav-item has-dropdown <?php echo in_array($current_page, ['manage_drive.php', 'add_drive.php', 'list_drive.php', 'shared_links.php']) ? 'active' : ''; ?>">
+                    <div class="nav-item has-dropdown <?php echo $railActive['drive'] ? 'active' : ''; ?>">
                         <i class="fas fa-hard-drive"></i><span>Drive</span>
                         <i class="fas fa-chevron-down dropdown-arrow"></i>
                     </div>
-                    <div class="dropdown-content" <?php echo in_array($current_page, ['manage_drive.php', 'add_drive.php', 'list_drive.php', 'shared_links.php']) ? 'style="display: block;"' : ''; ?>>
+                    <div class="dropdown-content" <?php echo $railActive['drive'] ? 'style="display: block;"' : ''; ?>>
                         <a href="<?php echo ADMIN_URL; ?>/pages/manage_drive.php" class="<?php echo $current_page == 'manage_drive.php' ? 'active-sub' : ''; ?>">Manage Drive</a>
                         <a href="<?php echo ADMIN_URL; ?>/pages/add_drive.php" class="<?php echo $current_page == 'add_drive.php' ? 'active-sub' : ''; ?>">Add Drive</a>
-                        <a href="<?php echo ADMIN_URL; ?>/pages/list_drive.php" class="<?php echo $current_page == 'list_drive.php' ? 'active-sub' : ''; ?>">List Drive</a>
+                        <a href="<?php echo ADMIN_URL; ?>/pages/list_drive.php" class="<?php echo in_array($current_page, ['list_drive.php', 'edit_drive.php'], true) ? 'active-sub' : ''; ?>">List Drive</a>
                         <a href="<?php echo ADMIN_URL; ?>/pages/shared_links.php" class="<?php echo $current_page == 'shared_links.php' ? 'active-sub' : ''; ?>">Shared Links</a>
                     </div>
                 </div>
@@ -502,6 +543,31 @@ $logoIconPath = 'assets/images/logo-icon.png';
         </div>
     </div>
 </aside>
+
+<script>
+// Rotate active dropdown arrow & scroll active menu item into view
+(function() {
+    function syncActiveSidebar() {
+        document.querySelectorAll('.sidebar-nav .nav-item.has-dropdown.active').forEach(function(item) {
+            var arrow = item.querySelector('.dropdown-arrow');
+            if (arrow) arrow.style.transform = 'rotate(180deg)';
+        });
+        var activeNav = document.querySelector('.sidebar-nav .dropdown-content a.active-sub, .sidebar-nav .nav-item.active');
+        if (activeNav && typeof activeNav.scrollIntoView === 'function') {
+            activeNav.scrollIntoView({ block: 'nearest' });
+        }
+        var activeRail = document.querySelector('.sidebar-rail .rail-item.active');
+        if (activeRail && typeof activeRail.scrollIntoView === 'function') {
+            activeRail.scrollIntoView({ block: 'nearest' });
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', syncActiveSidebar);
+    } else {
+        syncActiveSidebar();
+    }
+})();
+</script>
 
 <script>
 document.querySelectorAll('.has-dropdown').forEach(item => {
