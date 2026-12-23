@@ -70,7 +70,6 @@ $railActive = [
     'visitors'       => in_array($current_page, ['visitor_ips.php', 'visitor_pages.php', 'visitor_countries.php', 'visitor_details.php', 'visitor_report.php', 'ip_ban.php'], true),
     'mobile_tracker' => $current_page === 'mobile_tracker.php',
     'sms_manager'    => in_array($current_page, ['sms_manager.php', 'sms_packages.php', 'sms_gateways.php', 'sms_send.php', 'sms_logs.php', 'sms_clients.php', 'sms_api_docs.php'], true),
-    'mosque_manager' => in_array($current_page, ['mosque_dashboard.php', 'mosque_list.php', 'mosque_packages.php', 'mosque_roles.php'], true),
     'chat_manager'   => $current_page === 'chat_manager.php',
     'passwords'      => in_array($current_page, ['password_manager.php', 'password_categories.php'], true),
     'resources'      => ($currentSection ?? '') === 'resources' || str_contains($reqPath, '/admin/resources'),
@@ -136,9 +135,6 @@ $logoIconPath = 'assets/images/logo-icon.png';
             </a>
             <a href="<?php echo ADMIN_URL; ?>/pages/sms_manager.php" class="rail-item <?php echo $railActive['sms_manager'] ? 'active' : ''; ?>" title="SMS Manager">
                 <i class="fas fa-comment-sms"></i>
-            </a>
-            <a href="<?php echo ADMIN_URL; ?>/pages/mosque_dashboard.php" class="rail-item <?php echo $railActive['mosque_manager'] ? 'active' : ''; ?>" title="Mosque Management">
-                <i class="fas fa-mosque"></i>
             </a>
             <a href="<?php echo ADMIN_URL; ?>/pages/chat_manager.php" class="rail-item <?php echo $railActive['chat_manager'] ? 'active' : ''; ?>" title="Chat Manager">
                 <i class="fas fa-comments"></i>
@@ -301,19 +297,6 @@ $logoIconPath = 'assets/images/logo-icon.png';
                         <a href="<?php echo ADMIN_URL; ?>/pages/sms_logs.php" class="<?php echo $current_page == 'sms_logs.php' ? 'active-sub' : ''; ?>">SMS Logs</a>
                         <a href="<?php echo ADMIN_URL; ?>/pages/sms_clients.php" class="<?php echo $current_page == 'sms_clients.php' ? 'active-sub' : ''; ?>">API Clients</a>
                         <a href="<?php echo ADMIN_URL; ?>/pages/sms_api_docs.php" class="<?php echo $current_page == 'sms_api_docs.php' ? 'active-sub' : ''; ?>">API Docs</a>
-                    </div>
-                </div>
-
-                <div class="nav-group">
-                    <div class="nav-item has-dropdown <?php echo $railActive['mosque_manager'] ? 'active' : ''; ?>">
-                        <i class="fas fa-mosque"></i><span>Mosque Management</span>
-                        <i class="fas fa-chevron-down dropdown-arrow"></i>
-                    </div>
-                    <div class="dropdown-content" <?php echo $railActive['mosque_manager'] ? 'style="display: block;"' : ''; ?>>
-                        <a href="<?php echo ADMIN_URL; ?>/pages/mosque_dashboard.php" class="<?php echo $current_page == 'mosque_dashboard.php' ? 'active-sub' : ''; ?>">Dashboard</a>
-                        <a href="<?php echo ADMIN_URL; ?>/pages/mosque_list.php" class="<?php echo $current_page == 'mosque_list.php' ? 'active-sub' : ''; ?>">Mosque List</a>
-                        <a href="<?php echo ADMIN_URL; ?>/pages/mosque_packages.php" class="<?php echo $current_page == 'mosque_packages.php' ? 'active-sub' : ''; ?>">Package</a>
-                        <a href="<?php echo ADMIN_URL; ?>/pages/mosque_roles.php" class="<?php echo $current_page == 'mosque_roles.php' ? 'active-sub' : ''; ?>">Roles &amp; Permissions</a>
                     </div>
                 </div>
             </div>

@@ -14,7 +14,6 @@ $routes->get('saas-service.php', 'Pages::saasService');
 $routes->get('resources', 'Pages::resources');
 $routes->get('sms-subscription', 'Pages::smsSubscription');
 $routes->get('sms-subscription.php', 'Pages::smsSubscription');
-$routes->get('mosque-management', 'Pages::mosqueManagement');
 $routes->match(['GET', 'POST'], 'resource/(:segment)', 'Pages::resource/$1');
 
 $routes->group('pages', static function (RouteCollection $routes) {
@@ -130,14 +129,6 @@ $routes->group('api/sms', static function (RouteCollection $routes) {
     $routes->match(['GET', 'POST', 'OPTIONS'], 'logs', 'Api\\SmsController::logs');
 });
 
-$routes->group('api/mosque', static function (RouteCollection $routes) {
-    $routes->match(['GET', 'POST', 'OPTIONS'], 'packages', 'Api\\MosqueController::packages');
-    $routes->match(['POST', 'OPTIONS'], 'register', 'Api\\MosqueController::register');
-    $routes->match(['GET', 'POST', 'OPTIONS'], 'status', 'Api\\MosqueController::status');
-    $routes->match(['POST', 'OPTIONS'], 'subscribe', 'Api\\MosqueController::subscribe');
-    $routes->match(['GET', 'POST', 'OPTIONS'], 'orders', 'Api\\MosqueController::orders');
-});
-
 $routes->group('admin', static function (RouteCollection $routes) {
     $routes->get('login', 'Admin\\AuthController::login');
     $routes->post('login', 'Admin\\AuthController::attempt');
@@ -224,7 +215,6 @@ $routes->group('user', static function (RouteCollection $routes) {
         $routes->get('tool/(:segment)', 'User\\DashboardController::tool/$1');
         $routes->get('saas-service', 'User\\DashboardController::saasService');
         $routes->get('subscriptions', 'User\\DashboardController::subscriptions');
-        $routes->get('subscriptions/mosque', 'User\\DashboardController::mosque');
         $routes->get('sms', 'User\\DashboardController::sms');
         $routes->post('sms/checkout/(:num)', 'User\\DashboardController::smsCheckout/$1');
         $routes->get('sms/api-docs', 'User\\DashboardController::smsApiDocs');

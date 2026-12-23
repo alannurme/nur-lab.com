@@ -83,7 +83,6 @@ class Filters extends BaseFilters
                     'api/license/*',
                     'api/tracker/*',
                     'api/sms/*',
-                    'api/mosque/*',
                     'pages/payment_webhook',
                     'pages/payment_webhook.php',
                     'payment_webhook',

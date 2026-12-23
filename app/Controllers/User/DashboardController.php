@@ -1127,19 +1127,6 @@ class DashboardController extends BaseController
             log_message('error', 'User subscriptions hub SMS load failed: ' . $e->getMessage());
         }
 
-        $mosquePackageCount = 0;
-        $mosqueApkReady     = false;
-        try {
-            require_once APPPATH . 'Libraries/legacy/mosque_manager.php';
-            $mConn = mosque_pdo();
-            mosque_ensure_tables($mConn);
-            $mosquePackageCount = (int) $mConn->query("SELECT COUNT(*) FROM mosque_packages WHERE status = 'active'")->fetchColumn();
-            $mosqueApkInfo      = mosque_apk_info();
-            $mosqueApkReady     = ! empty($mosqueApkInfo['available']);
-        } catch (\Throwable $e) {
-            log_message('error', 'User subscriptions hub Mosque load failed: ' . $e->getMessage());
-        }
-
         $items = [
             [
                 'key'         => 'sms',
@@ -1156,21 +1143,6 @@ class DashboardController extends BaseController
                     ? number_format($smsCredits) . ' SMS credits available'
                     : ($smsPackageCount > 0 ? $smsPackageCount . ' active packages' : 'Click to view plans'),
             ],
-            [
-                'key'         => 'mosque',
-                'title'       => 'Mosque Management',
-                'description' => 'View Mosque Management subscription packages and download the Android APK.',
-                'icon'        => 'fas fa-mosque',
-                'accent'      => '#3b82f6',
-                'url'         => site_url('user/subscriptions/mosque'),
-                'badge'       => $mosqueApkReady
-                    ? 'APK Ready'
-                    : ($mosquePackageCount > 0 ? $mosquePackageCount . ' Packages' : 'Available'),
-                'badge_class' => $mosqueApkReady ? 'active' : 'neutral',
-                'meta'        => $mosquePackageCount > 0
-                    ? $mosquePackageCount . ' active packages'
-                    : 'Click to view details',
-            ],
         ];
 
         return view('layouts/user', [
@@ -1181,34 +1153,6 @@ class DashboardController extends BaseController
             'content'       => view('user/subscriptions', [
                 'user'          => $user,
                 'subscriptions' => $items,
-            ]),
-        ]);
-    }
-
-    public function mosque()
-    {
-        $user = $this->currentUser();
-
-        require_once APPPATH . 'Libraries/legacy/mosque_manager.php';
-        $packages = [];
-        $apkInfo  = mosque_apk_info();
-        try {
-            $conn = mosque_pdo();
-            mosque_ensure_tables($conn);
-            $packages = mosque_active_packages($conn);
-        } catch (\Throwable $e) {
-            log_message('error', 'User Mosque Management load failed: ' . $e->getMessage());
-        }
-
-        return view('layouts/user', [
-            'panelTitle'    => 'Mosque Management',
-            'panelSubtitle' => 'Subscription packages and Android APK download',
-            'activeMenu'    => 'subscriptions',
-            'user'          => $user,
-            'content'       => view('user/mosque', [
-                'user'     => $user,
-                'packages' => $packages,
-                'apkInfo'  => $apkInfo,
             ]),
         ]);
     }

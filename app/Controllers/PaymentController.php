@@ -50,11 +50,6 @@ class PaymentController extends BaseController
             return $this->handleSmsOrderReturn($smsOrderId);
         }
 
-        $mosqueOrderId = (int) ($this->request->getGet('mosque_order_id') ?? 0);
-        if ($mosqueOrderId > 0) {
-            return $this->handleMosqueOrderReturn($mosqueOrderId);
-        }
-
         $resourceOrderId = (int) ($this->request->getGet('resource_order_id') ?? 0);
         if ($resourceOrderId > 0) {
             return $this->handleResourceOrderReturn($resourceOrderId);
@@ -147,30 +142,6 @@ class PaymentController extends BaseController
             }
 
             return $this->completeSmsOrderWebhook($smsOrder, $ppId);
-        }
-
-        // Mosque Management APK subscription payment (PipraPay).
-        $mosqueOrderId = (int) ($data['metadata']['mosque_order_id'] ?? $data['mosque_order_id'] ?? 0);
-        if ($mosqueOrderId > 0 || $type === 'mosque') {
-            require_once APPPATH . 'Libraries/legacy/mosque_manager.php';
-            $conn = mosque_pdo();
-            mosque_ensure_tables($conn);
-            $mosqueOrder = null;
-            if ($mosqueOrderId > 0) {
-                $stmt = $conn->prepare('SELECT * FROM mosque_orders WHERE id = ? LIMIT 1');
-                $stmt->execute([$mosqueOrderId]);
-                $mosqueOrder = $stmt->fetch() ?: null;
-            }
-            if (! $mosqueOrder && $ppId !== '') {
-                $stmt = $conn->prepare('SELECT * FROM mosque_orders WHERE payment_ref = ? LIMIT 1');
-                $stmt->execute([$ppId]);
-                $mosqueOrder = $stmt->fetch() ?: null;
-            }
-            if (! $mosqueOrder) {
-                return $this->response->setStatusCode(404)->setJSON(['status' => 'error', 'message' => 'Mosque order not found']);
-            }
-
-            return $this->completeMosqueOrderWebhook($mosqueOrder, $ppId);
         }
 
         // Resource order payment (PipraPay).
@@ -638,104 +609,6 @@ class PaymentController extends BaseController
 
         return $this->response->setJSON(['status' => 'pending', 'message' => 'Payment not completed yet']);
     }
-
-    /**
-     * Verify and complete a Mosque Management APK subscription order on return from PipraPay.
-     */
-    private function handleMosqueOrderReturn(int $mosqueOrderId): string
-    {
-        require_once APPPATH . 'Libraries/legacy/mosque_manager.php';
-        $conn = mosque_pdo();
-        mosque_ensure_tables($conn);
-
-        $stmt = $conn->prepare('SELECT * FROM mosque_orders WHERE id = ? LIMIT 1');
-        $stmt->execute([$mosqueOrderId]);
-        $order = $stmt->fetch() ?: null;
-        if (! $order) {
-            return $this->renderResult(false, 'Order Not Found', 'We could not find this Mosque Management subscription order.', null);
-        }
-
-        $resultOrder = [
-            'id'             => (int) $order['id'],
-            'service_name'   => 'Mosque Management Subscription',
-            'package_name'   => (string) ($order['package_name'] ?? 'Subscription'),
-            'package_price'  => (float) ($order['amount'] ?? 0),
-            'payment_status' => (string) ($order['status'] ?? 'pending'),
-        ];
-
-        if (($order['status'] ?? '') === 'paid') {
-            $resultOrder['payment_status'] = 'paid';
-
-            return $this->renderResult(true, 'Payment Successful', 'Your Mosque Management subscription is already active. You may return to the app.', $resultOrder);
-        }
-
-        $ppId = trim((string) ($order['payment_ref'] ?? ''));
-        if ($ppId === '' || ! PipraPay::isEnabled()) {
-            return $this->renderResult(false, 'Payment Pending', 'We could not verify this payment. Please return to the app or contact support if you were charged.', $resultOrder);
-        }
-
-        $pp     = new PipraPay();
-        $res    = $pp->verifyPayment($ppId);
-        $data   = $res['ok'] ? ($res['data'] ?? []) : [];
-        $status = strtolower((string) ($data['status'] ?? ''));
-
-        if ($status === 'completed') {
-            $trx = trim((string) ($data['transaction_id'] ?? ''));
-            mosque_complete_order($conn, (int) $order['id'], $trx !== '' ? $trx : $ppId);
-            $resultOrder['payment_status'] = 'paid';
-
-            return $this->renderResult(true, 'Payment Successful', 'Thank you! Your Mosque Management subscription has been activated. You can now return to the app.', $resultOrder);
-        }
-
-        if (in_array($status, ['canceled', 'cancelled', 'failed'], true)) {
-            $conn->prepare("UPDATE mosque_orders SET status = 'failed' WHERE id = ? AND status = 'pending'")->execute([(int) $order['id']]);
-            $resultOrder['payment_status'] = 'failed';
-
-            return $this->renderResult(false, 'Payment Failed', 'Your payment was not completed. Please try again from the Mosque Management app.', $resultOrder);
-        }
-
-        return $this->renderResult(false, 'Payment Pending', 'Your payment is still being processed. Your subscription will activate once confirmed.', $resultOrder);
-    }
-
-    /**
-     * Verify and complete a Mosque Management APK subscription payment triggered by a webhook.
-     *
-     * @return \CodeIgniter\HTTP\ResponseInterface
-     */
-    private function completeMosqueOrderWebhook(array $mosqueOrder, string $ppId)
-    {
-        require_once APPPATH . 'Libraries/legacy/mosque_manager.php';
-        $conn = mosque_pdo();
-        mosque_ensure_tables($conn);
-
-        if (($mosqueOrder['status'] ?? '') === 'paid') {
-            return $this->response->setJSON(['status' => 'success', 'message' => 'Already paid']);
-        }
-
-        $verifyId = trim((string) ($mosqueOrder['payment_ref'] ?? '')) ?: $ppId;
-        if ($verifyId === '' || ! PipraPay::isEnabled()) {
-            return $this->response->setJSON(['status' => 'error', 'message' => 'Payment gateway not configured']);
-        }
-
-        $pp     = new PipraPay();
-        $res    = $pp->verifyPayment($verifyId);
-        $vData  = $res['ok'] ? ($res['data'] ?? []) : [];
-        $status = strtolower((string) ($vData['status'] ?? ''));
-
-        if ($status === 'completed') {
-            $trx = trim((string) ($vData['transaction_id'] ?? ''));
-            mosque_complete_order($conn, (int) $mosqueOrder['id'], $trx !== '' ? $trx : $verifyId);
-
-            return $this->response->setJSON(['status' => 'success', 'message' => 'Mosque subscription payment confirmed']);
-        }
-
-        if (in_array($status, ['canceled', 'cancelled', 'failed'], true)) {
-            $conn->prepare("UPDATE mosque_orders SET status = 'failed' WHERE id = ? AND status = 'pending'")->execute([(int) $mosqueOrder['id']]);
-        }
-
-        return $this->response->setJSON(['status' => 'pending', 'message' => 'Payment not completed yet']);
-    }
-
     private function renderResult(bool $success, string $title, string $message, ?array $order): string
     {
         return view('layouts/main', [
