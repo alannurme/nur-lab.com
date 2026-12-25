@@ -1378,16 +1378,124 @@ require_once dirname(__DIR__) . '/includes/header.php';
         .trk-manage-main[data-active-dash="logs"] > .trk-grid-2 {
             grid-template-columns: minmax(0, 1fr);
         }
-        .trk-manage-main[data-active-dash="studio"] {
-            display: flex; flex-direction: column;
+        .trk-dash-tabs {
+            height: auto;
+            padding: 0.5rem 0.75rem;
+            gap: 0.45rem;
         }
-        .trk-manage-main[data-active-dash="studio"] #trkInspectorPane { border-right: none; border-bottom: 1px solid var(--st-border); }
+        .trk-tb-left { flex: 1 1 auto; min-width: 0; }
+        .trk-dev-pill { max-width: 100%; min-width: 0; }
+        .trk-tb-right { flex: 0 0 auto; flex-wrap: wrap; }
+        .trk-tb-center {
+            order: 3;
+            width: 100%;
+            height: auto;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+            padding-top: 0.25rem;
+            border-top: 1px solid #1c2533;
+        }
+        .trk-tb-center::-webkit-scrollbar { display: none; }
+        .trk-dash-tab {
+            height: auto;
+            padding: 0.45rem 0.72rem;
+            font-size: 0.75rem;
+            flex-shrink: 0;
+        }
+        .trk-controls-panel {
+            position: fixed;
+            left: 10px;
+            right: 10px;
+            top: 68px;
+            width: auto;
+            max-height: 75vh;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        }
+        .trk-manage-main[data-active-dash="studio"] {
+            display: flex;
+            flex-direction: column;
+            height: auto !important;
+            min-height: 0 !important;
+        }
+        .trk-manage-main[data-active-dash="studio"] #trkInspectorPane {
+            border-right: none;
+            border-bottom: 1px solid var(--st-border);
+            overflow-y: visible;
+        }
+        .trk-manage-main[data-active-dash="studio"] #trkWebRtcCard .st-rtc-stage {
+            min-height: 220px;
+            max-height: 340px;
+        }
+        .trk-manage-main[data-active-dash="studio"] #trkMapCard .trk-map-wrap {
+            flex: none;
+            height: 300px !important;
+            min-height: 260px;
+        }
+        .trk-manage-main[data-active-dash="studio"] #trkTimelinePane {
+            border-left: none;
+            border-top: 1px solid var(--st-border);
+            max-height: 420px;
+        }
         .trk-clock { display: none; }
+    }
+    @media (max-width: 768px) {
+        .trk-wrap, .trk-wrap-list { max-width: 100%; overflow-x: hidden; }
+        .trk-wrap-list { padding: 0.75rem !important; }
+        .trk-header { flex-direction: column; align-items: stretch; gap: 0.75rem; }
+        .trk-header > div:last-child { width: 100%; }
+        .trk-card { padding: 0.85rem; }
+        .trk-card h3 { flex-wrap: wrap; gap: 0.4rem; }
+        .trk-table-wrap { -webkit-overflow-scrolling: touch; max-width: 100%; }
+        .trk-table th, .trk-table td { padding: 0.5rem 0.6rem; font-size: 0.74rem; }
+        .trk-snap-tabs {
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+        }
+        .trk-snap-tabs::-webkit-scrollbar { display: none; }
+        .trk-snap-tab { flex-shrink: 0; white-space: nowrap; }
+        .trk-media-toolbar { width: 100%; margin-left: 0; justify-content: flex-start; }
+        .trk-inline-grid, .trk-inline-grid-auto { grid-template-columns: 1fr !important; }
+        .trk-key { min-width: 0; width: 100%; }
+        .trk-lb-prev { left: 8px; }
+        .trk-lb-next { right: 8px; }
+        .trk-lb-nav { width: 34px; height: 34px; }
+        .trk-lb-close { top: 10px; right: 10px; z-index: 3; }
+        .trk-lb-bar {
+            position: fixed;
+            left: 12px;
+            right: 12px;
+            bottom: 12px;
+            background: rgba(10, 14, 20, 0.88);
+            padding: 6px 10px;
+            border-radius: 6px;
+            border: 1px solid #263244;
+        }
+        .fm-tile-actions { opacity: 1; }
     }
     @media (max-width: 576px) {
         .trk-stats { grid-template-columns: 1fr; }
         .trk-stat { border-right: none; border-bottom: 1px solid var(--st-border); }
         .trk-stat:last-child { border-bottom: none; }
+        .trk-info-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .trk-media-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0.5rem; }
+        .trk-manage-main:not([data-active-dash="studio"]) { padding: 0.6rem; gap: 0.6rem; }
+        .st-rtc-bar { gap: 5px; padding: 5px 7px; font-size: 0.7rem; }
+        .st-map-hud { font-size: 0.63rem; padding: 4px 7px; gap: 4px; }
+        .st-tl-item { grid-template-columns: 48px 12px minmax(0, 1fr); gap: 5px; }
+        .st-qcmd-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .trk-toast-inline { left: 12px; right: 12px; bottom: 12px; max-width: none; }
+        .trk-dev-pill { font-size: 0.72rem; padding: 4px 9px; }
+        .trk-tb-status-icons { display: none; }
+        .trk-modal-backdrop { padding: 0.5rem; }
+        .trk-modal-box { max-height: 95vh; }
+        .trk-modal-head, .trk-modal-body, .trk-modal-foot { padding-left: 0.85rem; padding-right: 0.85rem; }
+        .trk-result-cell { max-width: 180px; }
+    }
+    @media (max-width: 400px) {
+        .trk-info-grid { grid-template-columns: 1fr; }
     }
 </style>
 
@@ -1853,7 +1961,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
 
             <form method="POST" style="margin-top:1rem; display:flex; flex-direction:column; gap:0.75rem;">
                 <input type="hidden" name="action" value="update_device">
-                <div style="display:grid; grid-template-columns:1fr 150px; gap:10px;">
+                <div class="trk-inline-grid" style="display:grid; grid-template-columns:1fr 150px; gap:10px;">
                     <div>
                         <label class="trk-label">Device Name</label>
                         <input type="text" name="name" class="trk-input" value="<?php echo htmlspecialchars($devicePub['name']); ?>" maxlength="120">
@@ -2295,7 +2403,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     <input type="hidden" name="action" value="send_lost_message">
                     <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
                     <div style="font-size:0.8rem; font-weight:600; color:#e2e8f0;"><i class="fas fa-mobile-screen-button"></i> Lock Screen / Alert Message</div>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
+                    <div class="trk-inline-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
                         <input type="text" name="lost_title" class="trk-input" value="Lost Phone Notice" placeholder="Title">
                         <input type="text" name="lost_phone" class="trk-input" placeholder="Contact phone (optional)">
                     </div>
@@ -2330,7 +2438,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <form method="POST" style="margin-bottom:1rem; display:grid; gap:0.65rem;">
                 <input type="hidden" name="action" value="add_geofence">
                 <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
-                <div style="display:grid; grid-template-columns:1.5fr 1fr 1fr; gap:0.6rem;">
+                <div class="trk-inline-grid" style="display:grid; grid-template-columns:1.5fr 1fr 1fr; gap:0.6rem;">
                     <input type="text" name="label" class="trk-input" required placeholder="Zone name (e.g. Home, Office)">
                     <select name="zone_type" class="trk-input">
                         <option value="safe">Safe Zone</option>
@@ -2343,7 +2451,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <option value="vibrate">Vibrate</option>
                     </select>
                 </div>
-                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.6rem;">
+                <div class="trk-inline-grid" style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.6rem;">
                     <input type="number" step="any" name="lat" id="geoLatInput" class="trk-input" required placeholder="Latitude" value="<?php echo $devicePub['last_lat'] !== null ? htmlspecialchars((string) $devicePub['last_lat']) : ''; ?>">
                     <input type="number" step="any" name="lng" id="geoLngInput" class="trk-input" required placeholder="Longitude" value="<?php echo $devicePub['last_lng'] !== null ? htmlspecialchars((string) $devicePub['last_lng']) : ''; ?>">
                     <input type="number" name="radius_m" class="trk-input" min="25" max="50000" value="200" required placeholder="Radius (m)">
@@ -2405,7 +2513,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
             <form method="POST" style="margin-bottom:1rem; display:grid; gap:0.65rem;">
                 <input type="hidden" name="action" value="add_schedule">
                 <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
-                <div style="display:grid; grid-template-columns:1.5fr 1fr; gap:0.6rem;">
+                <div class="trk-inline-grid" style="display:grid; grid-template-columns:1.5fr 1fr; gap:0.6rem;">
                     <input type="text" name="label" class="trk-input" required placeholder="Rule name (e.g. Night Lock)">
                     <select name="sched_action" class="trk-input">
                         <option value="lock">Lock Screen</option>
@@ -2413,7 +2521,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <option value="vibrate">Vibrate</option>
                     </select>
                 </div>
-                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
+                <div class="trk-inline-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
                     <label class="trk-muted" style="font-size:0.75rem;">Start Time
                         <input type="time" name="start_time" class="trk-input" value="22:00" required>
                     </label>
@@ -2482,7 +2590,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                         <input type="checkbox" name="sms_cmd_reply" value="1" <?php echo ! empty($smsCmdCfg['reply_sms']) ? 'checked' : ''; ?>> Reply Confirmation SMS
                     </label>
                 </div>
-                <div style="display:grid; grid-template-columns:1fr 1.5fr; gap:0.6rem;">
+                <div class="trk-inline-grid" style="display:grid; grid-template-columns:1fr 1.5fr; gap:0.6rem;">
                     <label class="trk-muted" style="font-size:0.75rem;">Secret PIN (optional)
                         <input type="text" name="sms_cmd_pin" class="trk-input" placeholder="e.g. 4829" value="<?php echo htmlspecialchars((string) ($smsCmdCfg['pin'] ?? '')); ?>">
                     </label>
@@ -2500,7 +2608,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
 
             <div id="trkSmsCmdTest" style="border-top:1px dashed var(--border-color); padding-top:0.85rem;">
                 <div class="trk-muted" style="font-size:0.76rem; font-weight:700; margin-bottom:0.5rem; text-transform:uppercase; letter-spacing:0.6px;">Run / Test SMS Command</div>
-                <form method="POST" style="display:grid; grid-template-columns:1fr 1.4fr auto; gap:0.5rem; align-items:end;">
+                <form method="POST" class="trk-inline-grid-auto" style="display:grid; grid-template-columns:1fr 1.4fr auto; gap:0.5rem; align-items:end;">
                     <input type="hidden" name="action" value="run_sms_cmd">
                     <input type="hidden" name="csrf_test_name" value="<?php echo htmlspecialchars(function_exists('csrf_hash') ? csrf_hash() : ($_COOKIE['csrf_cookie_name'] ?? '')); ?>">
                     <input type="text" name="sms_sender" class="trk-input" placeholder="Sender number">
@@ -4706,7 +4814,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     Upload tracker media straight from the phone to Google Drive
                 </label>
 
-                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.7rem;">
+                <div class="trk-inline-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:0.7rem;">
                     <div>
                         <label class="trk-label">Google Account (for reference)</label>
                         <input type="text" name="drive_account" class="trk-input" value="<?php echo htmlspecialchars($drvCfg['account'] ?? ''); ?>" placeholder="nurlabagency@gmail.com">
@@ -4780,7 +4888,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
                     </span>
                 </div>
 
-                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
+                <div class="trk-inline-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:0.6rem;">
                     <div style="padding:0.6rem 0.75rem; border-radius:5px; background:#0c1118; border:1px solid #1e2736;">
                         <div style="display:flex; align-items:center; justify-content:space-between; gap:0.4rem;">
                             <strong style="font-size:0.76rem; color:#f1f5f9;"><i class="fas fa-fire" style="color:#f59e0b;"></i> Firebase</strong>
@@ -4808,7 +4916,7 @@ require_once dirname(__DIR__) . '/includes/header.php';
 
                 <details style="font-size:0.75rem; color:#94a3b8;">
                     <summary style="cursor:pointer; font-weight:600; color:#cbd5e1;">Advanced (ঐচ্ছিক)</summary>
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.7rem; margin-top:0.6rem;">
+                    <div class="trk-inline-grid" style="display:grid; grid-template-columns:1fr 1fr; gap:0.7rem; margin-top:0.6rem;">
                         <div>
                             <label class="trk-label">Google Account</label>
                             <input type="text" name="setup_account" class="trk-input" value="<?php echo htmlspecialchars($drvCfg['account'] ?? ''); ?>" placeholder="nurlabagency@gmail.com">
