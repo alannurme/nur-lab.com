@@ -15,8 +15,6 @@
     <link rel="icon" type="image/x-icon" href="<?php echo SITE_URL . '/' . $favicon; ?>">
     <?php endif; ?>
     
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@300;400;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <script>
     (function() {
         try {
@@ -27,9 +25,18 @@
         }
     })();
     </script>
-    <link rel="stylesheet" href="<?php echo ADMIN_URL; ?>/css/admin-style.css?v=<?php echo time(); ?>">
-    <?php $toastCssV = @filemtime(LEGACY_PUBLIC . 'assets/css/toast.css') ?: time(); ?>
+    <style>
+        html,body{margin:0;background:#060a14;color:#e2e8f0}
+        html[data-theme="light"],html[data-theme="light"] body{background:#f4f6fb;color:#0f172a}
+    </style>
+    <?php $adminCssV = @filemtime(LEGACY_PUBLIC . 'admin/css/admin-style.css') ?: '1'; ?>
+    <link rel="stylesheet" href="<?php echo ADMIN_URL; ?>/css/admin-style.css?v=<?php echo $adminCssV; ?>">
+    <?php $toastCssV = @filemtime(LEGACY_PUBLIC . 'assets/css/toast.css') ?: '1'; ?>
     <link rel="stylesheet" href="<?php echo SITE_URL; ?>/assets/css/toast.css?v=<?php echo $toastCssV; ?>">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@300;400;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <script src="<?php echo SITE_URL; ?>/assets/js/csrf.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <style>

@@ -56,44 +56,31 @@ $publicUrlPath = rtrim($baseUrlPath, '/') . '/public/';
     <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com">
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
 
-    <link rel="preload" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@300;400;500;600;700&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet"></noscript>
-    <link rel="preload" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"></noscript>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@300;400;500;600;700&display=swap">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <style>
         *,*::before,*::after{box-sizing:border-box}
-        body{margin:0;background:#020203;color:#fff}
-        .container{width:100%;max-width:1320px;margin-right:auto;margin-left:auto;padding-right:.75rem;padding-left:.75rem}
-        .d-flex{display:flex!important}.align-items-center{align-items:center!important}.justify-content-between{justify-content:space-between!important}.h-100{height:100%!important}
-        .gap-2{gap:.5rem!important}.gap-3{gap:1rem!important}.gap-4{gap:1.5rem!important}.me-3{margin-right:1rem!important}.pe-3{padding-right:1rem!important}
+        html,body{margin:0;background:#020203;color:#fff}
+        html[data-theme="light"],html[data-theme="light"] body{background:#f8fafc;color:#0f172a}
     </style>
-    <link rel="preload" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet"></noscript>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
 
     <link rel="stylesheet" href="<?= asset_url('assets/css/style.css') ?>">
     <link rel="stylesheet" href="<?= asset_url('assets/css/layout.css') ?>">
     <?php
     $pageCssFiles = is_array($pageCss ?? null) ? $pageCss : (! empty($pageCss) ? [$pageCss] : []);
-    $isHomePage   = (($page ?? '') === 'home');
     foreach ($pageCssFiles as $cssFile):
         if (empty($cssFile)) {
             continue;
         }
         $cleanCss = ltrim((string) $cssFile, '/');
-        $deferCss = $isHomePage && in_array($cleanCss, ['services.css', 'saas-service.css'], true);
         $cssHref  = asset_url('assets/css/' . $cleanCss);
-        if ($deferCss):
     ?>
-        <link rel="preload" href="<?= $cssHref ?>" as="style" onload="this.onload=null;this.rel='stylesheet'">
-        <noscript><link rel="stylesheet" href="<?= $cssHref ?>"></noscript>
-    <?php else: ?>
         <link rel="stylesheet" href="<?= $cssHref ?>">
-    <?php endif; endforeach ?>
+    <?php endforeach ?>
     <link rel="stylesheet" href="<?= asset_url('assets/css/theme.css') ?>">
-    <link rel="preload" href="<?= asset_url('assets/css/currency-switcher.css') ?>" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link rel="stylesheet" href="<?= asset_url('assets/css/currency-switcher.css') ?>"></noscript>
-    <link rel="preload" href="<?= asset_url('assets/css/toast.css') ?>" as="style" onload="this.onload=null;this.rel='stylesheet'">
-    <noscript><link rel="stylesheet" href="<?= asset_url('assets/css/toast.css') ?>"></noscript>
+    <link rel="stylesheet" href="<?= asset_url('assets/css/currency-switcher.css') ?>">
+    <link rel="stylesheet" href="<?= asset_url('assets/css/toast.css') ?>">
 
     <script src="<?= asset_url('assets/js/csrf.js') ?>" defer></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" defer></script>

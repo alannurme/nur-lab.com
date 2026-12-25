@@ -22,10 +22,6 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
     <?php if ($favicon = setting('site_favicon')): ?>
     <link rel="icon" type="image/x-icon" href="<?= $h(media_url($favicon)) ?>">
     <?php endif ?>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <script>
     (function() {
         try {
@@ -36,9 +32,17 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         }
     })();
     </script>
+    <style>
+        html,body{margin:0;background:#0b0c0e;color:#e5e7eb}
+        html[data-theme="light"],html[data-theme="light"] body{background:#f4f6fb;color:#0f172a}
+    </style>
     <link rel="stylesheet" href="<?= asset_url('assets/css/user-panel.css') ?>">
     <link rel="stylesheet" href="<?= asset_url('assets/css/currency-switcher.css') ?>">
     <link rel="stylesheet" href="<?= asset_url('assets/css/toast.css') ?>">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <script src="<?= asset_url('assets/js/csrf.js') ?>"></script>
 </head>
 <body class="up-body">
@@ -90,11 +94,8 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
             <a href="<?= $h(site_url('user/saas-service')) ?>" class="rail-item <?= $activeMenu === 'saas-service' ? 'active' : '' ?>" title="SaaS Service">
                 <i class="fas fa-rocket"></i>
             </a>
-            <a href="<?= $h(site_url('user/subscriptions')) ?>" class="rail-item <?= $activeMenu === 'subscriptions' ? 'active' : '' ?>" title="Subscriptions">
+            <a href="<?= $h(site_url('user/subscriptions')) ?>" class="rail-item <?= in_array($activeMenu, ['subscriptions', 'sms'], true) ? 'active' : '' ?>" title="Subscriptions">
                 <i class="fas fa-layer-group"></i>
-            </a>
-            <a href="<?= $h(site_url('user/sms')) ?>" class="rail-item <?= $activeMenu === 'sms' ? 'active' : '' ?>" title="SMS Subscription">
-                <i class="fas fa-comment-sms"></i>
             </a>
             <a href="<?= $h(site_url('user/passwords')) ?>" class="rail-item <?= $activeMenu === 'passwords' ? 'active' : '' ?>" title="Password Manager">
                 <i class="fas fa-key"></i>
@@ -177,13 +178,8 @@ $h = static fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
                 </a>
             </div>
             <div class="nav-group">
-                <a href="<?= $h(site_url('user/subscriptions')) ?>" class="nav-item <?= $activeMenu === 'subscriptions' ? 'active' : '' ?>">
+                <a href="<?= $h(site_url('user/subscriptions')) ?>" class="nav-item <?= in_array($activeMenu, ['subscriptions', 'sms'], true) ? 'active' : '' ?>">
                     <i class="fas fa-layer-group"></i><span>Subscriptions</span>
-                </a>
-            </div>
-            <div class="nav-group">
-                <a href="<?= $h(site_url('user/sms')) ?>" class="nav-item <?= $activeMenu === 'sms' ? 'active' : '' ?>">
-                    <i class="fas fa-comment-sms"></i><span>SMS Subscription</span>
                 </a>
             </div>
             <div class="nav-group">
