@@ -549,7 +549,37 @@ if (! function_exists('resource_log_verification')) {
     function resource_log_verification(?int $licenseId, ?int $resourceId, string $licenseKey, string $action, string $domain, string $ip, string $ua, string $result, string $message): void
     {
         try {
-            db_connect()->table('resource_license_logs')->insert([
+            $db  = db_connect();
+            $now = date('Y-m-d H:i:s');
+
+            // Deduplicate noisy repeated verify/status/update logs from the same license + domain + result within 1 hour
+            if (in_array($action, ['verify', 'status', 'update'], true)) {
+                $cutoff = date('Y-m-d H:i:s', time() - 3600);
+                $existing = $db->table('resource_license_logs')
+                    ->select('id')
+                    ->where('action', $action)
+                    ->where('result', $result)
+                    ->where('license_key', $licenseKey !== '' ? $licenseKey : null)
+                    ->where('domain', $domain !== '' ? $domain : null)
+                    ->where('created_at >=', $cutoff)
+                    ->orderBy('id', 'DESC')
+                    ->limit(1)
+                    ->get()
+                    ->getRowArray();
+
+                if ($existing && !empty($existing['id'])) {
+                    $db->table('resource_license_logs')
+                        ->where('id', (int) $existing['id'])
+                        ->update([
+                            'ip_address' => $ip !== '' ? $ip : null,
+                            'message'    => substr($message, 0, 500),
+                            'created_at' => $now,
+                        ]);
+                    return;
+                }
+            }
+
+            $db->table('resource_license_logs')->insert([
                 'license_id'  => $licenseId,
                 'resource_id' => $resourceId,
                 'license_key' => $licenseKey !== '' ? $licenseKey : null,
@@ -559,8 +589,23 @@ if (! function_exists('resource_log_verification')) {
                 'user_agent'  => $ua !== '' ? substr($ua, 0, 500) : null,
                 'result'      => $result,
                 'message'     => substr($message, 0, 500),
-                'created_at'  => date('Y-m-d H:i:s'),
+                'created_at'  => $now,
             ]);
+
+            // Occasionally prune old logs so the table stays lean (keep latest 500 rows)
+            if (mt_rand(1, 50) === 1) {
+                $cutoffRow = $db->table('resource_license_logs')
+                    ->select('id')
+                    ->orderBy('id', 'DESC')
+                    ->limit(1, 500)
+                    ->get()
+                    ->getRowArray();
+                if ($cutoffRow && !empty($cutoffRow['id'])) {
+                    $db->table('resource_license_logs')
+                        ->where('id <=', (int) $cutoffRow['id'])
+                        ->delete();
+                }
+            }
         } catch (\Throwable $e) {
             // ignore logging failures
         }

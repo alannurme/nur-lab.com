@@ -106,4 +106,87 @@ class LicenseController extends BaseController
     {
         return $this->handleAction('status');
     }
+
+    public function update()
+    {
+        $this->response->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+
+        if (! security_rate_limit('license_api_' . security_client_ip(), 120, 60)) {
+            return $this->response
+                ->setStatusCode(429)
+                ->setJSON([
+                    'ok'      => false,
+                    'success' => false,
+                    'valid'   => false,
+                    'code'    => 'rate_limited',
+                    'message' => 'Too many requests. Please try again later.',
+                ]);
+        }
+
+        helper('resource');
+
+        $in  = $this->extractInputs();
+        $res = resource_verify_request(
+            'verify',
+            $in['license_key'],
+            $in['domain'],
+            $in['ip'],
+            $in['ua'],
+            $in['resource_ref']
+        );
+
+        $http = (int) ($res['http'] ?? 200);
+        unset($res['http']);
+
+        if (empty($res['valid'])) {
+            $res['action'] = 'update';
+            return $this->response
+                ->setStatusCode($http)
+                ->setJSON($res);
+        }
+
+        $resourceData  = is_array($res['resource'] ?? null) ? $res['resource'] : [];
+        $resourceId    = (int) ($resourceData['id'] ?? 0);
+        $latestVersion = (string) ($resourceData['version'] ?? '1.0.0');
+        $downloadUrl   = '';
+        $releasedAt    = null;
+        $changelog     = '';
+
+        if ($resourceId > 0) {
+            try {
+                $db  = \Config\Database::connect();
+                $row = $db->table('resources')->where('id', $resourceId)->get()->getRowArray();
+                if (is_array($row)) {
+                    $latestVersion = (string) ($row['version'] ?? $latestVersion);
+                    $releasedAt    = $row['updated_at'] ?? $row['created_at'] ?? null;
+                    $rawDownload   = (string) ($row['file_url'] ?? $row['download_url'] ?? '');
+                    if ($rawDownload !== '' && function_exists('resource_direct_download_url')) {
+                        $downloadUrl = resource_direct_download_url($rawDownload);
+                    } else {
+                        $downloadUrl = $rawDownload;
+                    }
+                    $changelog = (string) ($row['changelog'] ?? '');
+                }
+            } catch (\Throwable $e) {
+                log_message('error', 'License update lookup error: ' . $e->getMessage());
+            }
+        }
+
+        return $this->response
+            ->setStatusCode(200)
+            ->setJSON([
+                'ok'             => true,
+                'success'        => true,
+                'valid'          => true,
+                'code'           => 'update_checked',
+                'action'         => 'update',
+                'latest_version' => $latestVersion,
+                'version'        => $latestVersion,
+                'download_url'   => $downloadUrl,
+                'changelog'      => $changelog,
+                'released_at'    => $releasedAt,
+                'resource'       => $resourceData,
+                'license'        => $res['license'] ?? [],
+            ]);
+    }
 }

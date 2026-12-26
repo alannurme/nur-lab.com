@@ -72,6 +72,12 @@ $baseUrl = rtrim((string) ($baseUrl ?? site_url('api/license')), '/');
                         <td>Read-only license status, expiry and active domains.</td>
                         <td style="font-family:monospace;">license_key</td>
                     </tr>
+                    <tr>
+                        <td><span class="ao-badge confirmed">GET / POST</span></td>
+                        <td style="font-family:monospace;"><?= $h($baseUrl) ?>/update</td>
+                        <td>Verify license and return the latest version, changelog and download URL for auto-updates.</td>
+                        <td style="font-family:monospace;">license_key</td>
+                    </tr>
                 </tbody>
             </table>
         </div>
@@ -163,6 +169,29 @@ if (!empty($result['valid'])) {
     "active_domains": ["example.com"],
     "allowed_domain": ""
   }
+}</pre>
+            </div>
+            <div>
+                <h3 style="font-size:0.78rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--ao-muted); margin-bottom:6px;">cURL — Check for Update</h3>
+                <pre class="ao-brief" style="font-family:monospace; font-size:0.78rem; overflow-x:auto; white-space:pre;">curl -X POST "<?= $h($baseUrl) ?>/update" \
+  -H "Content-Type: application/json" \
+  -d '{"license_key":"RLAB-XXXX-XXXX-XXXX-XXXX","domain":"example.com","resource":"shopcart"}'</pre>
+            </div>
+            <div>
+                <h3 style="font-size:0.78rem; text-transform:uppercase; letter-spacing:0.06em; color:var(--ao-muted); margin-bottom:6px;">Update Response</h3>
+                <pre class="ao-brief" style="font-family:monospace; font-size:0.78rem; overflow-x:auto; white-space:pre;">{
+  "ok": true,
+  "success": true,
+  "valid": true,
+  "code": "update_checked",
+  "action": "update",
+  "latest_version": "1.1.0",
+  "version": "1.1.0",
+  "download_url": "https://nur-lab.com/uploads/resources/shopcart-1.1.0.zip",
+  "changelog": "Bug fixes and performance improvements.",
+  "released_at": "2026-12-26 12:00:00",
+  "resource": { "id": 1, "title": "ShopCart", "slug": "shopcart", "version": "1.1.0" },
+  "license": { "license_key": "RLAB-XXXX-XXXX-XXXX-XXXX", "status": "active" }
 }</pre>
             </div>
             <div>
