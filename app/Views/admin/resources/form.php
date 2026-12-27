@@ -237,7 +237,7 @@ $action = $isEdit ? site_url('admin/resources/edit/' . (int) ($r['id'] ?? 0)) : 
                             <button type="button" class="svc-media-btn" data-media-fm><i class="fas fa-folder-open"></i> File Manager</button>
                         </div>
                         <div class="svc-media-msg" data-media-msg style="display:none;"></div>
-                        <div class="ao-muted" style="font-size:11px; margin-top:6px;">Upload multiple gallery images (JPG, PNG, WEBP, GIF, up to 5MB each, max 10). Use the arrows on each thumbnail to reorder or click the cross to remove.</div>
+                        <div class="ao-muted" style="font-size:11px; margin-top:6px;">Upload multiple gallery images (JPG, PNG, WEBP, GIF, up to 5MB each, max 30). Use the arrows on each thumbnail to reorder or click the cross to remove.</div>
                     </div>
                 </div>
                 <div style="display:grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap:12px;">

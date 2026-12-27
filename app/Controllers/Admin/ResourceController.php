@@ -346,7 +346,7 @@ class ResourceController extends BaseController
         }
         $old['image'] = $imagePath;
 
-        // Gallery: existing/picked images + multiple newly uploaded files (max 10)
+        // Gallery: existing/picked images + multiple newly uploaded files (max 30)
         $gallery      = $existingGallery;
         $galleryFiles = $this->request->getFileMultiple('gallery_files');
         $validGallery = [];
@@ -365,10 +365,10 @@ class ResourceController extends BaseController
                 $validGallery[] = ['file' => $galleryFile, 'ext' => $galleryExt];
             }
         }
-        if (count($gallery) + count($validGallery) > 10) {
+        if (count($gallery) + count($validGallery) > 30) {
             $old['gallery'] = $gallery;
 
-            return ['ok' => false, 'error' => 'You can add up to 10 gallery images.', 'old' => $old];
+            return ['ok' => false, 'error' => 'You can add up to 30 gallery images.', 'old' => $old];
         }
         if ($validGallery !== []) {
             $galleryDir = FCPATH . 'uploads/resources/';
@@ -396,8 +396,8 @@ class ResourceController extends BaseController
             }
         }
         $gallery = array_values(array_unique($gallery));
-        if (count($gallery) > 10) {
-            $gallery = array_slice($gallery, 0, 10);
+        if (count($gallery) > 30) {
+            $gallery = array_slice($gallery, 0, 30);
         }
         $old['gallery'] = $gallery;
 
