@@ -66,6 +66,9 @@ if (! function_exists('resource_ensure_schema')) {
                     'meta_keywords'    => 'VARCHAR(500) NULL AFTER meta_description',
                     'meta_robots'      => 'VARCHAR(100) NULL AFTER meta_keywords',
                     'og_image'         => 'VARCHAR(500) NULL AFTER meta_robots',
+                    'github_repo'      => 'VARCHAR(255) NULL AFTER resource_url',
+                    'github_ref'       => 'VARCHAR(100) NULL AFTER github_repo',
+                    'github_token'     => 'VARCHAR(255) NULL AFTER github_ref',
                 ] as $seoCol => $seoDef) {
                     $hasCol = $db->query("SHOW COLUMNS FROM resources LIKE '" . $seoCol . "'")->getResultArray();
                     if ($hasCol === []) {
@@ -1054,6 +1057,93 @@ if (! function_exists('resource_all_licenses')) {
         } catch (\Throwable $e) {
             return [];
         }
+    }
+}
+
+if (! function_exists('resource_normalize_github_repo')) {
+    /**
+     * Normalize a GitHub repo URL or shorthand (e.g. https://github.com/owner/repo.git)
+     * into "owner/repo". Returns empty string if invalid.
+     */
+    function resource_normalize_github_repo(?string $input): string
+    {
+        $val = trim((string) $input);
+        if ($val === '') {
+            return '';
+        }
+        $val = preg_replace('#^https?://github\.com/#i', '', $val);
+        $val = preg_replace('#^git@github\.com:#i', '', $val);
+        $val = preg_replace('#\.git/?$#i', '', $val);
+        $val = trim($val, "/ \t\n\r");
+        if (preg_match('#^([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)(?:/.*)?$#', $val, $m)) {
+            return $m[1] . '/' . $m[2];
+        }
+        return '';
+    }
+}
+
+if (! function_exists('resource_fetch_github_version')) {
+    /**
+     * Detect the latest version from a linked GitHub repository (public or private).
+     * Checks latest Release first, then falls back to version.txt on the linked branch/ref.
+     *
+     * @return array{version:string,changelog:string,released_at:?string}|null
+     */
+    function resource_fetch_github_version(string $repo, string $ref = 'main', string $token = ''): ?array
+    {
+        $repo = resource_normalize_github_repo($repo);
+        if ($repo === '' || ! function_exists('curl_init')) {
+            return null;
+        }
+        $ref = trim($ref) !== '' ? trim($ref) : 'main';
+
+        $headers = [
+            'Accept: application/vnd.github+json',
+            'User-Agent: NurLab-Resource-Updater',
+            'X-GitHub-Api-Version: 2022-11-28',
+        ];
+        if (trim($token) !== '') {
+            $headers[] = 'Authorization: Bearer ' . trim($token);
+        }
+
+        $fetch = static function (string $url) use ($headers): array {
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 6,
+                CURLOPT_TIMEOUT        => 12,
+                CURLOPT_HTTPHEADER     => $headers,
+            ]);
+            $body = curl_exec($ch);
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            return ['code' => $code, 'data' => is_string($body) ? json_decode($body, true) : null];
+        };
+
+        // 1. Try latest GitHub Release
+        $rel = $fetch('https://api.github.com/repos/' . $repo . '/releases/latest');
+        if ($rel['code'] === 200 && is_array($rel['data']) && ! empty($rel['data']['tag_name'])) {
+            return [
+                'version'     => ltrim(trim((string) $rel['data']['tag_name']), 'vV'),
+                'changelog'   => trim((string) ($rel['data']['body'] ?? '')),
+                'released_at' => $rel['data']['published_at'] ?? null,
+            ];
+        }
+
+        // 2. Fall back to version.txt on the linked branch/ref
+        $vf = $fetch('https://api.github.com/repos/' . $repo . '/contents/version.txt?ref=' . rawurlencode($ref));
+        if ($vf['code'] === 200 && is_array($vf['data']) && ! empty($vf['data']['content'])) {
+            $decoded = trim((string) base64_decode((string) $vf['data']['content']));
+            if ($decoded !== '' && strlen($decoded) <= 40) {
+                return [
+                    'version'     => ltrim($decoded, 'vV'),
+                    'changelog'   => '',
+                    'released_at' => null,
+                ];
+            }
+        }
+
+        return null;
     }
 }
 

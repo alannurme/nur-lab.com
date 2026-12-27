@@ -108,6 +108,24 @@ $action = $isEdit ? site_url('admin/resources/edit/' . (int) ($r['id'] ?? 0)) : 
                     <input type="text" name="resource_url" value="<?= $h($r['resource_url'] ?? '') ?>" placeholder="https://drive.google.com/... or uploads/resources/package.zip" maxlength="1000">
                     <div class="ao-muted" style="font-size:11px; margin-top:6px;">Direct download link or file URL for this resource (Google Drive, Dropbox, or uploads/resources/...). Google Drive links are automatically converted to direct downloads.</div>
                 </div>
+                <div style="margin-top:16px; padding:14px 16px; border:1px solid rgba(99,102,241,0.28); border-radius:10px; background:rgba(99,102,241,0.05);">
+                    <div style="font-weight:700; font-size:0.86rem; margin-bottom:10px; color:#e2e8f0;"><i class="fab fa-github"></i> GitHub Repository Link (Optional — Public or Private)</div>
+                    <div class="ao-form-grid" style="display:grid; grid-template-columns:2fr 1fr; gap:12px; margin-bottom:10px;">
+                        <div>
+                            <label>Repository URL or owner/repo</label>
+                            <input type="text" name="github_repo" value="<?= $h($r['github_repo'] ?? '') ?>" placeholder="https://github.com/alannurme/shopcart or alannurme/shopcart" maxlength="255">
+                        </div>
+                        <div>
+                            <label>Branch / Tag</label>
+                            <input type="text" name="github_ref" value="<?= $h($r['github_ref'] ?? 'main') ?>" placeholder="main" maxlength="100">
+                        </div>
+                    </div>
+                    <div>
+                        <label>GitHub Access Token (Required only for Private Repos)</label>
+                        <input type="password" name="github_token" value="" placeholder="<?= ! empty($r['github_token']) ? 'Token saved (leave blank to keep existing)' : 'ghp_... (stored safely on server, never sent to buyers)' ?>" maxlength="255" autocomplete="new-password">
+                        <div class="ao-muted" style="font-size:11px; margin-top:5px;">When linked, buyers download through a license-verified proxy URL (<code>/api/license/download</code>). Your private GitHub token stays strictly on this server.</div>
+                    </div>
+                </div>
             </div>
         </div>
 

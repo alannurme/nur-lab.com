@@ -159,11 +159,47 @@ class LicenseController extends BaseController
                 if (is_array($row)) {
                     $latestVersion = (string) ($row['version'] ?? $latestVersion);
                     $releasedAt    = $row['updated_at'] ?? $row['created_at'] ?? null;
-                    $rawDownload   = (string) ($row['file_url'] ?? $row['download_url'] ?? '');
-                    if ($rawDownload !== '' && function_exists('resource_direct_download_url')) {
-                        $downloadUrl = resource_direct_download_url($rawDownload);
+                    $githubRepo    = function_exists('resource_normalize_github_repo')
+                        ? resource_normalize_github_repo((string) ($row['github_repo'] ?? ''))
+                        : trim((string) ($row['github_repo'] ?? ''));
+
+                    if ($githubRepo !== '') {
+                        $githubRef   = trim((string) ($row['github_ref'] ?? '')) ?: 'main';
+                        $githubToken = trim((string) ($row['github_token'] ?? ''));
+
+                        // Auto-detect latest version from GitHub Release or version.txt
+                        if (function_exists('resource_fetch_github_version')) {
+                            $ghInfo = resource_fetch_github_version($githubRepo, $githubRef, $githubToken);
+                            if (is_array($ghInfo) && ! empty($ghInfo['version'])) {
+                                $detectedVer = (string) $ghInfo['version'];
+                                if ($detectedVer !== $latestVersion) {
+                                    $latestVersion = $detectedVer;
+                                    $db->table('resources')->where('id', $resourceId)->update([
+                                        'version'    => $latestVersion,
+                                        'updated_at' => date('Y-m-d H:i:s'),
+                                    ]);
+                                }
+                                if (! empty($ghInfo['changelog'])) {
+                                    $changelog = (string) $ghInfo['changelog'];
+                                }
+                                if (! empty($ghInfo['released_at'])) {
+                                    $releasedAt = (string) $ghInfo['released_at'];
+                                }
+                            }
+                        }
+
+                        $downloadUrl = site_url('api/license/download') . '?' . http_build_query([
+                            'license_key' => $in['license_key'],
+                            'domain'      => $in['domain'],
+                            'resource'    => (string) ($row['slug'] ?? $resourceId),
+                        ]);
                     } else {
-                        $downloadUrl = $rawDownload;
+                        $rawDownload = (string) ($row['resource_url'] ?? $row['file_url'] ?? $row['download_url'] ?? '');
+                        if ($rawDownload !== '' && function_exists('resource_direct_download_url')) {
+                            $downloadUrl = resource_direct_download_url($rawDownload);
+                        } else {
+                            $downloadUrl = $rawDownload;
+                        }
                     }
                     $changelog = (string) ($row['changelog'] ?? '');
                 }
@@ -188,5 +224,110 @@ class LicenseController extends BaseController
                 'resource'       => $resourceData,
                 'license'        => $res['license'] ?? [],
             ]);
+    }
+
+    /**
+     * License-verified download proxy for resources linked to a (public or private) GitHub repo.
+     * Keeps the owner's GitHub token strictly server-side.
+     */
+    public function download()
+    {
+        $this->response->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+
+        if (! security_rate_limit('license_api_' . security_client_ip(), 120, 60)) {
+            return $this->response->setStatusCode(429)->setJSON([
+                'ok' => false, 'code' => 'rate_limited', 'message' => 'Too many requests.',
+            ]);
+        }
+
+        helper('resource');
+
+        $in  = $this->extractInputs();
+        $res = resource_verify_request(
+            'verify',
+            $in['license_key'],
+            $in['domain'],
+            $in['ip'],
+            $in['ua'],
+            $in['resource_ref']
+        );
+
+        if (empty($res['valid'])) {
+            $http = (int) ($res['http'] ?? 403);
+            unset($res['http']);
+            $res['action'] = 'download';
+            return $this->response->setStatusCode($http)->setJSON($res);
+        }
+
+        $resourceId = (int) ($res['resource']['id'] ?? 0);
+        if ($resourceId <= 0) {
+            return $this->response->setStatusCode(404)->setJSON([
+                'ok' => false, 'code' => 'resource_not_found', 'message' => 'Resource not found.',
+            ]);
+        }
+
+        $row = \Config\Database::connect()->table('resources')->where('id', $resourceId)->get()->getRowArray();
+        if (! is_array($row)) {
+            return $this->response->setStatusCode(404)->setJSON([
+                'ok' => false, 'code' => 'resource_not_found', 'message' => 'Resource not found.',
+            ]);
+        }
+
+        $githubRepo  = resource_normalize_github_repo((string) ($row['github_repo'] ?? ''));
+        $githubRef   = trim((string) ($row['github_ref'] ?? '')) ?: 'main';
+        $githubToken = trim((string) ($row['github_token'] ?? ''));
+        $slug        = preg_replace('/[^A-Za-z0-9._-]/', '-', (string) ($row['slug'] ?? 'resource'));
+        $version     = preg_replace('/[^A-Za-z0-9._-]/', '', (string) ($row['version'] ?? '1.0.0'));
+
+        if ($githubRepo !== '') {
+            $zipApiUrl = 'https://api.github.com/repos/' . $githubRepo . '/zipball/' . rawurlencode($githubRef);
+            $headers   = [
+                'Accept: application/vnd.github+json',
+                'User-Agent: NurLab-Resource-Updater',
+                'X-GitHub-Api-Version: 2022-11-28',
+            ];
+            if ($githubToken !== '') {
+                $headers[] = 'Authorization: Bearer ' . $githubToken;
+            }
+
+            $ch = curl_init($zipApiUrl);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_MAXREDIRS      => 5,
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT        => 180,
+                CURLOPT_HTTPHEADER     => $headers,
+            ]);
+            $zipBody  = curl_exec($ch);
+            $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlErr  = curl_error($ch);
+            curl_close($ch);
+
+            if ($zipBody === false || $httpCode >= 400 || strlen((string) $zipBody) < 100) {
+                return $this->response->setStatusCode(502)->setJSON([
+                    'ok'      => false,
+                    'code'    => 'github_download_failed',
+                    'message' => 'Failed to fetch release archive from GitHub (HTTP ' . $httpCode . ($curlErr !== '' ? ': ' . $curlErr : '') . ').',
+                ]);
+            }
+
+            return $this->response
+                ->setStatusCode(200)
+                ->setHeader('Content-Type', 'application/zip')
+                ->setHeader('Content-Disposition', 'attachment; filename="' . $slug . '-' . $version . '.zip"')
+                ->setHeader('Content-Length', (string) strlen((string) $zipBody))
+                ->setBody($zipBody);
+        }
+
+        $rawDownload = (string) ($row['resource_url'] ?? '');
+        if ($rawDownload !== '') {
+            $direct = function_exists('resource_direct_download_url') ? resource_direct_download_url($rawDownload) : $rawDownload;
+            return redirect()->to($direct);
+        }
+
+        return $this->response->setStatusCode(404)->setJSON([
+            'ok' => false, 'code' => 'no_download_source', 'message' => 'No download URL or GitHub repository is linked to this resource.',
+        ]);
     }
 }

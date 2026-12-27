@@ -89,6 +89,7 @@ $routes->group('api/license', static function (RouteCollection $routes) {
     $routes->match(['GET', 'POST'], 'deactivate', 'Api\\LicenseController::deactivate');
     $routes->match(['GET', 'POST'], 'status', 'Api\\LicenseController::status');
     $routes->match(['GET', 'POST'], 'update', 'Api\\LicenseController::update');
+    $routes->match(['GET', 'POST'], 'download', 'Api\\LicenseController::download');
 });
 
 $routes->group('api/tracker', static function (RouteCollection $routes) {

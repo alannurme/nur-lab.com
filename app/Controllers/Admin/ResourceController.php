@@ -122,6 +122,9 @@ class ResourceController extends BaseController
             'max_activations'   => 1,
             'demo_url'          => '',
             'resource_url'      => '',
+            'github_repo'       => '',
+            'github_ref'        => 'main',
+            'github_token'      => '',
             'version'           => '1.0.0',
             'tags'              => '',
             'features'          => '',
@@ -229,6 +232,9 @@ class ResourceController extends BaseController
             'max_activations'   => (int) $this->request->getPost('max_activations'),
             'demo_url'          => trim((string) $this->request->getPost('demo_url')),
             'resource_url'      => trim((string) $this->request->getPost('resource_url')),
+            'github_repo'       => trim((string) $this->request->getPost('github_repo')),
+            'github_ref'        => trim((string) $this->request->getPost('github_ref')) ?: 'main',
+            'github_token'      => trim((string) $this->request->getPost('github_token')),
             'version'           => trim((string) $this->request->getPost('version')),
             'tags'              => trim((string) $this->request->getPost('tags')),
             'features'          => $featuresText,
@@ -280,6 +286,13 @@ class ResourceController extends BaseController
         if ($old['resource_url'] !== '' && ! $this->isValidResourceLink($old['resource_url'])) {
             return ['ok' => false, 'error' => 'Resource link must be a valid URL (https://...) or a file path (e.g. uploads/resources/file.zip).', 'old' => $old];
         }
+        $normalizedRepo = resource_normalize_github_repo($old['github_repo']);
+        if ($old['github_repo'] !== '' && $normalizedRepo === '') {
+            return ['ok' => false, 'error' => 'GitHub repo must be owner/repo or https://github.com/owner/repo.', 'old' => $old];
+        }
+        $githubTokenToSave = $old['github_token'] !== ''
+            ? $old['github_token']
+            : ($isEdit ? (string) ($existing['github_token'] ?? '') : '');
 
         // Features: one per line (or features[] array) -> JSON array
         $featureLines = preg_split('/\r\n|\r|\n/', $old['features']) ?: [];
@@ -408,6 +421,9 @@ class ResourceController extends BaseController
             'max_activations'   => (int) $old['max_activations'],
             'demo_url'          => $old['demo_url'] !== '' ? $old['demo_url'] : null,
             'resource_url'      => $old['resource_url'] !== '' ? mb_substr($old['resource_url'], 0, 1000) : null,
+            'github_repo'       => $normalizedRepo !== '' ? $normalizedRepo : null,
+            'github_ref'        => $normalizedRepo !== '' ? mb_substr($old['github_ref'] ?: 'main', 0, 100) : null,
+            'github_token'      => $githubTokenToSave !== '' ? mb_substr($githubTokenToSave, 0, 255) : null,
             'version'           => $old['version'],
             'tags'              => $old['tags'] !== '' ? mb_substr($old['tags'], 0, 500) : null,
             'features'          => $featuresJson,
