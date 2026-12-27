@@ -1082,6 +1082,122 @@ if (! function_exists('resource_normalize_github_repo')) {
     }
 }
 
+if (! function_exists('resource_github_config_path')) {
+    function resource_github_config_path(): string
+    {
+        return WRITEPATH . 'github_connection.json';
+    }
+}
+
+if (! function_exists('resource_github_config')) {
+    /**
+     * @return array{client_id:string,client_secret:string,access_token:string,username:string,avatar_url:string,connected_at:string,webhook_secret:string}
+     */
+    function resource_github_config(): array
+    {
+        $defaults = [
+            'client_id'      => (string) env('GITHUB_CLIENT_ID', ''),
+            'client_secret'  => (string) env('GITHUB_CLIENT_SECRET', ''),
+            'access_token'   => '',
+            'username'       => '',
+            'avatar_url'     => '',
+            'connected_at'   => '',
+            'webhook_secret' => (string) env('GITHUB_WEBHOOK_SECRET', ''),
+        ];
+        $path = resource_github_config_path();
+        if (is_file($path)) {
+            $data = json_decode((string) file_get_contents($path), true);
+            if (is_array($data)) {
+                foreach ($defaults as $k => $v) {
+                    if (isset($data[$k]) && (string) $data[$k] !== '') {
+                        $defaults[$k] = (string) $data[$k];
+                    }
+                }
+            }
+        }
+        return $defaults;
+    }
+}
+
+if (! function_exists('resource_github_save_config')) {
+    function resource_github_save_config(array $cfg): void
+    {
+        $current = resource_github_config();
+        foreach ($cfg as $k => $v) {
+            if (array_key_exists($k, $current)) {
+                $current[$k] = (string) $v;
+            }
+        }
+        @file_put_contents(resource_github_config_path(), json_encode($current, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+    }
+}
+
+if (! function_exists('resource_github_active_token')) {
+    /**
+     * Return per-resource token if explicitly saved, otherwise fall back to the globally connected GitHub account token.
+     */
+    function resource_github_active_token(?string $resourceToken = null): string
+    {
+        $rt = trim((string) $resourceToken);
+        if ($rt !== '') {
+            return $rt;
+        }
+        $cfg = resource_github_config();
+        return trim((string) ($cfg['access_token'] ?? ''));
+    }
+}
+
+if (! function_exists('resource_github_list_repos')) {
+    /**
+     * Fetch public and private repositories accessible by the connected GitHub account.
+     *
+     * @return list<array{full_name:string,private:bool,default_branch:string,updated_at:string}>
+     */
+    function resource_github_list_repos(): array
+    {
+        $token = resource_github_active_token();
+        if ($token === '' || ! function_exists('curl_init')) {
+            return [];
+        }
+        $ch = curl_init('https://api.github.com/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member');
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 8,
+            CURLOPT_TIMEOUT        => 15,
+            CURLOPT_HTTPHEADER     => [
+                'Accept: application/vnd.github+json',
+                'User-Agent: NurLab-Resource-Updater',
+                'X-GitHub-Api-Version: 2022-11-28',
+                'Authorization: Bearer ' . $token,
+            ],
+        ]);
+        $body = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+
+        if ($code !== 200 || ! is_string($body)) {
+            return [];
+        }
+        $rows = json_decode($body, true);
+        if (! is_array($rows)) {
+            return [];
+        }
+        $out = [];
+        foreach ($rows as $row) {
+            if (! is_array($row) || empty($row['full_name'])) {
+                continue;
+            }
+            $out[] = [
+                'full_name'      => (string) $row['full_name'],
+                'private'        => ! empty($row['private']),
+                'default_branch' => (string) ($row['default_branch'] ?? 'main'),
+                'updated_at'     => (string) ($row['updated_at'] ?? ''),
+            ];
+        }
+        return $out;
+    }
+}
+
 if (! function_exists('resource_fetch_github_version')) {
     /**
      * Detect the latest version from a linked GitHub repository (public or private).

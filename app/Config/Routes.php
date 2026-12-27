@@ -90,6 +90,7 @@ $routes->group('api/license', static function (RouteCollection $routes) {
     $routes->match(['GET', 'POST'], 'status', 'Api\\LicenseController::status');
     $routes->match(['GET', 'POST'], 'update', 'Api\\LicenseController::update');
     $routes->match(['GET', 'POST'], 'download', 'Api\\LicenseController::download');
+    $routes->post('github-webhook', 'Api\\LicenseController::githubWebhook');
 });
 
 $routes->group('api/tracker', static function (RouteCollection $routes) {
@@ -166,6 +167,11 @@ $routes->group('admin', static function (RouteCollection $routes) {
         $routes->post('resources/licenses/(:num)/status', 'Admin\\ResourceController::licenseStatus/$1');
         $routes->post('resources/licenses/(:num)/delete', 'Admin\\ResourceController::licenseDelete/$1');
         $routes->get('resources/api-docs', 'Admin\\ResourceController::apiDocs');
+        $routes->match(['GET', 'POST'], 'resources/github', 'Admin\\ResourceController::githubConnect');
+        $routes->get('resources/github/oauth', 'Admin\\ResourceController::githubOAuthStart');
+        $routes->get('resources/github/callback', 'Admin\\ResourceController::githubOAuthCallback');
+        $routes->post('resources/github/disconnect', 'Admin\\ResourceController::githubDisconnect');
+        $routes->get('resources/github/repos', 'Admin\\ResourceController::githubReposJson');
         $routes->match(['GET', 'POST'], 'resources/edit/(:num)', 'Admin\\ResourceController::edit/$1');
         $routes->post('resources/delete/(:num)', 'Admin\\ResourceController::delete/$1');
         $routes->post('resources/toggle/(:num)', 'Admin\\ResourceController::toggle/$1');

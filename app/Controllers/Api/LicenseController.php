@@ -165,7 +165,9 @@ class LicenseController extends BaseController
 
                     if ($githubRepo !== '') {
                         $githubRef   = trim((string) ($row['github_ref'] ?? '')) ?: 'main';
-                        $githubToken = trim((string) ($row['github_token'] ?? ''));
+                        $githubToken = function_exists('resource_github_active_token')
+                            ? resource_github_active_token((string) ($row['github_token'] ?? ''))
+                            : trim((string) ($row['github_token'] ?? ''));
 
                         // Auto-detect latest version from GitHub Release or version.txt
                         if (function_exists('resource_fetch_github_version')) {
@@ -275,7 +277,9 @@ class LicenseController extends BaseController
 
         $githubRepo  = resource_normalize_github_repo((string) ($row['github_repo'] ?? ''));
         $githubRef   = trim((string) ($row['github_ref'] ?? '')) ?: 'main';
-        $githubToken = trim((string) ($row['github_token'] ?? ''));
+        $githubToken = function_exists('resource_github_active_token')
+            ? resource_github_active_token((string) ($row['github_token'] ?? ''))
+            : trim((string) ($row['github_token'] ?? ''));
         $slug        = preg_replace('/[^A-Za-z0-9._-]/', '-', (string) ($row['slug'] ?? 'resource'));
         $version     = preg_replace('/[^A-Za-z0-9._-]/', '', (string) ($row['version'] ?? '1.0.0'));
 
@@ -328,6 +332,63 @@ class LicenseController extends BaseController
 
         return $this->response->setStatusCode(404)->setJSON([
             'ok' => false, 'code' => 'no_download_source', 'message' => 'No download URL or GitHub repository is linked to this resource.',
+        ]);
+    }
+
+    /**
+     * GitHub Webhook receiver: automatically syncs resource version on push/release events.
+     */
+    public function githubWebhook()
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        $raw    = (string) $this->request->getBody();
+        $cfg    = resource_github_config();
+        $secret = trim((string) ($cfg['webhook_secret'] ?? ''));
+
+        if ($secret !== '') {
+            $sig      = (string) $this->request->getHeaderLine('X-Hub-Signature-256');
+            $expected = 'sha256=' . hash_hmac('sha256', $raw, $secret);
+            if ($sig === '' || ! hash_equals($expected, $sig)) {
+                return $this->response->setStatusCode(401)->setJSON(['ok' => false, 'message' => 'Invalid webhook signature.']);
+            }
+        }
+
+        $payload = json_decode($raw, true);
+        if (! is_array($payload)) {
+            return $this->response->setStatusCode(400)->setJSON(['ok' => false, 'message' => 'Invalid JSON payload.']);
+        }
+
+        $repoFull = resource_normalize_github_repo((string) ($payload['repository']['full_name'] ?? ''));
+        if ($repoFull === '') {
+            return $this->response->setStatusCode(200)->setJSON(['ok' => true, 'message' => 'No repository specified.']);
+        }
+
+        $db   = \Config\Database::connect();
+        $rows = $db->table('resources')->where('github_repo', $repoFull)->get()->getResultArray();
+        if (empty($rows)) {
+            return $this->response->setStatusCode(200)->setJSON(['ok' => true, 'message' => 'No linked resources for ' . $repoFull]);
+        }
+
+        $updated = 0;
+        foreach ($rows as $row) {
+            $ref   = trim((string) ($row['github_ref'] ?? '')) ?: 'main';
+            $token = resource_github_active_token((string) ($row['github_token'] ?? ''));
+            $info  = resource_fetch_github_version($repoFull, $ref, $token);
+            if (is_array($info) && ! empty($info['version'])) {
+                $db->table('resources')->where('id', (int) $row['id'])->update([
+                    'version'    => (string) $info['version'],
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                $updated++;
+            }
+        }
+
+        return $this->response->setStatusCode(200)->setJSON([
+            'ok'      => true,
+            'repo'    => $repoFull,
+            'updated' => $updated,
         ]);
     }
 }

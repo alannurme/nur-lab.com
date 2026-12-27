@@ -36,6 +36,7 @@ $tabs = [
         </div>
         <div class="ao-actions">
             <a href="<?= $h(site_url('admin/resources/categories')) ?>" class="ao-btn ghost"><i class="fas fa-folder"></i> Categories</a>
+            <a href="<?= $h(site_url('admin/resources/github')) ?>" class="ao-btn ghost"><i class="fab fa-github"></i> GitHub Connect</a>
             <a href="<?= $h(site_url('admin/resources/api-docs')) ?>" class="ao-btn ghost"><i class="fas fa-book"></i> API Docs</a>
             <a href="<?= $h(site_url('admin/resources/orders')) ?>" class="ao-btn ghost"><i class="fas fa-cart-shopping"></i> Resource Orders</a>
             <a href="<?= $h(site_url('admin/resources/licenses')) ?>" class="ao-btn ghost"><i class="fas fa-key"></i> Licenses</a>

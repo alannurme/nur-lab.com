@@ -115,3 +115,4 @@ vendor/
 
 # Visual Studio Code
 .vscode/
+/writable/github_connection.json

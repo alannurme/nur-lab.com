@@ -1133,6 +1133,141 @@ class ResourceController extends BaseController
         ]);
     }
 
+    public function githubConnect()
+    {
+        helper('resource');
+        resource_ensure_schema();
+
+        if ($this->request->getMethod() === 'POST') {
+            $cfg          = resource_github_config();
+            $clientId     = trim((string) $this->request->getPost('client_id'));
+            $clientSecret = trim((string) $this->request->getPost('client_secret'));
+            $webhookSec   = trim((string) $this->request->getPost('webhook_secret'));
+
+            resource_github_save_config([
+                'client_id'      => $clientId !== '' ? $clientId : $cfg['client_id'],
+                'client_secret'  => $clientSecret !== '' ? $clientSecret : $cfg['client_secret'],
+                'webhook_secret' => $webhookSec !== '' ? $webhookSec : $cfg['webhook_secret'],
+            ]);
+
+            return redirect()->to(site_url('admin/resources/github'))->with('success', 'GitHub OAuth settings saved.');
+        }
+
+        $cfg   = resource_github_config();
+        $repos = ! empty($cfg['access_token']) ? resource_github_list_repos() : [];
+
+        return $this->renderAdmin('GitHub Connect', 'admin/resources/github', [
+            'cfg'         => $cfg,
+            'repos'       => $repos,
+            'callbackUrl' => site_url('admin/resources/github/callback'),
+            'webhookUrl'  => site_url('api/license/github-webhook'),
+            'message'     => (string) (session()->getFlashdata('success') ?? ''),
+            'error'       => (string) (session()->getFlashdata('error') ?? ''),
+        ]);
+    }
+
+    public function githubOAuthStart()
+    {
+        helper('resource');
+        $cfg = resource_github_config();
+        if (empty($cfg['client_id'])) {
+            return redirect()->to(site_url('admin/resources/github'))->with('error', 'Please save your GitHub OAuth Client ID and Client Secret first.');
+        }
+
+        $state = bin2hex(random_bytes(16));
+        session()->set('gh_oauth_state', $state);
+
+        $url = 'https://github.com/login/oauth/authorize?' . http_build_query([
+            'client_id'    => $cfg['client_id'],
+            'redirect_uri' => site_url('admin/resources/github/callback'),
+            'scope'        => 'repo read:user',
+            'state'        => $state,
+        ]);
+
+        return redirect()->to($url);
+    }
+
+    public function githubOAuthCallback()
+    {
+        helper('resource');
+        $state    = (string) $this->request->getGet('state');
+        $code     = (string) $this->request->getGet('code');
+        $expected = (string) session()->get('gh_oauth_state');
+        session()->remove('gh_oauth_state');
+
+        if ($code === '' || $expected === '' || ! hash_equals($expected, $state)) {
+            return redirect()->to(site_url('admin/resources/github'))->with('error', 'Invalid OAuth state. Please try connecting again.');
+        }
+
+        $cfg = resource_github_config();
+        $ch  = curl_init('https://github.com/login/oauth/access_token');
+        curl_setopt_array($ch, [
+            CURLOPT_POST           => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 20,
+            CURLOPT_HTTPHEADER     => ['Accept: application/json'],
+            CURLOPT_POSTFIELDS     => http_build_query([
+                'client_id'     => $cfg['client_id'],
+                'client_secret' => $cfg['client_secret'],
+                'code'          => $code,
+                'redirect_uri'  => site_url('admin/resources/github/callback'),
+            ]),
+        ]);
+        $raw = curl_exec($ch);
+        curl_close($ch);
+
+        $data  = json_decode((string) $raw, true);
+        $token = (string) ($data['access_token'] ?? '');
+        if ($token === '') {
+            $errMsg = (string) ($data['error_description'] ?? 'Failed to exchange OAuth code for token.');
+            return redirect()->to(site_url('admin/resources/github'))->with('error', $errMsg);
+        }
+
+        // Fetch GitHub username & avatar
+        $uch = curl_init('https://api.github.com/user');
+        curl_setopt_array($uch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT        => 15,
+            CURLOPT_HTTPHEADER     => [
+                'Accept: application/vnd.github+json',
+                'User-Agent: NurLab-Resource-Updater',
+                'Authorization: Bearer ' . $token,
+            ],
+        ]);
+        $uData = json_decode((string) curl_exec($uch), true);
+        curl_close($uch);
+
+        resource_github_save_config([
+            'access_token' => $token,
+            'username'     => (string) ($uData['login'] ?? ''),
+            'avatar_url'   => (string) ($uData['avatar_url'] ?? ''),
+            'connected_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return redirect()->to(site_url('admin/resources/github'))->with('success', 'GitHub account connected successfully!');
+    }
+
+    public function githubDisconnect()
+    {
+        helper('resource');
+        resource_github_save_config([
+            'access_token' => '',
+            'username'     => '',
+            'avatar_url'   => '',
+            'connected_at' => '',
+        ]);
+        return redirect()->to(site_url('admin/resources/github'))->with('success', 'GitHub account disconnected.');
+    }
+
+    public function githubReposJson()
+    {
+        helper('resource');
+        return $this->response->setJSON([
+            'ok'    => true,
+            'repos' => resource_github_list_repos(),
+        ]);
+    }
+
     public function categories()
     {
         helper('resource');

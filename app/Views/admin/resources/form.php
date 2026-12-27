@@ -109,21 +109,43 @@ $action = $isEdit ? site_url('admin/resources/edit/' . (int) ($r['id'] ?? 0)) : 
                     <div class="ao-muted" style="font-size:11px; margin-top:6px;">Direct download link or file URL for this resource (Google Drive, Dropbox, or uploads/resources/...). Google Drive links are automatically converted to direct downloads.</div>
                 </div>
                 <div style="margin-top:16px; padding:14px 16px; border:1px solid rgba(99,102,241,0.28); border-radius:10px; background:rgba(99,102,241,0.05);">
-                    <div style="font-weight:700; font-size:0.86rem; margin-bottom:10px; color:#e2e8f0;"><i class="fab fa-github"></i> GitHub Repository Link (Optional — Public or Private)</div>
+                    <?php
+                        $ghCfg   = function_exists('resource_github_config') ? resource_github_config() : [];
+                        $ghRepos = (! empty($ghCfg['access_token']) && function_exists('resource_github_list_repos')) ? resource_github_list_repos() : [];
+                    ?>
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                        <div style="font-weight:700; font-size:0.86rem; color:#e2e8f0;"><i class="fab fa-github"></i> GitHub Repository Link (Public or Private)</div>
+                        <a href="<?= $h(site_url('admin/resources/github')) ?>" class="ao-btn ghost" style="padding:4px 10px; font-size:0.75rem;">
+                            <?= ! empty($ghCfg['access_token']) ? ('Connected: @' . $h($ghCfg['username'] ?: 'github')) : 'Connect GitHub Account' ?>
+                        </a>
+                    </div>
+                    <?php if (! empty($ghRepos)): ?>
+                        <div style="margin-bottom:10px;">
+                            <label>Pick from Connected GitHub Repositories</label>
+                            <select onchange="var o=this.options[this.selectedIndex];if(o.value){document.getElementById('gh-repo-input').value=o.value;document.getElementById('gh-ref-input').value=o.getAttribute('data-branch')||'main';}" style="width:100%;">
+                                <option value="">— Select a repository —</option>
+                                <?php foreach ($ghRepos as $gr): ?>
+                                    <option value="<?= $h($gr['full_name']) ?>" data-branch="<?= $h($gr['default_branch']) ?>" <?= (($r['github_repo'] ?? '') === $gr['full_name']) ? 'selected' : '' ?>>
+                                        <?= $h($gr['full_name']) ?> (<?= ! empty($gr['private']) ? 'Private' : 'Public' ?>)
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                    <?php endif; ?>
                     <div class="ao-form-grid" style="display:grid; grid-template-columns:2fr 1fr; gap:12px; margin-bottom:10px;">
                         <div>
                             <label>Repository URL or owner/repo</label>
-                            <input type="text" name="github_repo" value="<?= $h($r['github_repo'] ?? '') ?>" placeholder="https://github.com/alannurme/shopcart or alannurme/shopcart" maxlength="255">
+                            <input type="text" id="gh-repo-input" name="github_repo" value="<?= $h($r['github_repo'] ?? '') ?>" placeholder="https://github.com/alannurme/shopcart or alannurme/shopcart" maxlength="255">
                         </div>
                         <div>
                             <label>Branch / Tag</label>
-                            <input type="text" name="github_ref" value="<?= $h($r['github_ref'] ?? 'main') ?>" placeholder="main" maxlength="100">
+                            <input type="text" id="gh-ref-input" name="github_ref" value="<?= $h($r['github_ref'] ?? 'main') ?>" placeholder="main" maxlength="100">
                         </div>
                     </div>
                     <div>
-                        <label>GitHub Access Token (Required only for Private Repos)</label>
-                        <input type="password" name="github_token" value="" placeholder="<?= ! empty($r['github_token']) ? 'Token saved (leave blank to keep existing)' : 'ghp_... (stored safely on server, never sent to buyers)' ?>" maxlength="255" autocomplete="new-password">
-                        <div class="ao-muted" style="font-size:11px; margin-top:5px;">When linked, buyers download through a license-verified proxy URL (<code>/api/license/download</code>). Your private GitHub token stays strictly on this server.</div>
+                        <label>Per-Resource Token Override <span class="ao-muted" style="font-weight:400;">(Optional — leave blank to use connected GitHub account)</span></label>
+                        <input type="password" name="github_token" value="" placeholder="<?= ! empty($r['github_token']) ? 'Token saved (leave blank to keep existing)' : 'Optional override token (never sent to buyers)' ?>" maxlength="255" autocomplete="new-password">
+                        <div class="ao-muted" style="font-size:11px; margin-top:5px;">Buyers download through a license-verified proxy URL (<code>/api/license/download</code>). Versions auto-sync from GitHub Releases or <code>version.txt</code>.</div>
                     </div>
                 </div>
             </div>
