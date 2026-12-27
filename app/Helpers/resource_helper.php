@@ -13,7 +13,7 @@ if (! function_exists('resource_ensure_schema')) {
         }
         $done = true;
 
-        if (function_exists('site_schema_checked') && site_schema_checked('resources_v2')) {
+        if (function_exists('site_schema_checked') && site_schema_checked('resources_v3')) {
             return;
         }
 
@@ -167,7 +167,7 @@ if (! function_exists('resource_ensure_schema')) {
             );
 
             if (function_exists('site_schema_mark_checked')) {
-                site_schema_mark_checked('resources_v2');
+                site_schema_mark_checked('resources_v3');
             }
         } catch (\Throwable $e) {
             log_message('error', 'Resource schema check failed: ' . $e->getMessage());
