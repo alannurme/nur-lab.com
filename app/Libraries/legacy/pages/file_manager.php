@@ -441,25 +441,50 @@ usort($files, static function (array $a, array $b): int {
         /* CORONA Modern Dark Theme Realignment */
         .file-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-            gap: 1.25rem;
-            margin-top: 1.5rem;
+            grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+            gap: 1rem;
+            margin-top: 1.25rem;
+            width: 100%;
         }
         .file-item {
-            background: var(--bg-card);
-            border: 1px solid rgba(255,255,255,0.02);
+            background: rgba(15, 23, 42, 0.72);
+            border: 1px solid rgba(255, 255, 255, 0.08);
             border-radius: 12px;
             overflow: hidden;
-            transition: all 0.2s ease;
+            transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
             position: relative;
             cursor: pointer;
-            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+            box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
             min-width: 0;
         }
         .file-item:hover {
-            transform: translateY(-3px);
-            border-color: var(--primary);
-            box-shadow: 0 8px 18px rgba(0, 0, 0, 0.55);
+            transform: translateY(-2px);
+            border-color: rgba(99, 102, 241, 0.7);
+            box-shadow: 0 12px 24px rgba(0, 0, 0, 0.5);
+        }
+        .file-item:hover > .file-select-overlay {
+            opacity: 1;
+        }
+        .file-select-overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(15, 23, 42, 0.52);
+            opacity: 0;
+            transition: opacity 0.18s ease;
+            pointer-events: none;
+            z-index: 2;
+        }
+        .file-select-overlay span {
+            background: linear-gradient(135deg, #6366f1, #8b5cf6);
+            color: #fff;
+            padding: 6px 16px;
+            border-radius: 999px;
+            font-size: 0.76rem;
+            font-weight: 700;
+            box-shadow: 0 8px 20px rgba(99, 102, 241, 0.4);
         }
         .file-preview {
             position: relative;
@@ -507,18 +532,32 @@ usort($files, static function (array $a, array $b): int {
         }
         .file-item-actions {
             position: absolute;
-            top: 6px;
-            right: 6px;
-            z-index: 3;
+            top: 8px;
+            right: 8px;
+            z-index: 4;
             display: flex;
             gap: 0.35rem;
         }
         .file-item-actions .btn-sm-icon {
-            background: rgba(0, 0, 0, 0.65);
-            color: #fff;
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            background: rgba(15, 23, 42, 0.78) !important;
+            color: #f8fafc !important;
+            border: 1px solid rgba(255, 255, 255, 0.16) !important;
+            backdrop-filter: blur(6px);
+            -webkit-backdrop-filter: blur(6px);
+            transition: background 0.15s ease, border-color 0.15s ease;
+            padding: 0 !important;
         }
-        .file-item-actions .btn-copy:hover { background: var(--primary); }
-        .file-item-actions .btn-delete:hover { background: var(--danger); }
+        .file-item-actions .btn-copy:hover {
+            background: #6366f1 !important;
+            border-color: #818cf8 !important;
+        }
+        .file-item-actions .btn-delete:hover {
+            background: #ef4444 !important;
+            border-color: #f87171 !important;
+        }
         .file-actions {
             padding: 0.6rem;
             display: flex;
@@ -567,13 +606,44 @@ usort($files, static function (array $a, array $b): int {
         .btn-select { background: rgba(var(--success-rgb), 0.1); color: var(--success); }
 
         <?php if($isPicker): ?>
-        .file-item { border: 2px solid transparent; }
-        .file-item:hover { border-color: var(--success); }
-        .main-content { margin-left: 0 !important; padding: 1.25rem !important; }
+        .file-item { border: 1px solid rgba(255,255,255,0.08); }
+        .file-item:hover { border-color: #6366f1; }
+        .main-content {
+            margin-left: 0 !important;
+            width: 100% !important;
+            max-width: none !important;
+            padding: 1.25rem 1.5rem 2rem !important;
+            box-sizing: border-box !important;
+        }
         <?php endif; ?>
         <?php if($isEmbed): ?>
-        body.is-embed .header-flex { justify-content: flex-end !important; margin-bottom: 1rem !important; }
+        html, body.is-embed {
+            margin: 0 !important;
+            padding: 0 !important;
+            width: 100% !important;
+            min-height: 100% !important;
+            background: #080d1a !important;
+        }
+        body.is-embed .header-flex {
+            display: flex !important;
+            justify-content: space-between !important;
+            align-items: center !important;
+            gap: 1rem !important;
+            width: 100% !important;
+            margin-bottom: 1.15rem !important;
+            padding-bottom: 0.9rem !important;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+        }
         body.is-embed .header-flex h1 { display: none; }
+        body.is-embed .header-flex p { margin: 0 !important; font-size: 0.82rem !important; color: #94a3b8 !important; }
+        body.is-embed .header-flex form { margin: 0 !important; flex-shrink: 0; }
+        body.is-embed .header-flex .btn-primary {
+            padding: 0.55rem 1.05rem !important;
+            font-size: 0.82rem !important;
+            border-radius: 10px !important;
+            margin: 0 !important;
+            white-space: nowrap !important;
+        }
         <?php endif; ?>
 
         /* Responsiveness Overrides */
@@ -689,10 +759,9 @@ usort($files, static function (array $a, array $b): int {
                     </div>
                 </div>
                 <?php if($isPicker): ?>
-                <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.5); opacity: 0; transition: opacity 0.2s; pointer-events: none;">
-                    <span class="btn btn-primary btn-sm">Select</span>
+                <div class="file-select-overlay">
+                    <span><i class="fas fa-check"></i> Select</span>
                 </div>
-                <style>.file-item:hover > div:last-child { opacity: 1; }</style>
                 <?php endif; ?>
             </div>
             <?php endforeach; ?>
