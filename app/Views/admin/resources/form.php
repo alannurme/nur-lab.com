@@ -135,9 +135,9 @@ $action = $isEdit ? site_url('admin/resources/edit/' . (int) ($r['id'] ?? 0)) : 
                             </div>
                             <div class="ao-muted" style="font-size:0.75rem; margin-top:4px;">
                                 <?php if ($ghConnected): ?>
-                                    Select a repository from your connected GitHub account. Buyers download via a license-verified proxy URL (<code>/api/license/download</code>).
+                                    Select a repository from your connected GitHub account, or paste any external repo (<code>owner/repo</code> or full GitHub URL) manually below. Buyers download via a license-verified proxy URL (<code>/api/license/download</code>).
                                 <?php else: ?>
-                                    Connect your GitHub account once to pick any public or private repository from a dropdown here.
+                                    Paste any public GitHub repo (<code>owner/repo</code> or full URL) manually below, or connect your GitHub account to pick from your private/public repos.
                                 <?php endif; ?>
                             </div>
                         </div>
@@ -147,36 +147,32 @@ $action = $isEdit ? site_url('admin/resources/edit/' . (int) ($r['id'] ?? 0)) : 
                     </div>
 
                     <?php if ($ghConnected): ?>
-                        <div style="display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:14px; align-items:end;">
-                            <div style="display:flex; flex-direction:column; gap:6px; min-width:0;">
-                                <label style="margin:0; font-size:0.72rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:#94a3b8;">Repository</label>
-                                <select id="gh-repo-select" name="github_repo" onchange="var o=this.options[this.selectedIndex];var b=o&&o.getAttribute('data-branch');if(b){document.getElementById('gh-ref-input').value=b;}" style="width:100%; display:block; box-sizing:border-box;">
-                                    <option value="">— None / Manual Download URL —</option>
-                                    <?php if ($curRepo !== '' && ! $repoInList): ?>
-                                        <option value="<?= $h($curRepo) ?>" selected><?= $h($curRepo) ?></option>
-                                    <?php endif; ?>
-                                    <?php foreach ($ghRepos as $gr): ?>
-                                        <option value="<?= $h($gr['full_name']) ?>" data-branch="<?= $h($gr['default_branch'] ?? 'main') ?>" <?= ($curRepo === ($gr['full_name'] ?? '')) ? 'selected' : '' ?>>
-                                            <?= $h($gr['full_name']) ?> (<?= ! empty($gr['private']) ? 'Private' : 'Public' ?>)
-                                        </option>
-                                    <?php endforeach; ?>
-                                </select>
-                            </div>
-                            <div style="display:flex; flex-direction:column; gap:6px; min-width:0;">
-                                <label style="margin:0; font-size:0.72rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:#94a3b8;">Branch / Tag</label>
-                                <input type="text" id="gh-ref-input" name="github_ref" value="<?= $h($curRef) ?>" placeholder="main" maxlength="100" style="width:100%; display:block; box-sizing:border-box;">
-                            </div>
+                        <div style="margin-bottom:12px; display:flex; flex-direction:column; gap:6px; min-width:0;">
+                            <label for="gh-repo-select" style="margin:0; font-size:0.72rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:#94a3b8;">Quick Pick (Your Connected Repos)</label>
+                            <select id="gh-repo-select" onchange="var inp=document.getElementById('gh-repo-input'); if(this.value){inp.value=this.value; var o=this.options[this.selectedIndex]; var b=o&&o.getAttribute('data-branch'); if(b){document.getElementById('gh-ref-input').value=b;}}" style="width:100%; display:block; box-sizing:border-box;">
+                                <option value="">— Manual / External Repo (or choose from your repos) —</option>
+                                <?php foreach ($ghRepos as $gr): ?>
+                                    <option value="<?= $h($gr['full_name']) ?>" data-branch="<?= $h($gr['default_branch'] ?? 'main') ?>" <?= ($curRepo === ($gr['full_name'] ?? '')) ? 'selected' : '' ?>>
+                                        <?= $h($gr['full_name']) ?> (<?= ! empty($gr['private']) ? 'Private' : 'Public' ?>)
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
                         </div>
-                        <div class="ao-muted" style="font-size:11px; margin-top:8px;">Versions auto-sync from GitHub Releases or <code>version.txt</code> via your connected account.</div>
-                    <?php else: ?>
-                        <input type="hidden" name="github_repo" value="<?= $h($curRepo) ?>">
-                        <input type="hidden" name="github_ref" value="<?= $h($curRef) ?>">
-                        <?php if ($curRepo !== ''): ?>
-                            <div style="margin-top:10px; font-size:0.78rem; color:#cbd5e1;">
-                                Currently linked: <code><?= $h($curRepo) ?></code> (branch: <code><?= $h($curRef) ?></code>)
-                            </div>
-                        <?php endif; ?>
                     <?php endif; ?>
+
+                    <div style="display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:14px; align-items:end;<?= $ghConnected ? '' : ' margin-top:14px;' ?>">
+                        <div style="display:flex; flex-direction:column; gap:6px; min-width:0;">
+                            <label for="gh-repo-input" style="margin:0; font-size:0.72rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:#94a3b8;">Repository (<code>owner/repo</code> or URL)</label>
+                            <input type="text" id="gh-repo-input" name="github_repo" value="<?= $h($curRepo) ?>" placeholder="owner/repo or https://github.com/owner/repo" oninput="var sel=document.getElementById('gh-repo-select'); if(sel && sel.value !== this.value.trim()){sel.value='';}" style="width:100%; display:block; box-sizing:border-box;">
+                        </div>
+                        <div style="display:flex; flex-direction:column; gap:6px; min-width:0;">
+                            <label for="gh-ref-input" style="margin:0; font-size:0.72rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:#94a3b8;">Branch / Tag</label>
+                            <input type="text" id="gh-ref-input" name="github_ref" value="<?= $h($curRef) ?>" placeholder="main" maxlength="100" style="width:100%; display:block; box-sizing:border-box;">
+                        </div>
+                    </div>
+                    <div class="ao-muted" style="font-size:11px; margin-top:8px;">
+                        Leave Repository blank to use a manual Download URL. External public repos can be pasted directly (e.g. <code>https://github.com/username/repo</code>). Versions auto-sync from GitHub Releases or <code>version.txt</code>.
+                    </div>
                 </div>
             </div>
         </div>
