@@ -349,7 +349,12 @@ html[data-theme="light"] .up-res-download { color: #15803d; background: #dcfce7;
                         $roCreatedTs     = ! empty($ro['created_at']) ? strtotime((string) $ro['created_at']) : false;
                         $roLicense       = (! empty($ro['license']) && is_array($ro['license'])) ? $ro['license'] : null;
                         $roPaid          = strtolower($roPaymentStatus) === 'paid';
-                        $roDownloadUrl   = $roPaid ? resource_download_url((string) ($ro['resource_url'] ?? '')) : '';
+                        $roDownloadUrl   = (string) ($ro['download_url'] ?? '');
+                        if ($roDownloadUrl === '' && $roPaid) {
+                            $roDownloadUrl = function_exists('resource_order_download_url')
+                                ? resource_order_download_url($ro)
+                                : resource_download_url((string) ($ro['resource_url'] ?? ''));
+                        }
                         $roResourceUrl   = site_url('user/resource/' . (int) ($ro['resource_id'] ?? 0));
                     ?>
                     <div class="up-recent-item up-res-order-item">

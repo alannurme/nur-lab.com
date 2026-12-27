@@ -163,7 +163,12 @@ $statusLabel = static function (string $status): string {
                         <td style="text-align: right;">
                             <?php
                             $orderPaid        = strtolower((string) ($o['payment_status'] ?? '')) === 'paid';
-                            $orderDownloadUrl = $orderPaid ? resource_download_url((string) ($o['resource_url'] ?? '')) : '';
+                            $orderDownloadUrl = (string) ($o['download_url'] ?? '');
+                            if ($orderDownloadUrl === '' && $orderPaid) {
+                                $orderDownloadUrl = function_exists('resource_order_download_url')
+                                    ? resource_order_download_url($o)
+                                    : resource_download_url((string) ($o['resource_url'] ?? ''));
+                            }
                             ?>
                             <div style="display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap;">
                                 <?php if ($orderDownloadUrl !== ''): ?>

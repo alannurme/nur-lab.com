@@ -976,7 +976,22 @@ class DashboardController extends BaseController
         $profile  = $this->profileStatus($user);
 
         $purchased   = resource_user_has_paid_order((int) ($user['id'] ?? 0), (int) ($resource['id'] ?? 0));
-        $downloadUrl = $purchased ? resource_download_url((string) ($resource['resource_url'] ?? '')) : '';
+        $downloadUrl = '';
+        if ($purchased) {
+            $downloadUrl = resource_download_url((string) ($resource['resource_url'] ?? ''));
+            if ($downloadUrl === '' && trim((string) ($resource['github_repo'] ?? '')) !== '') {
+                $paidLic = db_connect()->table('resource_licenses')
+                    ->select('license_key')
+                    ->where('user_id', (int) ($user['id'] ?? 0))
+                    ->where('resource_id', (int) ($resource['id'] ?? 0))
+                    ->orderBy('id', 'DESC')
+                    ->get()
+                    ->getRowArray();
+                if (! empty($paidLic['license_key'])) {
+                    $downloadUrl = site_url('api/license/download?license_key=' . rawurlencode((string) $paidLic['license_key']));
+                }
+            }
+        }
 
         if ($this->request->getMethod() === 'POST' && $this->request->getPost('place_order')) {
             $post = [

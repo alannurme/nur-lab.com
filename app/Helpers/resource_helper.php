@@ -1004,7 +1004,7 @@ if (! function_exists('resource_user_orders')) {
 
             $resourceIds = array_values(array_unique(array_map(static fn ($o) => (int) ($o['resource_id'] ?? 0), $orders)));
             $resources   = db_connect()->table('resources')
-                ->select('id, slug, resource_url')
+                ->select('id, slug, resource_url, github_repo')
                 ->whereIn('id', $resourceIds)
                 ->get()
                 ->getResultArray();
@@ -1017,7 +1017,9 @@ if (! function_exists('resource_user_orders')) {
                 $order['license']       = $byOrder[(int) $order['id']] ?? null;
                 $res                    = $resById[(int) ($order['resource_id'] ?? 0)] ?? null;
                 $order['resource_url']  = $res['resource_url'] ?? null;
+                $order['github_repo']   = $res['github_repo'] ?? null;
                 $order['resource_slug'] = $res['slug'] ?? null;
+                $order['download_url']  = resource_order_download_url($order);
             }
             unset($order);
 
@@ -1318,6 +1320,32 @@ if (! function_exists('resource_download_url')) {
         }
 
         return media_url($url);
+    }
+}
+
+if (! function_exists('resource_order_download_url')) {
+    /**
+     * Resolve the download URL for a paid resource order.
+     * Prefers manual resource_url; falls back to the license-verified GitHub proxy URL.
+     */
+    function resource_order_download_url(array $order): string
+    {
+        if (strtolower((string) ($order['payment_status'] ?? '')) !== 'paid') {
+            return '';
+        }
+
+        $manual = resource_download_url((string) ($order['resource_url'] ?? ''));
+        if ($manual !== '') {
+            return $manual;
+        }
+
+        $githubRepo = trim((string) ($order['github_repo'] ?? ''));
+        $licenseKey = trim((string) ($order['license']['license_key'] ?? ''));
+        if ($githubRepo !== '' && $licenseKey !== '') {
+            return site_url('api/license/download?license_key=' . rawurlencode($licenseKey));
+        }
+
+        return '';
     }
 }
 
