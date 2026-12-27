@@ -108,45 +108,75 @@ $action = $isEdit ? site_url('admin/resources/edit/' . (int) ($r['id'] ?? 0)) : 
                     <input type="text" name="resource_url" value="<?= $h($r['resource_url'] ?? '') ?>" placeholder="https://drive.google.com/... or uploads/resources/package.zip" maxlength="1000">
                     <div class="ao-muted" style="font-size:11px; margin-top:6px;">Direct download link or file URL for this resource (Google Drive, Dropbox, or uploads/resources/...). Google Drive links are automatically converted to direct downloads.</div>
                 </div>
-                <div style="margin-top:16px; padding:14px 16px; border:1px solid rgba(99,102,241,0.28); border-radius:10px; background:rgba(99,102,241,0.05);">
+                <div style="margin-top:16px; padding:16px 18px; border:1px solid rgba(99,102,241,0.28); border-radius:10px; background:rgba(99,102,241,0.05);">
                     <?php
-                        $ghCfg   = function_exists('resource_github_config') ? resource_github_config() : [];
-                        $ghRepos = (! empty($ghCfg['access_token']) && function_exists('resource_github_list_repos')) ? resource_github_list_repos() : [];
+                        $ghCfg       = function_exists('resource_github_config') ? resource_github_config() : [];
+                        $ghConnected = ! empty($ghCfg['access_token']);
+                        $ghRepos     = ($ghConnected && function_exists('resource_github_list_repos')) ? resource_github_list_repos() : [];
+                        $curRepo     = trim((string) ($r['github_repo'] ?? ''));
+                        $curRef      = trim((string) ($r['github_ref'] ?? 'main')) ?: 'main';
+                        $repoInList  = false;
+                        foreach ($ghRepos as $gr) {
+                            if (($gr['full_name'] ?? '') === $curRepo) {
+                                $repoInList = true;
+                                break;
+                            }
+                        }
                     ?>
-                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-                        <div style="font-weight:700; font-size:0.86rem; color:#e2e8f0;"><i class="fab fa-github"></i> GitHub Repository Link (Public or Private)</div>
-                        <a href="<?= $h(site_url('admin/resources/github')) ?>" class="ao-btn ghost" style="padding:4px 10px; font-size:0.75rem;">
-                            <?= ! empty($ghCfg['access_token']) ? ('Connected: @' . $h($ghCfg['username'] ?: 'github')) : 'Connect GitHub Account' ?>
+                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;<?= $ghConnected ? ' margin-bottom:14px;' : '' ?>">
+                        <div>
+                            <div style="font-weight:700; font-size:0.88rem; color:#e2e8f0; display:flex; align-items:center; gap:7px;">
+                                <i class="fab fa-github"></i> GitHub Repository
+                                <?php if ($ghConnected): ?>
+                                    <span style="font-size:0.7rem; font-weight:600; color:#34d399; background:rgba(16,185,129,0.14); border:1px solid rgba(16,185,129,0.3); padding:2px 8px; border-radius:999px;">
+                                        Connected: @<?= $h($ghCfg['username'] ?: 'github') ?>
+                                    </span>
+                                <?php endif; ?>
+                            </div>
+                            <div class="ao-muted" style="font-size:0.75rem; margin-top:4px;">
+                                <?php if ($ghConnected): ?>
+                                    Select a repository from your connected GitHub account. Buyers download via a license-verified proxy URL (<code>/api/license/download</code>).
+                                <?php else: ?>
+                                    Connect your GitHub account once to pick any public or private repository from a dropdown here.
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                        <a href="<?= $h(site_url('admin/resources/github')) ?>" class="ao-btn <?= $ghConnected ? 'ghost' : 'primary' ?>" style="padding:7px 14px; font-size:0.78rem; white-space:nowrap;">
+                            <i class="fab fa-github"></i> <?= $ghConnected ? 'Manage Connection' : 'Connect GitHub Account' ?>
                         </a>
                     </div>
-                    <?php if (! empty($ghRepos)): ?>
-                        <div style="margin-bottom:10px;">
-                            <label>Pick from Connected GitHub Repositories</label>
-                            <select onchange="var o=this.options[this.selectedIndex];if(o.value){document.getElementById('gh-repo-input').value=o.value;document.getElementById('gh-ref-input').value=o.getAttribute('data-branch')||'main';}" style="width:100%;">
-                                <option value="">— Select a repository —</option>
-                                <?php foreach ($ghRepos as $gr): ?>
-                                    <option value="<?= $h($gr['full_name']) ?>" data-branch="<?= $h($gr['default_branch']) ?>" <?= (($r['github_repo'] ?? '') === $gr['full_name']) ? 'selected' : '' ?>>
-                                        <?= $h($gr['full_name']) ?> (<?= ! empty($gr['private']) ? 'Private' : 'Public' ?>)
-                                    </option>
-                                <?php endforeach; ?>
-                            </select>
+
+                    <?php if ($ghConnected): ?>
+                        <div style="display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:14px; align-items:end;">
+                            <div style="display:flex; flex-direction:column; gap:6px; min-width:0;">
+                                <label style="margin:0; font-size:0.72rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:#94a3b8;">Repository</label>
+                                <select id="gh-repo-select" name="github_repo" onchange="var o=this.options[this.selectedIndex];var b=o&&o.getAttribute('data-branch');if(b){document.getElementById('gh-ref-input').value=b;}" style="width:100%; display:block; box-sizing:border-box;">
+                                    <option value="">— None / Manual Download URL —</option>
+                                    <?php if ($curRepo !== '' && ! $repoInList): ?>
+                                        <option value="<?= $h($curRepo) ?>" selected><?= $h($curRepo) ?></option>
+                                    <?php endif; ?>
+                                    <?php foreach ($ghRepos as $gr): ?>
+                                        <option value="<?= $h($gr['full_name']) ?>" data-branch="<?= $h($gr['default_branch'] ?? 'main') ?>" <?= ($curRepo === ($gr['full_name'] ?? '')) ? 'selected' : '' ?>>
+                                            <?= $h($gr['full_name']) ?> (<?= ! empty($gr['private']) ? 'Private' : 'Public' ?>)
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div style="display:flex; flex-direction:column; gap:6px; min-width:0;">
+                                <label style="margin:0; font-size:0.72rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:#94a3b8;">Branch / Tag</label>
+                                <input type="text" id="gh-ref-input" name="github_ref" value="<?= $h($curRef) ?>" placeholder="main" maxlength="100" style="width:100%; display:block; box-sizing:border-box;">
+                            </div>
                         </div>
+                        <div class="ao-muted" style="font-size:11px; margin-top:8px;">Versions auto-sync from GitHub Releases or <code>version.txt</code> via your connected account.</div>
+                    <?php else: ?>
+                        <input type="hidden" name="github_repo" value="<?= $h($curRepo) ?>">
+                        <input type="hidden" name="github_ref" value="<?= $h($curRef) ?>">
+                        <?php if ($curRepo !== ''): ?>
+                            <div style="margin-top:10px; font-size:0.78rem; color:#cbd5e1;">
+                                Currently linked: <code><?= $h($curRepo) ?></code> (branch: <code><?= $h($curRef) ?></code>)
+                            </div>
+                        <?php endif; ?>
                     <?php endif; ?>
-                    <div class="ao-form-grid" style="display:grid; grid-template-columns:2fr 1fr; gap:12px; margin-bottom:10px;">
-                        <div>
-                            <label>Repository URL or owner/repo</label>
-                            <input type="text" id="gh-repo-input" name="github_repo" value="<?= $h($r['github_repo'] ?? '') ?>" placeholder="https://github.com/alannurme/shopcart or alannurme/shopcart" maxlength="255">
-                        </div>
-                        <div>
-                            <label>Branch / Tag</label>
-                            <input type="text" id="gh-ref-input" name="github_ref" value="<?= $h($r['github_ref'] ?? 'main') ?>" placeholder="main" maxlength="100">
-                        </div>
-                    </div>
-                    <div>
-                        <label>Per-Resource Token Override <span class="ao-muted" style="font-weight:400;">(Optional — leave blank to use connected GitHub account)</span></label>
-                        <input type="password" name="github_token" value="" placeholder="<?= ! empty($r['github_token']) ? 'Token saved (leave blank to keep existing)' : 'Optional override token (never sent to buyers)' ?>" maxlength="255" autocomplete="new-password">
-                        <div class="ao-muted" style="font-size:11px; margin-top:5px;">Buyers download through a license-verified proxy URL (<code>/api/license/download</code>). Versions auto-sync from GitHub Releases or <code>version.txt</code>.</div>
-                    </div>
                 </div>
             </div>
         </div>
