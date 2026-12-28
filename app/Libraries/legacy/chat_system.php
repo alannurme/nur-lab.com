@@ -1592,6 +1592,8 @@ if (! function_exists('chat_ai_knowledge_context')) {
             $conv = ['id' => $conversationId, 'source' => 'frontend', 'visitor_name' => '', 'visitor_email' => '', 'user_id' => null];
         }
 
+        $source = (string) ($conv['source'] ?? 'frontend');
+
         // For external website conversations, use the context pushed via API
         // instead of exposing NUR LAB's own home database.
         $extSiteId = (int) ($conv['site_id'] ?? 0);
@@ -1648,7 +1650,6 @@ if (! function_exists('chat_ai_knowledge_context')) {
             }
         }
 
-        $source   = (string) ($conv['source'] ?? 'frontend');
         $role     = strtolower((string) ($user['role'] ?? ''));
         $isAdmin  = in_array($source, ['admin', 'admin_ai'], true) || $role === 'admin';
         $settings = chat_ai_safe_settings($conn);

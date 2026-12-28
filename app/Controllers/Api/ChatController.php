@@ -3,6 +3,7 @@
 namespace App\Controllers\Api;
 
 use App\Controllers\BaseController;
+use Throwable;
 
 class ChatController extends BaseController
 {
@@ -779,7 +780,12 @@ class ChatController extends BaseController
         $adminName = $identity['name'] !== '' ? $identity['name'] : 'Admin';
         chat_add_message($convId, 'visitor', $check['message'], $adminName, $conn);
 
-        $aiRes = chat_ai_auto_reply($convId, $conn);
+        try {
+            $aiRes = chat_ai_auto_reply($convId, $conn);
+        } catch (Throwable $e) {
+            log_message('error', 'Admin AI chat failed: ' . $e->getMessage());
+            $aiRes = ['ok' => false, 'error' => 'AI error: ' . $e->getMessage()];
+        }
         chat_mark_read($convId, 'admin', $conn);
         try {
             $conn->prepare("UPDATE chat_conversations SET unread_visitor = 0, unread_admin = 0 WHERE id = ?")->execute([$convId]);
